@@ -139,6 +139,8 @@ Para registrar a ordem entre dois eventos, use `POST .../epistemic/chronology/or
 
 Para ligar duas descrições do mesmo evento, registre no mesmo caminho os pares `left` e `right`, `source`, `available_on` e `same_event_rationale`. A ligação vale em ambas as direções e precisa ser selecionada em `report_ids`. Por exemplo, o livro da delegacia pode ligar a chegada narrada por Mara à chegada descrita por June. Se a ligação fizer parte de uma cadeia de ordem, ela aparece entre os relatos que conecta. Quando as duas pontas são ligadas como o mesmo evento, a resposta inclui `same_event_path`. Um relato selecionado de ordem estrita incompatível com essa ligação aparece em `conflicted_steps`.
 
+O replay retira a ligação quando o livro completo indica duas visitas. O corte anterior ainda apresenta a cadeia que embasou a suspensão da rota do boné. No novo corte, a ordem fica em aberto. O investigador pode reavaliar a suspensão mesmo se remover a ligação retirada da seleção atual.
+
 `GET .../epistemic/chronology/order-reports?known_through=AAAA-MM-DD` lista os relatos disponíveis até o corte. O par opcional `event_object_id` e `event_representation_id` restringe a lista aos relatos que situam aquele evento. Use `source_object_id` e `source_representation_id` para filtrar pelo trecho que relata a ordem. Os dois filtros podem ser combinados. A paginação usa `limit`, de 1 a 100, e `after`, obtido do `next_after` da resposta.
 
 O autor pode registrar a retirada em `POST .../epistemic/chronology/order-reports/{report}/withdraw` com `available_on` e `rationale`. O relato ainda aparece nas consultas de histórico. A partir da data da retirada, ele deixa de integrar as cadeias de ordem.

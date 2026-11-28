@@ -876,6 +876,86 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
         "expected_review_sha256":after["review_sha256"],
     }))).await;
     assert_eq!(restored["decision"]["disposition"], "USE");
+
+    let separate_account = linked_passage(
+        &case,
+        "June's description of the station arrival",
+        "I put Mara's name in the ledger when she arrived.",
+    )
+    .await;
+    let ledger = linked_passage(
+        &case,
+        "Station arrival entry for Mara",
+        "Mara Ellis, 16:10, signed in.",
+    )
+    .await;
+    let occasion = order_report(&case, &viewing, &walk, &viewing, "2026-11-27").await;
+    let interview = order_report(
+        &case,
+        &separate_account,
+        &hat,
+        &separate_account,
+        "2026-11-27",
+    )
+    .await;
+    let (link, _) = same_event_report(&case, &walk, &separate_account, &ledger, "2026-11-27").await;
+    let linked_selection = [occasion, link, interview];
+    let unlinked_selection = [occasion, interview];
+    let unlinked = review(input("2026-11-27", &unlinked_selection)).await.1;
+    assert_eq!(unlinked["disposition"], "ORDER_UNCERTAIN");
+    let historical_input = input("2026-11-27", &linked_selection);
+    let (status, linked) = review(historical_input.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{linked}");
+    assert_eq!(linked["disposition"], "REVIEW_CANDIDATE");
+    assert_eq!(
+        linked["chronology"]["left_before_right"][1]["report_id"],
+        json!(link)
+    );
+    let linked_suspension_id = Uuid::new_v4();
+    let linked_suspension = case
+        .case_request(
+            &format!("{review_path}/route-use/{linked_suspension_id}"),
+            Some(json!({
+                "argument_id":hat_argument, "grounding_set_id":hat_route, "disposition":"SUSPEND",
+                "rationale":"The arrival records appear to refer to the same visit.",
+                "review":historical_input, "expected_review_sha256":linked["review_sha256"],
+            })),
+        )
+        .await;
+    assert_eq!(
+        linked_suspension["decision"]["basis"]["result"]["chronology"],
+        linked["chronology"]
+    );
+    case.case_request(&format!("{PATH}/{link}/withdraw"), Some(json!({
+        "available_on":"2026-11-28","rationale":"The recovered full register shows two different visits.",
+    }))).await;
+    let historical_review = review(input("2026-11-27", &linked_selection)).await.1;
+    assert_eq!(historical_review, linked);
+    let current = review(input("2026-11-28", &linked_selection)).await.1;
+    assert_eq!(current["disposition"], "ORDER_UNCERTAIN");
+    assert_eq!(
+        current["chronology"]["selected_withdrawals"][0]["report_id"],
+        json!(link)
+    );
+    let without_link = input("2026-11-28", &unlinked_selection);
+    let (status, recheck) = review(without_link.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{recheck}");
+    assert_eq!(recheck["disposition"], "ORDER_UNCERTAIN");
+    assert_eq!(
+        recheck["reconsiderable_suspensions"][0]["suspension_event_id"],
+        json!(linked_suspension_id)
+    );
+    let resumed = case
+        .case_request(
+            &format!("{review_path}/route-use/{}", Uuid::new_v4()),
+            Some(json!({
+                "argument_id":hat_argument, "grounding_set_id":hat_route, "disposition":"USE",
+                "rationale":"The reported order relied on joining two different visits.",
+                "review":without_link, "expected_review_sha256":recheck["review_sha256"],
+            })),
+        )
+        .await;
+    assert_eq!(resumed["decision"]["disposition"], "USE");
 }
 
 #[tokio::test]

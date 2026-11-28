@@ -256,13 +256,7 @@ pub(super) async fn review_in(
 
     let detail_needs_review = disposition == Disposition::ReviewCandidate;
     let needs_finer_timing = disposition == Disposition::OrderUncertain;
-    let reconsiderable_suspensions = if disposition == Disposition::OrderConflict
-        || (!detail_needs_review
-            && (!order_reports.withdrawn.is_empty()
-                || chronology
-                    .as_ref()
-                    .is_some_and(|c| !c.withdrawn_report_ids.is_empty())))
-    {
+    let reconsiderable_suspensions = if available && !detail_needs_review {
         let comparison = serde_json::json!({
             "witness_actor_id": input.witness_actor_id,
             "exposure_record_id": input.exposure_record_id,
