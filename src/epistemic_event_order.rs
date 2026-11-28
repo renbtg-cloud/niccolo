@@ -1,4 +1,4 @@
-//! Investigator-recorded strict precedence between exact event references.
+//! Investigator-recorded chronology reports between exact event references.
 use super::{
     WorkbenchError, detail_exposure::DetailSource, public_prominence::calendar_date, scoped,
     situation_visible, valid_text,
@@ -8,12 +8,52 @@ use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Input {
+    Order(StrictOrder),
+    SameEvent(SameEvent),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Input {
+pub struct StrictOrder {
     pub earlier: DetailSource,
     pub later: DetailSource,
     pub source: DetailSource,
     pub available_on: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SameEvent {
+    pub left: DetailSource,
+    pub right: DetailSource,
+    pub source: DetailSource,
+    pub available_on: String,
+    pub same_event_rationale: String,
+}
+
+impl Input {
+    pub(super) fn anchors(&self) -> (&DetailSource, &DetailSource) {
+        match self {
+            Self::Order(order) => (&order.earlier, &order.later),
+            Self::SameEvent(link) => (&link.left, &link.right),
+        }
+    }
+
+    pub(super) fn source(&self) -> &DetailSource {
+        match self {
+            Self::Order(order) => &order.source,
+            Self::SameEvent(link) => &link.source,
+        }
+    }
+
+    fn available_on(&self) -> &str {
+        match self {
+            Self::Order(order) => &order.available_on,
+            Self::SameEvent(link) => &link.available_on,
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -79,7 +119,7 @@ pub struct Page {
 const REPORT_COLUMNS: &str = "
   report_id, earlier_object_id, earlier_representation_id, later_object_id, later_representation_id,
   source_object_id, source_representation_id, to_char(available_on,'YYYY-MM-DD') AS available_on,
-  recorded_by";
+  recorded_by, same_event_rationale";
 
 const HISTORY_COLUMNS: &str = "
   to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
@@ -96,23 +136,37 @@ const HISTORY_JOINS: &str = "
     AND predecessor.available_on <= $3::text::date";
 
 fn decode(row: PgRow) -> Result<Report, WorkbenchError> {
+    let left = DetailSource {
+        object_id: row.try_get("earlier_object_id")?,
+        representation_id: row.try_get("earlier_representation_id")?,
+    };
+    let right = DetailSource {
+        object_id: row.try_get("later_object_id")?,
+        representation_id: row.try_get("later_representation_id")?,
+    };
+    let source = DetailSource {
+        object_id: row.try_get("source_object_id")?,
+        representation_id: row.try_get("source_representation_id")?,
+    };
+    let available_on = row.try_get("available_on")?;
+    let input = match row.try_get("same_event_rationale")? {
+        Some(same_event_rationale) => Input::SameEvent(SameEvent {
+            left,
+            right,
+            source,
+            available_on,
+            same_event_rationale,
+        }),
+        None => Input::Order(StrictOrder {
+            earlier: left,
+            later: right,
+            source,
+            available_on,
+        }),
+    };
     Ok(Report {
         report_id: row.try_get("report_id")?,
-        input: Input {
-            earlier: DetailSource {
-                object_id: row.try_get("earlier_object_id")?,
-                representation_id: row.try_get("earlier_representation_id")?,
-            },
-            later: DetailSource {
-                object_id: row.try_get("later_object_id")?,
-                representation_id: row.try_get("later_representation_id")?,
-            },
-            source: DetailSource {
-                object_id: row.try_get("source_object_id")?,
-                representation_id: row.try_get("source_representation_id")?,
-            },
-            available_on: row.try_get("available_on")?,
-        },
+        input,
         recorded_by: row.try_get("recorded_by")?,
         withdrawal: None,
         replaces_report_id: None,
@@ -335,18 +389,24 @@ async fn record_in(
     report: Uuid,
     input: &Input,
 ) -> Result<bool, WorkbenchError> {
-    if report.is_nil()
-        || input.earlier.object_id == input.later.object_id
-        || !calendar_date(&input.available_on)
-    {
+    let (left, right) = input.anchors();
+    let source = input.source();
+    let same_event_rationale = match input {
+        Input::Order(_) if left.object_id != right.object_id => None,
+        Input::SameEvent(link) if left != right && valid_text(&link.same_event_rationale, 4096) => {
+            Some(link.same_event_rationale.as_str())
+        }
+        _ => return Err(WorkbenchError::Invalid),
+    };
+    if report.is_nil() || !calendar_date(input.available_on()) {
         return Err(WorkbenchError::Invalid);
     }
     let created = sqlx::query(
         "INSERT INTO niccolo.event_order_reports
            (workspace_id,situation_id,report_id,earlier_object_id,earlier_representation_id,
             later_object_id,later_representation_id,source_object_id,source_representation_id,
-            available_on,recorded_by)
-         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::date,$11
+            available_on,recorded_by,same_event_rationale)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::date,$11,$12
          WHERE NOT EXISTS (
            SELECT 1 FROM (VALUES ($4::uuid,$5::uuid),($6,$7),($8,$9)) AS anchor(object_id,representation_id)
            WHERE NOT EXISTS (
@@ -360,14 +420,15 @@ async fn record_in(
     .bind(workspace)
     .bind(situation)
     .bind(report)
-    .bind(input.earlier.object_id)
-    .bind(input.earlier.representation_id)
-    .bind(input.later.object_id)
-    .bind(input.later.representation_id)
-    .bind(input.source.object_id)
-    .bind(input.source.representation_id)
-    .bind(&input.available_on)
+    .bind(left.object_id)
+    .bind(left.representation_id)
+    .bind(right.object_id)
+    .bind(right.representation_id)
+    .bind(source.object_id)
+    .bind(source.representation_id)
+    .bind(input.available_on())
     .bind(author)
+    .bind(same_event_rationale)
     .execute(&mut **tx)
     .await?
     .rows_affected() == 1;
@@ -425,7 +486,7 @@ pub async fn correct(
     )
     .await?;
     let withdrawal = Withdrawal {
-        available_on: input.replacement.available_on,
+        available_on: input.replacement.available_on().to_owned(),
         rationale: input.rationale,
         recorded_by: author,
         replacement_report_id: Some(replacement),
@@ -453,7 +514,7 @@ async fn withdraw_in(
         .await?
         .filter(|report| report.recorded_by == input.recorded_by)
         .ok_or(WorkbenchError::Invisible)?;
-    if input.available_on < report.input.available_on {
+    if input.available_on.as_str() < report.input.available_on() {
         return Err(WorkbenchError::Invalid);
     }
     let created = sqlx::query(

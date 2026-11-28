@@ -89,6 +89,8 @@ struct ResultBasis {
     order: String,
     left_before_right: Vec<PathStep>,
     right_before_left: Vec<PathStep>,
+    #[serde(default)]
+    same_event_path: Vec<PathStep>,
     unavailable_report_ids: BTreeSet<Uuid>,
     #[serde(default)]
     withdrawn_report_ids: BTreeSet<Uuid>,
@@ -103,6 +105,7 @@ impl ResultBasis {
         };
         !path_matches(&self.left_before_right, &prior.left_before_right)
             || !path_matches(&self.right_before_left, &prior.right_before_left)
+            || !path_matches(&self.same_event_path, &prior.same_event_path)
     }
 }
 
@@ -205,6 +208,8 @@ pub async fn list(
              OR result @> jsonb_build_object('left_before_right',
                  jsonb_build_array(jsonb_build_object('report_id',$5::uuid)))
              OR result @> jsonb_build_object('right_before_left',
+                 jsonb_build_array(jsonb_build_object('report_id',$5::uuid)))
+             OR result @> jsonb_build_object('same_event_path',
                  jsonb_build_array(jsonb_build_object('report_id',$5::uuid)))
              OR result @> jsonb_build_object('conflicted_steps', jsonb_build_array(
                  jsonb_build_object('opposing_report_ids',jsonb_build_array($5::uuid)))))

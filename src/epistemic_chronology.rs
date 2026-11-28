@@ -102,6 +102,7 @@ pub struct ComparisonChange {
 pub enum Order {
     LeftBeforeRight,
     RightBeforeLeft,
+    SameEvent,
     Conflict,
     Undetermined,
 }
@@ -114,6 +115,8 @@ pub struct Comparison {
     pub right: DetailSource,
     pub left_before_right: Vec<event_order::Report>,
     pub right_before_left: Vec<event_order::Report>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub same_event_path: Vec<event_order::Report>,
     pub unavailable_report_ids: Vec<Uuid>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub withdrawn_report_ids: Vec<Uuid>,
@@ -139,14 +142,38 @@ pub struct SharedChainSource {
 }
 
 fn path(outgoing: &Adjacency, from: Anchor, to: Anchor) -> Vec<usize> {
+    find_path(from, to, |node| {
+        outgoing.get(&node).into_iter().flatten().copied()
+    })
+}
+
+fn strict_path(
+    outgoing: &Adjacency,
+    same_event: &BTreeSet<usize>,
+    from: Anchor,
+    to: Anchor,
+    excluded: Option<usize>,
+) -> Vec<usize> {
+    find_path((from, false), (to, true), |(node, strict)| {
+        outgoing
+            .get(&node)
+            .into_iter()
+            .flatten()
+            .filter(move |&&(_, edge)| excluded != Some(edge))
+            .map(move |&(next, edge)| ((next, strict || !same_event.contains(&edge)), edge))
+    })
+}
+
+fn find_path<N: Copy + Ord, Edges: IntoIterator<Item = (N, usize)>>(
+    from: N,
+    to: N,
+    edges_at: impl Fn(N) -> Edges,
+) -> Vec<usize> {
     let mut queue = VecDeque::from([from]);
     let mut visited = BTreeSet::from([from]);
     let mut parents = BTreeMap::new();
     while let Some(current) = queue.pop_front() {
-        let Some(edges) = outgoing.get(&current) else {
-            continue;
-        };
-        for &(next, edge) in edges {
+        for (next, edge) in edges_at(current) {
             if !visited.insert(next) {
                 continue;
             }
@@ -214,7 +241,8 @@ pub async fn compare_cutoffs(
             .eq(right.iter().map(|r| r.report_id))
     };
     let returned_paths_changed = !paths_match(&earlier.left_before_right, &later.left_before_right)
-        || !paths_match(&earlier.right_before_left, &later.right_before_left);
+        || !paths_match(&earlier.right_before_left, &later.right_before_left)
+        || !paths_match(&earlier.same_event_path, &later.same_event_path);
     Ok(ComparisonChange {
         order_changed: earlier.order != later.order,
         earlier,
@@ -317,7 +345,7 @@ pub async fn compare_source_omissions(
         .map(|representation_id| {
             let omit = |report: &event_order::Report| {
                 report.withdrawal.is_none()
-                    && report.input.source.representation_id == representation_id
+                    && report.input.source().representation_id == representation_id
             };
             let omitted_report_ids: Vec<_> = reports
                 .iter()
@@ -359,7 +387,7 @@ async fn load_selected_reports(
     if input.report_ids.len() > MAX_REPORTS
         || requested.len() != input.report_ids.len()
         || requested.contains(&Uuid::nil())
-        || input.left.object_id == input.right.object_id
+        || input.left == input.right
         || !calendar_date(&input.known_through)
     {
         return Err(WorkbenchError::Invalid);
@@ -396,6 +424,8 @@ fn evaluate(
     omitted_source: Option<Uuid>,
 ) -> Comparison {
     let mut outgoing = Adjacency::new();
+    let mut equivalences = Adjacency::new();
+    let mut same_event = BTreeSet::new();
     let mut unavailable: BTreeSet<_> = input.report_ids.iter().copied().collect();
     let mut withdrawn_report_ids = Vec::new();
     let mut selected_withdrawals = Vec::new();
@@ -406,13 +436,18 @@ fn evaluate(
             continue;
         }
         unavailable.remove(&report.report_id);
-        if omitted_source == Some(report.input.source.representation_id) {
+        if omitted_source == Some(report.input.source().representation_id) {
             continue;
         }
-        outgoing
-            .entry(key(&report.input.earlier))
-            .or_default()
-            .push((key(&report.input.later), index));
+        let (source, target) = report.input.anchors();
+        let (from, to) = (key(source), key(target));
+        outgoing.entry(from).or_default().push((to, index));
+        if matches!(report.input, event_order::Input::SameEvent(_)) {
+            same_event.insert(index);
+            outgoing.entry(to).or_default().push((from, index));
+            equivalences.entry(from).or_default().push((to, index));
+            equivalences.entry(to).or_default().push((from, index));
+        }
     }
     let left = key(&input.left);
     let right = key(&input.right);
@@ -420,18 +455,34 @@ fn evaluate(
     let mut opposing_paths = BTreeMap::new();
     for (&from, edges) in &outgoing {
         for &(to, index) in edges {
-            let opposing = path(&outgoing, to, from);
+            let opposing = if same_event.contains(&index) {
+                strict_path(&outgoing, &same_event, to, from, Some(index))
+            } else {
+                path(&outgoing, to, from)
+            };
             if opposing.is_empty() {
                 without_conflicts.entry(from).or_default().push((to, index));
             } else {
-                opposing_paths.insert(index, opposing);
+                opposing_paths.entry(index).or_insert(opposing);
             }
         }
     }
+    // A contradiction attaches to the report in both traversal directions.
+    for edges in without_conflicts.values_mut() {
+        edges.retain(|&(_, index)| !opposing_paths.contains_key(&index));
+    }
+    let equivalent = path(&equivalences, left, right);
+    let directional_path = |graph, from, to| {
+        if equivalent.is_empty() {
+            path(graph, from, to)
+        } else {
+            strict_path(graph, &same_event, from, to, None)
+        }
+    };
     let chain = |from, to| {
-        let clean = path(&without_conflicts, from, to);
+        let clean = directional_path(&without_conflicts, from, to);
         if clean.is_empty() {
-            path(&outgoing, from, to)
+            directional_path(&outgoing, from, to)
         } else {
             clean
         }
@@ -439,10 +490,10 @@ fn evaluate(
     let left_chain = chain(left, right);
     let right_chain = chain(right, left);
     let mut source_uses = BTreeMap::<Uuid, BTreeSet<Uuid>>::new();
-    for &index in left_chain.iter().chain(&right_chain) {
+    for &index in left_chain.iter().chain(&right_chain).chain(&equivalent) {
         let report = &reports[index];
         source_uses
-            .entry(report.input.source.representation_id)
+            .entry(report.input.source().representation_id)
             .or_default()
             .insert(report.report_id);
     }
@@ -457,6 +508,7 @@ fn evaluate(
     let conflicted_steps: Vec<_> = left_chain
         .iter()
         .chain(&right_chain)
+        .chain(&equivalent)
         .copied()
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -473,11 +525,13 @@ fn evaluate(
     let order = match (
         left_chain.is_empty(),
         right_chain.is_empty(),
-        conflicted_steps.is_empty(),
+        equivalent.is_empty(),
     ) {
-        (_, _, false) | (false, false, _) => Order::Conflict,
+        _ if !conflicted_steps.is_empty() => Order::Conflict,
+        (false, false, _) | (false, _, false) | (_, false, false) => Order::Conflict,
         (false, true, true) => Order::LeftBeforeRight,
         (true, false, true) => Order::RightBeforeLeft,
+        (true, true, false) => Order::SameEvent,
         (true, true, true) => Order::Undetermined,
     };
     let reported = |chain: Vec<usize>| {
@@ -493,6 +547,7 @@ fn evaluate(
         right: input.right.clone(),
         left_before_right: reported(left_chain),
         right_before_left: reported(right_chain),
+        same_event_path: reported(equivalent),
         unavailable_report_ids: unavailable.into_iter().collect(),
         withdrawn_report_ids,
         selected_withdrawals,

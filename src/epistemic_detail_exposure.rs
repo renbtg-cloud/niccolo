@@ -230,16 +230,15 @@ pub(super) async fn review_in(
                         }
                     })
         };
-        let disposition = if chronology
-            .as_ref()
-            .is_some_and(|c| c.order == chronology::Order::Conflict)
-        {
+        let before = has_direction(Direction::ExposureBeforeTestimony);
+        let after = has_direction(Direction::ExposureAfterTestimony);
+        let disposition = if chronology.as_ref().is_some_and(|c| {
+            c.order == chronology::Order::Conflict
+                || (c.order == chronology::Order::SameEvent && (before || after))
+        }) {
             Disposition::OrderConflict
         } else {
-            match (
-                has_direction(Direction::ExposureBeforeTestimony),
-                has_direction(Direction::ExposureAfterTestimony),
-            ) {
+            match (before, after) {
                 (true, true) => Disposition::OrderConflict,
                 (true, false) => Disposition::ReviewCandidate,
                 (false, true) => Disposition::ExposureAfterTestimony,

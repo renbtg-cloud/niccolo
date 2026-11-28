@@ -134,6 +134,134 @@ async fn order_report(
     id
 }
 
+async fn same_event_report(
+    case: &Setup,
+    left: &Value,
+    right: &Value,
+    source: &Value,
+    date: &str,
+) -> (Uuid, Value) {
+    let id = Uuid::new_v4();
+    let body = json!({
+        "left": left, "right": right, "source": source, "available_on": date,
+        "same_event_rationale": "Both accounts refer to the arrival logged at the station.",
+    });
+    case.case_request(&format!("{PATH}/{id}"), Some(body.clone()))
+        .await;
+    (id, body)
+}
+
+#[tokio::test]
+async fn alder_bend_joins_order_reports_only_with_an_explicit_same_event_link() {
+    let case = secure_case().await;
+    let viewing = linked_passage(&case, "Photo viewing", "I saw the archive photo.").await;
+    let arrival = linked_passage(&case, "Mara's arrival", "Then I got to the station.").await;
+    let june = linked_passage(
+        &case,
+        "June's account of the arrival",
+        "Mara signed in when she arrived.",
+    )
+    .await;
+    let log = linked_passage(&case, "Station register", "Mara Ellis signed in at 16:10.").await;
+    let testimony =
+        linked_passage(&case, "First interview", "Mara gave her first statement.").await;
+    let first = order_report(&case, &viewing, &arrival, &arrival, "2026-11-24").await;
+    let second = order_report(&case, &june, &testimony, &june, "2026-11-24").await;
+    let (link, body) = same_event_report(&case, &june, &arrival, &log, "2026-11-25").await;
+    let item = uri(&case, &format!("{PATH}/{link}"));
+    let (status, reply) = invoke(
+        case.router.clone(),
+        request("POST", &item, &case.token, Some(body.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let (status, _) = invoke(
+        case.router.clone(),
+        request(
+            "GET",
+            &format!("{item}?known_through=2026-11-24"),
+            &case.token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let posted = case
+        .case_request(&format!("{PATH}/{link}?known_through=2026-11-25"), None)
+        .await;
+    assert_eq!(posted["source"], log);
+    assert_eq!(posted["same_event_rationale"], body["same_event_rationale"]);
+    assert!(
+        posted["recorded_by"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .is_ok()
+    );
+    assert!(posted.get("earlier").is_none());
+    let endpoint = uri(&case, "epistemic/chronology/compare");
+    let compare = |left: &Value, right: &Value, ids: &[Uuid], date: &str| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &endpoint,
+                &case.token,
+                Some(json!({
+                    "left":left,"right":right,"report_ids":ids,"known_through":date,
+                })),
+            ),
+        )
+    };
+    let early = compare(&viewing, &testimony, &[first, link, second], "2026-11-24")
+        .await
+        .1;
+    assert_eq!(early["order"], "UNDETERMINED");
+    assert_eq!(early["unavailable_report_ids"], json!([link]));
+    let unselected = compare(&viewing, &testimony, &[first, second], "2026-11-25")
+        .await
+        .1;
+    assert_eq!(unselected["order"], "UNDETERMINED");
+    let (status, chain) = compare(&viewing, &testimony, &[first, link, second], "2026-11-25").await;
+    assert_eq!(status, StatusCode::OK, "{chain}");
+    assert_eq!(chain["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(chain["left_before_right"][1], posted);
+    assert_eq!(chain["left_before_right"][0]["report_id"], json!(first));
+    assert_eq!(chain["left_before_right"][2]["report_id"], json!(second));
+    let equal = compare(&arrival, &june, &[link], "2026-11-25").await.1;
+    assert_eq!(equal["order"], "SAME_EVENT");
+    assert_eq!(equal["same_event_path"], json!([posted]));
+    assert_eq!(equal["left_before_right"], json!([]));
+    assert_eq!(equal["right_before_left"], json!([]));
+    let conflicting_order = order_report(&case, &arrival, &june, &log, "2026-11-26").await;
+    let conflict = compare(
+        &viewing,
+        &testimony,
+        &[first, second, link, conflicting_order],
+        "2026-11-26",
+    )
+    .await
+    .1;
+    assert_eq!(conflict["order"], "CONFLICT");
+    assert!(
+        conflict["conflicted_steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|step| {
+                let edge = &step["report_id"];
+                let opposing = &step["opposing_report_ids"];
+                (edge == &json!(link) && opposing == &json!([conflicting_order]))
+                    || (edge == &json!(conflicting_order) && opposing == &json!([link]))
+            })
+    );
+    let same_event_conflict = compare(&arrival, &june, &[link, conflicting_order], "2026-11-26")
+        .await
+        .1;
+    assert_eq!(same_event_conflict["order"], "CONFLICT");
+    assert_eq!(same_event_conflict["same_event_path"], json!([posted]));
+}
+
 #[tokio::test]
 async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the_cutoff() {
     let case = secure_case().await;
