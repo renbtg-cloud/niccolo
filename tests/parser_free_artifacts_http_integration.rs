@@ -4702,10 +4702,41 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
     assert_eq!(current["disposition"], "EXPOSURE_AFTER_TESTIMONY");
     assert_eq!(current["order_reports"].as_array().unwrap().len(), 1);
     assert_eq!(current["order_reports"][0]["report_id"], json!(chosen));
-    let original = case_row(&current, "withdrawn_order_reports", "report_id", original);
-    assert_eq!(original["direction"], "EXPOSURE_BEFORE_TESTIMONY");
+    let withdrawn = case_row(&current, "withdrawn_order_reports", "report_id", original);
+    assert_eq!(withdrawn["direction"], "EXPOSURE_BEFORE_TESTIMONY");
     assert_eq!(
-        original["withdrawal"]["replacement_report_id"],
+        withdrawn["withdrawal"]["replacement_report_id"],
         json!(chosen)
+    );
+
+    let read = |report: Uuid, cutoff: &str, situation: Uuid, token: &str| {
+        let uri =
+            format!("{root}/situations/{situation}/{reports}/{report}?known_through={cutoff}");
+        invoke(case.router.clone(), request("GET", &uri, token, None))
+    };
+    let (status, earlier_record) = read(original, "2026-11-22", case.situation, &reader).await;
+    assert_eq!(status, StatusCode::OK, "{earlier_record}");
+    assert_eq!(earlier_record["report"]["report_id"], json!(original));
+    assert_eq!(earlier_record["withdrawal"], Value::Null);
+    assert_eq!(
+        read(chosen, "2026-11-22", case.situation, &reader).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, original_history) = read(original, "2026-11-23", case.situation, &reader).await;
+    assert_eq!(status, StatusCode::OK, "{original_history}");
+    assert_eq!(original_history["withdrawal"], withdrawn["withdrawal"]);
+    assert_eq!(original_history["replaces_report_id"], Value::Null);
+    let (status, replacement_history) = read(chosen, "2026-11-23", case.situation, &reader).await;
+    assert_eq!(status, StatusCode::OK, "{replacement_history}");
+    assert_eq!(replacement_history["report"], current["order_reports"][0]);
+    assert_eq!(replacement_history["replaces_report_id"], json!(original));
+    assert_eq!(replacement_history["withdrawal"], Value::Null);
+    assert_eq!(
+        read(chosen, "2026-11-23", Uuid::new_v4(), &reader).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        read(chosen, "2026-02-30", case.situation, &reader).await.0,
+        StatusCode::BAD_REQUEST
     );
 }

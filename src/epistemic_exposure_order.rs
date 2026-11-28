@@ -73,6 +73,20 @@ pub struct WithdrawnReport {
     pub withdrawal: Withdrawal,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReportLookup {
+    pub known_through: String,
+}
+
+#[derive(Serialize)]
+pub struct ReportHistory {
+    pub report: Report,
+    pub known_through: String,
+    pub replaces_report_id: Option<Uuid>,
+    pub withdrawal: Option<Withdrawal>,
+}
+
 #[derive(Default)]
 pub(super) struct ReviewReports {
     pub active: Vec<Report>,
@@ -106,6 +120,69 @@ fn read_report(row: PgRow) -> Result<Report, WorkbenchError> {
         },
         recorded_by: row.try_get("recorded_by")?,
     })
+}
+
+fn read_withdrawal(row: &PgRow) -> Result<Option<Withdrawal>, sqlx::Error> {
+    let available_on: Option<String> = row.try_get("withdrawal_on")?;
+    available_on
+        .map(|available_on| {
+            Ok(Withdrawal {
+                available_on,
+                rationale: row.try_get("withdrawal_rationale")?,
+                recorded_by: row.try_get("withdrawal_author")?,
+                replacement_report_id: row.try_get("replacement_report_id")?,
+            })
+        })
+        .transpose()
+}
+
+pub async fn report_history(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    report_id: Uuid,
+    lookup: ReportLookup,
+) -> Result<ReportHistory, WorkbenchError> {
+    if !calendar_date(&lookup.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let sql = format!(
+        "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
+                replacement_report_id, replaces_report_id
+         FROM (
+           SELECT r.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
+                  w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
+                  w.replacement_report_id, older.report_id AS replaces_report_id
+           FROM niccolo.exposure_order_reports r
+           JOIN niccolo.public_prominence_records e
+             ON (e.workspace_id,e.situation_id,e.record_id)=(r.workspace_id,r.situation_id,r.exposure_record_id)
+           LEFT JOIN niccolo.exposure_order_report_withdrawals w
+             ON (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
+             AND w.available_on <= $4::text::date
+           LEFT JOIN niccolo.exposure_order_report_withdrawals older
+             ON (older.workspace_id,older.situation_id,older.replacement_report_id)=(r.workspace_id,r.situation_id,r.report_id)
+             AND older.available_on <= $4::text::date
+           WHERE (r.workspace_id,r.situation_id,r.report_id)=($1,$2,$3)
+             AND r.available_on <= $4::text::date AND e.available_on <= $4::text::date
+         ) report"
+    );
+    let row = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(report_id)
+        .bind(&lookup.known_through)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    let history = ReportHistory {
+        replaces_report_id: row.try_get("replaces_report_id")?,
+        withdrawal: read_withdrawal(&row)?,
+        report: read_report(row)?,
+        known_through: lookup.known_through,
+    };
+    tx.commit().await?;
+    Ok(history)
 }
 
 pub async fn record(
@@ -353,17 +430,7 @@ pub(super) async fn for_review(
     let mut counts = [[0; 2]; 2];
     let mut reports = ReviewReports::default();
     for row in rows {
-        let withdrawal_on: Option<String> = row.try_get("withdrawal_on")?;
-        let withdrawal = withdrawal_on
-            .map(|available_on| -> Result<_, sqlx::Error> {
-                Ok(Withdrawal {
-                    available_on,
-                    rationale: row.try_get("withdrawal_rationale")?,
-                    recorded_by: row.try_get("withdrawal_author")?,
-                    replacement_report_id: row.try_get("replacement_report_id")?,
-                })
-            })
-            .transpose()?;
+        let withdrawal = read_withdrawal(&row)?;
         let report = read_report(row)?;
         let direction = usize::from(report.input.direction == Direction::ExposureAfterTestimony);
         let count = &mut counts[direction][usize::from(withdrawal.is_some())];
