@@ -297,6 +297,7 @@ async fn record_in(
            SELECT 1 FROM niccolo.public_prominence_records
            WHERE (workspace_id,situation_id,record_id)=($1,$2,$4)
              AND observation='EXPOSURE_REPORTED'
+             AND (encountered_representation_id IS NULL OR encountered_representation_id=$6)
          ) AND EXISTS (
            SELECT 1 FROM niccolo.situation_artifact_representations
            WHERE (workspace_id,situation_id,representation_id)=($1,$2,$5)

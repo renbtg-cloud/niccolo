@@ -491,6 +491,7 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
             "observation":"EXPOSURE_REPORTED", "audience_scope":"Mara only",
             "effective_from":null, "effective_through":null, "available_on":"2026-11-24",
             "claim_object_id":viewing["object_id"],"representation_id":viewing["representation_id"],
+            "encountered_source":photo,
         })),
     )
     .await;
@@ -518,6 +519,26 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
         "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF"
     );
     assert!(historical.get("chronology").is_none());
+    let mut other_material = input("2026-11-23", &[first, second]);
+    other_material["candidate_source"] = walk.clone();
+    let (status, historical_other) = review(other_material.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{historical_other}");
+    assert_eq!(historical_other["disposition"], historical["disposition"]);
+    other_material["known_through"] = json!("2026-11-25");
+    assert_eq!(review(other_material).await.0, StatusCode::BAD_REQUEST);
+    let direct_report = uri(
+        &case,
+        &format!("{review_path}/order-reports/{}", Uuid::new_v4()),
+    );
+    let (status, _) = invoke(
+        case.router.clone(),
+        request("POST", &direct_report, &case.token, Some(json!({
+            "exposure_record_id":exposure, "testimony_representation_id":hat["representation_id"],
+            "candidate_representation_id":walk["representation_id"],
+            "direction":"EXPOSURE_BEFORE_TESTIMONY", "source":viewing, "available_on":"2026-11-25",
+        }))),
+    ).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let incomplete = review(input("2026-11-24", &[first, second])).await.1;
     assert_eq!(incomplete["disposition"], "ORDER_UNCERTAIN");
     assert_eq!(
@@ -526,6 +547,7 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
     );
     let chain = review(input("2026-11-25", &[first, second])).await.1;
     assert_eq!(chain["disposition"], "REVIEW_CANDIDATE");
+    assert_eq!(chain["exposure"]["encountered_source"], photo);
     assert_eq!(
         chain["chronology"]["left_before_right"][0]["report_id"],
         json!(first)

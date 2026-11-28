@@ -164,6 +164,15 @@ pub(super) async fn review_in(
     }
 
     let available = exposure.input.available_on <= input.known_through;
+    if available
+        && exposure
+            .input
+            .encountered_source
+            .as_ref()
+            .is_some_and(|source| source != &input.candidate_source)
+    {
+        return Err(WorkbenchError::Invalid);
+    }
     let chronology = if available && !input.chronology_report_ids.is_empty() {
         Some(
             chronology::compare_in(

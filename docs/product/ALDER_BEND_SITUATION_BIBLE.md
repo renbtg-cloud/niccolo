@@ -147,6 +147,8 @@ O autor pode registrar a retirada em `POST .../epistemic/chronology/order-report
 
 A checagem do detalhe aceita os identificadores das mesmas relações em `chronology_report_ids`. Ela compara o trecho que descreve a exposição com o trecho do depoimento em análise. Uma cadeia disponível que situa a exposição antes do depoimento sinaliza a rota do boné para revisão, inclusive quando as duas datas são desconhecidas. As fontes e os elos aparecem em `chronology`. Retirar um elo usado na suspensão vigente permite que o investigador reavalie a rota. A checagem e a retirada preservam a decisão registrada até o investigador indicar uma nova decisão de uso.
 
+Ao registrar `EXPOSURE_REPORTED`, o investigador pode preencher `encountered_source` com o par do material que a testemunha relata ter visto. O par é distinto da fonte que documenta a exposição. Depois que o relato fica disponível, a checagem do detalhe exige o mesmo material.
+
 Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos intermediários, a resposta inclui `conflicted_steps` com os elos contestados e as relações que os contradizem. A comparação usa outra cadeia disponível quando ela sustenta a mesma ordem sem depender daqueles elos. Se todas as cadeias para a ordem passam pela contradição, a checagem do detalhe devolve conflito.
 
 `POST .../epistemic/chronology/compare-cutoffs` recebe `left`, `right`, `report_ids`, `earlier_cutoff` e `later_cutoff`. A resposta mostra as duas leituras, os relatos que passaram a compor a análise, as retiradas que ficaram disponíveis e se a ordem ou os caminhos retornados mudaram.

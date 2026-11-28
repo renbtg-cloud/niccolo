@@ -1,5 +1,5 @@
 //! Attributed recognizability reports scoped by audience and two distinct dates.
-use super::{WorkbenchError, scoped, situation_visible, valid_text};
+use super::{WorkbenchError, detail_exposure::DetailSource, scoped, situation_visible, valid_text};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
@@ -33,6 +33,8 @@ pub struct Input {
     pub available_on: String,
     pub claim_object_id: Uuid,
     pub representation_id: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encountered_source: Option<DetailSource>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -74,7 +76,8 @@ const RECORD_COLUMNS: &str = "
     to_char(effective_from, 'YYYY-MM-DD') AS effective_from,
     to_char(effective_through, 'YYYY-MM-DD') AS effective_through,
     to_char(available_on, 'YYYY-MM-DD') AS available_on,
-    claim_object_id, representation_id, recorded_by";
+    claim_object_id, representation_id, encountered_object_id, encountered_representation_id,
+    recorded_by";
 
 pub(super) fn calendar_date(value: &str) -> bool {
     let b = value.as_bytes();
@@ -122,6 +125,8 @@ fn decode<T: DeserializeOwned>(row: &PgRow, column: &str) -> Result<T, Workbench
 }
 
 fn record_from_row(row: PgRow) -> Result<Record, WorkbenchError> {
+    let encountered_object: Option<Uuid> = row.try_get("encountered_object_id")?;
+    let encountered_representation: Option<Uuid> = row.try_get("encountered_representation_id")?;
     Ok(Record {
         record_id: row.try_get("record_id")?,
         input: Input {
@@ -135,6 +140,12 @@ fn record_from_row(row: PgRow) -> Result<Record, WorkbenchError> {
             available_on: row.try_get("available_on")?,
             claim_object_id: row.try_get("claim_object_id")?,
             representation_id: row.try_get("representation_id")?,
+            encountered_source: encountered_object.zip(encountered_representation).map(
+                |(object_id, representation_id)| DetailSource {
+                    object_id,
+                    representation_id,
+                },
+            ),
         },
         recorded_by: row.try_get("recorded_by")?,
     })
@@ -204,6 +215,8 @@ pub async fn record(
     if !valid_text(&input.audience_scope, 2048)
         || !calendar_date(&input.available_on)
         || !dates_valid
+        || (input.encountered_source.is_some()
+            && input.observation != Observation::ExposureReported)
     {
         return Err(WorkbenchError::Invalid);
     }
@@ -220,14 +233,18 @@ pub async fn record(
         "INSERT INTO niccolo.public_prominence_records
            (workspace_id, situation_id, record_id, subject_actor_id, audience_actor_id, cue,
             observation, audience_scope, effective_from, effective_through, available_on,
-            claim_object_id, representation_id, recorded_by)
-         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::text::date,$10::text::date,$11::text::date,$12,$13,$14
+            claim_object_id, representation_id, recorded_by,
+            encountered_object_id, encountered_representation_id)
+         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::text::date,$10::text::date,$11::text::date,$12,$13,$14,$15,$16
          WHERE EXISTS (
            SELECT 1 FROM niccolo.workbench_artifact_provenance p
            JOIN niccolo.epistemic_situation_propositions m ON
              (m.workspace_id,m.situation_id,m.proposition_id) = (p.workspace_id,p.situation_id,p.object_id)
            WHERE (p.workspace_id,p.situation_id,p.object_id,p.representation_id) = ($1,$2,$12,$13)
-         )
+         ) AND ($15::uuid IS NULL OR EXISTS (
+           SELECT 1 FROM niccolo.workbench_artifact_provenance p
+           WHERE (p.workspace_id,p.situation_id,p.object_id,p.representation_id) = ($1,$2,$15,$16)
+         ))
          ON CONFLICT (workspace_id, situation_id, record_id) DO NOTHING",
     )
     .bind(workspace)
@@ -244,6 +261,8 @@ pub async fn record(
     .bind(input.claim_object_id)
     .bind(input.representation_id)
     .bind(author)
+    .bind(input.encountered_source.as_ref().map(|source| source.object_id))
+    .bind(input.encountered_source.as_ref().map(|source| source.representation_id))
     .execute(&mut *tx)
     .await?
     .rows_affected() == 1;
