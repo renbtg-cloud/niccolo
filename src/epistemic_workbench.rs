@@ -35,6 +35,8 @@ pub mod event_order;
 pub mod chronology;
 #[path = "epistemic_chronology_snapshot.rs"]
 pub mod chronology_snapshot;
+#[path = "epistemic_chronology_probe.rs"]
+pub mod chronology_probe;
 #[path = "epistemic_artifact_dependence.rs"]
 pub(crate) mod artifact_dependence;
 #[path = "epistemic_route_use.rs"]

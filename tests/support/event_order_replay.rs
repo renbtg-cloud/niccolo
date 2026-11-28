@@ -201,6 +201,50 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         compare("2026-11-26", &[first, first]).await.0,
         StatusCode::BAD_REQUEST
     );
+    let probe_path = uri(&case, "epistemic/chronology/next-check");
+    let next_check = |cutoff: &str, report_ids: &[Uuid]| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &probe_path,
+                &case.token,
+                Some(json!({
+                    "left":photo,"right":interview,"known_through":cutoff,"report_ids":report_ids,
+                })),
+            ),
+        )
+    };
+    assert_eq!(
+        next_check("2026-11-26", &[first, second]).await.1["follow_up"],
+        Value::Null
+    );
+    let (status, unresolved) = next_check("2026-11-26", &[]).await;
+    assert_eq!(status, StatusCode::OK, "{unresolved}");
+    assert_eq!(
+        unresolved["follow_up"],
+        json!({
+            "kind":"FIND_SOURCE_FOR_ORDER","left":photo,"right":interview,
+        })
+    );
+    let pending = next_check("2026-11-24", &[first, second]).await.1;
+    assert_eq!(pending["follow_up"]["kind"], "CHECK_SELECTED_REPORTS");
+    assert_eq!(
+        pending["follow_up"]["unavailable_report_ids"],
+        json!([second])
+    );
+    let disputed = next_check("2026-11-26", &[first, second, reverse]).await.1;
+    assert_eq!(disputed["comparison"], conflict);
+    assert_eq!(disputed["follow_up"]["kind"], "VERIFY_OPPOSING_ORDERS");
+    let flagged = &disputed["comparison"]["conflicted_steps"][0];
+    assert_eq!(
+        disputed["follow_up"]["source_report_id"],
+        flagged["report_id"]
+    );
+    assert_eq!(
+        disputed["follow_up"]["opposing_report_ids"],
+        flagged["opposing_report_ids"]
+    );
     let photo_object = photo["object_id"].as_str().unwrap();
     let alternatives_endpoint = uri(&case, "epistemic/chronology/compare-alternatives");
     let selection_ids = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];

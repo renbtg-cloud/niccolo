@@ -153,6 +153,8 @@ Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos in
 
 `POST .../epistemic/chronology/compare-alternatives` recebe `left`, `right`, `known_through` e entre duas e oito `selections`. Cada seleção traz um `selection_id` e os próprios `report_ids`. O replay verifica que uma seleção pode apoiar foto antes do depoimento, outra pode apoiar a ordem inversa, e uma terceira que reúna as duas pode apresentar conflito.
 
+`POST .../epistemic/chronology/next-check` aponta o trecho a conferir quando a ordem entra em conflito, indica os relatos escolhidos indisponíveis ou pede uma fonte para ordenar os dois eventos. Quando os relatos disponíveis resolvem a ordem, a resposta vem sem sugestão.
+
 `POST .../epistemic/chronology/snapshots/{snapshot}` grava uma comparação a pedido do investigador. Usa o mesmo corpo de `compare`. A resposta inclui a seleção, o resultado com os elos e o SHA-256 desse resultado. `GET` no mesmo caminho devolve o registro gravado. Se uma retirada posterior alterar o resultado de `compare` para aquele mesmo corte, a comparação gravada mantém a leitura feita antes da retirada.
 
 `GET .../epistemic/chronology/snapshots/{snapshot}/difference?prior_snapshot_id={prior}` compara dois registros da mesma pergunta de ordem. A resposta distingue relatos acrescentados ou removidos da seleção de mudanças na disponibilidade dos relatos selecionados nas duas análises. As duas versões são devolvidas como gravadas, inclusive quando usaram a mesma data de corte.
