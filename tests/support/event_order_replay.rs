@@ -152,6 +152,187 @@ async fn same_event_report(
 }
 
 #[tokio::test]
+async fn alder_bend_traces_public_recognition_separately_from_the_reported_act_of_driving() {
+    let case = secure_case().await;
+    let frank = Uuid::new_v4();
+    let mara = Uuid::new_v4();
+    for (id, name) in [(frank, "Frank Vale"), (mara, "Mara Ellis")] {
+        let path = format!("/v1/workspaces/{}/actors/{id}", case.workspace);
+        let (status, reply) = invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &path,
+                &case.token,
+                Some(json!({"display_label":name})),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{reply}");
+    }
+    let profile_id = case
+        .case_node(
+            "PROPOSITION",
+            "The local paper printed Frank's face beside his name.",
+            "Human description of the published portrait.",
+        )
+        .await;
+    let profile_rep = case
+        .case_representation(
+            profile_id,
+            "IMAGE",
+            "Local paper's portrait of Frank",
+            "Photo and caption",
+            "HUMAN_DESCRIPTION",
+            "A portrait captioned Frank Vale.",
+        )
+        .await;
+    let portrait = json!({"object_id":profile_id,"representation_id":profile_rep});
+    let exposure = linked_passage(
+        &case,
+        "Mara saw the local paper's portrait after the incident.",
+        "On Wednesday I saw the newspaper photograph with Frank's name.",
+    )
+    .await;
+    let familiarity = linked_passage(
+        &case,
+        "Mara said she recognized Frank from the local paper.",
+        "His face was familiar from the paper, which printed his name under the photograph.",
+    )
+    .await;
+    let attribution = linked_passage(
+        &case,
+        "Mara thought the driver she saw might be Frank.",
+        "After looking at the portrait, I thought the driver I had seen might be him.",
+    )
+    .await;
+    let action = linked_passage(
+        &case,
+        "Mara reported someone steering the tow truck at the college.",
+        "I could see someone turn the steering wheel as the tow truck backed up.",
+    )
+    .await;
+    let (exposure_id, recognition_id) = (Uuid::new_v4(), Uuid::new_v4());
+    case.case_request(&format!("epistemic/public-prominence/{exposure_id}"), Some(json!({
+        "subject_actor_id":frank, "audience_actor_id":mara, "cue":"FACE",
+        "observation":"EXPOSURE_REPORTED", "audience_scope":"Mara only",
+        "effective_from":"2026-11-19", "effective_through":"2026-11-19", "available_on":"2026-11-23",
+        "claim_object_id":exposure["object_id"], "representation_id":exposure["representation_id"],
+        "encountered_source":portrait,
+    }))).await;
+    case.case_request(&format!("epistemic/public-prominence/{recognition_id}"), Some(json!({
+        "subject_actor_id":frank, "audience_actor_id":mara, "cue":"FACE",
+        "observation":"RECOGNITION_REPORTED", "audience_scope":"Mara only",
+        "effective_from":"2026-11-20", "effective_through":"2026-11-20", "available_on":"2026-11-23",
+        "claim_object_id":familiarity["object_id"], "representation_id":familiarity["representation_id"],
+    }))).await;
+    let recognition_path = format!(
+        "epistemic/public-prominence?subject_actor_id={frank}&audience_actor_id={mara}&cue=FACE&on=2026-11-20"
+    );
+    let early = case
+        .case_request(
+            &format!("{recognition_path}&known_through=2026-11-22"),
+            None,
+        )
+        .await;
+    assert_eq!(early["records"], json!([]));
+    let recognition = case
+        .case_request(
+            &format!("{recognition_path}&known_through=2026-11-23"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        recognition["records"][0]["record_id"],
+        json!(recognition_id)
+    );
+    assert_eq!(
+        recognition["records"][0]["representation_id"],
+        familiarity["representation_id"]
+    );
+
+    let driver = case
+        .case_node(
+            "HYPOTHESIS",
+            "Frank may have driven the tow truck.",
+            "Requires the step that identifies the person behind the wheel.",
+        )
+        .await;
+    let someone_drove = case
+        .case_node(
+            "FINDING",
+            "Mara reported that someone steered the truck.",
+            "The act can be examined with the driver's identity unresolved.",
+        )
+        .await;
+    let object_id = |source: &Value| {
+        source["object_id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap()
+    };
+    let action_id = object_id(&action);
+    let attribution_id = object_id(&attribution);
+    let driver_argument = case
+        .case_argument(
+            driver,
+            "Assess whether the report places Frank at the wheel.",
+        )
+        .await;
+    let action_argument = case
+        .case_argument(someone_drove, "Assess the reported maneuver.")
+        .await;
+    let driver_route = case
+        .case_ground(
+            driver_argument,
+            &[attribution_id, action_id],
+            "The route depends on both the description of the act and Mara's attribution.",
+        )
+        .await;
+    let action_route = case
+        .case_ground(
+            action_argument,
+            &[action_id],
+            "Mara's description of someone steering.",
+        )
+        .await;
+    let endpoint = uri(&case, "epistemic/detail-exposure-review");
+    let (status, review) = invoke(case.router.clone(), request("POST", &endpoint, &case.token, Some(json!({
+        "witness_actor_id":mara, "testimony_detail":attribution, "candidate_source":portrait,
+        "exposure_record_id":exposure_id, "testimony_from":"2026-11-20", "testimony_through":"2026-11-20",
+        "known_through":"2026-11-23",
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    assert_eq!(review["disposition"], "REVIEW_CANDIDATE");
+    assert_eq!(review["exposure"]["encountered_source"], portrait);
+    assert_eq!(review["affected_routes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        review["affected_routes"][0]["grounding_set_id"],
+        json!(driver_route)
+    );
+    let workbench = case.case_request("epistemic/workbench", None).await;
+    let route = super::case_row(
+        &workbench,
+        "grounding_sets",
+        "grounding_set_id",
+        action_route,
+    );
+    assert_eq!(route["members"].as_array().unwrap().len(), 1);
+    assert_eq!(route["members"][0]["ground_object_id"], json!(action_id));
+    let action_provenance =
+        super::case_row(&workbench, "artifact_provenance", "object_id", action_id);
+    assert_eq!(
+        action_provenance["representation_id"],
+        action["representation_id"]
+    );
+    assert_ne!(
+        action_provenance["representation_id"],
+        familiarity["representation_id"]
+    );
+}
+
+#[tokio::test]
 async fn alder_bend_joins_order_reports_only_with_an_explicit_same_event_link() {
     let case = secure_case().await;
     let viewing = linked_passage(&case, "Photo viewing", "I saw the archive photo.").await;
