@@ -4731,6 +4731,38 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
     assert_eq!(replacement_history["report"], current["order_reports"][0]);
     assert_eq!(replacement_history["replaces_report_id"], json!(original));
     assert_eq!(replacement_history["withdrawal"], Value::Null);
+    let page = |cutoff: &str, options: &str| {
+        let uri = format!(
+            "{root}/situations/{}/{reports}?exposure_record_id={exposure}&testimony_representation_id={interview}&candidate_representation_id={image}&known_through={cutoff}{options}",
+            case.situation,
+        );
+        invoke(case.router.clone(), request("GET", &uri, &reader, None))
+    };
+    let (status, first_page) = page("2026-11-23", "&limit=1").await;
+    assert_eq!(status, StatusCode::OK, "{first_page}");
+    let cursor = first_page["next_after"].as_str().unwrap();
+    assert_eq!(
+        first_page["records"][0]["report"]["report_id"],
+        json!(cursor)
+    );
+    let (status, second_page) = page("2026-11-23", &format!("&limit=1&after={cursor}")).await;
+    assert_eq!(status, StatusCode::OK, "{second_page}");
+    assert_eq!(second_page["next_after"], Value::Null);
+    let by_uuid = if original < chosen {
+        [original_history, replacement_history]
+    } else {
+        [replacement_history, original_history]
+    };
+    assert_eq!(first_page["records"], json!([by_uuid[0]]));
+    assert_eq!(second_page["records"], json!([by_uuid[1]]));
+    assert_eq!(
+        page("2026-11-22", "&limit=1").await.1,
+        json!({"records":[earlier_record],"next_after":null})
+    );
+    assert_eq!(
+        page("2026-11-23", "&limit=101").await.0,
+        StatusCode::BAD_REQUEST
+    );
     assert_eq!(
         read(chosen, "2026-11-23", Uuid::new_v4(), &reader).await.0,
         StatusCode::NOT_FOUND

@@ -1,7 +1,7 @@
 //! Source-backed assertions about the order of one exposure and one testimony.
 use super::{
     WorkbenchError, detail_exposure::DetailSource, public_prominence::calendar_date, scoped,
-    valid_text,
+    situation_visible, valid_text,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
@@ -87,6 +87,23 @@ pub struct ReportHistory {
     pub withdrawal: Option<Withdrawal>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListReports {
+    pub exposure_record_id: Uuid,
+    pub testimony_representation_id: Uuid,
+    pub candidate_representation_id: Uuid,
+    pub known_through: String,
+    pub after: Option<Uuid>,
+    pub limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct ReportPage {
+    pub records: Vec<ReportHistory>,
+    pub next_after: Option<Uuid>,
+}
+
 #[derive(Default)]
 pub(super) struct ReviewReports {
     pub active: Vec<Report>,
@@ -98,6 +115,24 @@ const REPORT_COLUMNS: &str = "
   report_id, exposure_record_id, testimony_representation_id, candidate_representation_id,
   direction, source_object_id, source_representation_id,
   to_char(available_on, 'YYYY-MM-DD') AS available_on, recorded_by";
+
+const HISTORY_COLUMNS: &str = "
+  r.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
+  w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
+  w.replacement_report_id, older.report_id AS replaces_report_id";
+
+const HISTORY_JOINS: &str = "
+  FROM niccolo.exposure_order_reports r
+  JOIN niccolo.public_prominence_records e
+    ON (e.workspace_id,e.situation_id,e.record_id)=(r.workspace_id,r.situation_id,r.exposure_record_id)
+  LEFT JOIN niccolo.exposure_order_report_withdrawals w
+    ON (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
+    AND w.available_on <= $4::text::date
+  LEFT JOIN niccolo.exposure_order_report_withdrawals older
+    ON (older.workspace_id,older.situation_id,older.replacement_report_id)=(r.workspace_id,r.situation_id,r.report_id)
+    AND older.available_on <= $4::text::date
+  WHERE r.workspace_id=$1 AND r.situation_id=$2
+    AND r.available_on <= $4::text::date AND e.available_on <= $4::text::date";
 
 fn read_report(row: PgRow) -> Result<Report, WorkbenchError> {
     let direction = match row.try_get::<&str, _>("direction")? {
@@ -136,6 +171,15 @@ fn read_withdrawal(row: &PgRow) -> Result<Option<Withdrawal>, sqlx::Error> {
         .transpose()
 }
 
+fn read_history(row: PgRow, known_through: &str) -> Result<ReportHistory, WorkbenchError> {
+    Ok(ReportHistory {
+        replaces_report_id: row.try_get("replaces_report_id")?,
+        withdrawal: read_withdrawal(&row)?,
+        report: read_report(row)?,
+        known_through: known_through.to_owned(),
+    })
+}
+
 pub async fn report_history(
     pool: &PgPool,
     workspace: Uuid,
@@ -151,20 +195,7 @@ pub async fn report_history(
         "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
                 replacement_report_id, replaces_report_id
          FROM (
-           SELECT r.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
-                  w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
-                  w.replacement_report_id, older.report_id AS replaces_report_id
-           FROM niccolo.exposure_order_reports r
-           JOIN niccolo.public_prominence_records e
-             ON (e.workspace_id,e.situation_id,e.record_id)=(r.workspace_id,r.situation_id,r.exposure_record_id)
-           LEFT JOIN niccolo.exposure_order_report_withdrawals w
-             ON (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
-             AND w.available_on <= $4::text::date
-           LEFT JOIN niccolo.exposure_order_report_withdrawals older
-             ON (older.workspace_id,older.situation_id,older.replacement_report_id)=(r.workspace_id,r.situation_id,r.report_id)
-             AND older.available_on <= $4::text::date
-           WHERE (r.workspace_id,r.situation_id,r.report_id)=($1,$2,$3)
-             AND r.available_on <= $4::text::date AND e.available_on <= $4::text::date
+           SELECT {HISTORY_COLUMNS} {HISTORY_JOINS} AND r.report_id=$3
          ) report"
     );
     let row = sqlx::query(&sql)
@@ -175,14 +206,60 @@ pub async fn report_history(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(WorkbenchError::Invisible)?;
-    let history = ReportHistory {
-        replaces_report_id: row.try_get("replaces_report_id")?,
-        withdrawal: read_withdrawal(&row)?,
-        report: read_report(row)?,
-        known_through: lookup.known_through,
-    };
+    let history = read_history(row, &lookup.known_through)?;
     tx.commit().await?;
     Ok(history)
+}
+
+pub async fn list_reports(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: ListReports,
+) -> Result<ReportPage, WorkbenchError> {
+    let limit = input.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) || !calendar_date(&input.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let sql = format!(
+        "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
+                replacement_report_id, replaces_report_id
+         FROM (
+           SELECT {HISTORY_COLUMNS} {HISTORY_JOINS}
+             AND (r.exposure_record_id,r.testimony_representation_id,r.candidate_representation_id)=($3,$5,$6)
+             AND ($7::uuid IS NULL OR r.report_id > $7)
+           ORDER BY r.report_id LIMIT $8
+         ) report ORDER BY report_id"
+    );
+    let mut records = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(input.exposure_record_id)
+        .bind(&input.known_through)
+        .bind(input.testimony_representation_id)
+        .bind(input.candidate_representation_id)
+        .bind(input.after)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|row| read_history(row, &input.known_through))
+        .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|record| record.report.report_id)
+    } else {
+        None
+    };
+    Ok(ReportPage {
+        records,
+        next_after,
+    })
 }
 
 pub async fn record(

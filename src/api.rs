@@ -294,6 +294,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(review_detail_exposure),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/order-reports",
+            get(list_exposure_order_reports),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/order-reports/{report}",
             get(get_exposure_order).post(record_exposure_order),
         )
@@ -3946,6 +3950,17 @@ async fn review_detail_exposure(
         body["withdrawable_order_report_ids"] = json!(own_reports);
     }
     Ok(no_store(body, StatusCode::OK))
+}
+
+async fn list_exposure_order_reports(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(input): Query<exposure_order::ListReports>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let page = exposure_order::list_reports(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(page), StatusCode::OK))
 }
 
 async fn get_exposure_order(

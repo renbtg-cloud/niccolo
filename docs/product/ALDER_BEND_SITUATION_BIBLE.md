@@ -133,6 +133,8 @@ A API aceita a correção em uma única operação em `POST .../order-reports/{r
 
 `GET .../order-reports/{report}?known_through=AAAA-MM-DD` consulta um relato diretamente pelo identificador. A resposta inclui `replaces_report_id` e `withdrawal`, que indica quem registrou a retirada, o motivo e o eventual substituto. Assim é possível seguir a correção mesmo quando ela muda o depoimento ou a exposição a que o relato se refere. O [teste HTTP com PostgreSQL](../../tests/parser_free_artifacts_http_integration.rs#L4519) confere o que cada corte permite ver, a proteção contra duas correções concorrentes e a repetição segura da correção aceita.
 
+`GET .../order-reports` lista os relatos ativos e retirados de uma comparação. A consulta recebe `exposure_record_id`, `testimony_representation_id`, `candidate_representation_id` e `known_through`. Use o `next_after` da resposta como `after` na página seguinte. `limit` aceita valores de 1 a 100 e o padrão é 25.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash
