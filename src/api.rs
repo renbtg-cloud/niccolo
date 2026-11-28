@@ -29,7 +29,7 @@ use crate::epistemic_policy_store::{self, NewPolicy, PolicyStoreError};
 use crate::epistemic_weights::{self, WeightPolicy, WeightedObservation};
 use crate::epistemic_workbench::{self, WorkbenchError};
 use crate::epistemic_workbench::{
-    detail_exposure, event_order, exposure_order, public_prominence, route_use,
+    chronology, detail_exposure, event_order, exposure_order, public_prominence, route_use,
 };
 use crate::epistemic_workbench_prose;
 use crate::grounded_claim_weights::{self, DeclaredEvidenceStrength, GroundedWeightError};
@@ -290,6 +290,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}",
             post(record_public_prominence),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare",
+            post(compare_chronology),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports/{report}",
@@ -3940,6 +3944,17 @@ async fn record_public_prominence(
         json!({"record_id": record, "replayed": !created}),
         status,
     ))
+}
+
+async fn compare_chronology(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<chronology::Input>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let comparison = chronology::compare(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(comparison), StatusCode::OK))
 }
 
 async fn get_event_order(

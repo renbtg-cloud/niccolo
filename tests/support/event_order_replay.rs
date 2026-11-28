@@ -115,3 +115,90 @@ async fn alder_bend_records_strict_event_order_with_an_attributed_source() {
             .is_ok()
     );
 }
+
+async fn order_report(
+    case: &Setup,
+    earlier: &Value,
+    later: &Value,
+    source: &Value,
+    date: &str,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    case.case_request(
+        &format!("{PATH}/{id}"),
+        Some(json!({
+            "earlier":earlier, "later":later, "source":source, "available_on":date,
+        })),
+    )
+    .await;
+    id
+}
+
+#[tokio::test]
+async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the_cutoff() {
+    let case = secure_case().await;
+    let photo = linked_passage(&case, "Photo viewing", "Mara saw the picture.").await;
+    let walk = linked_passage(&case, "Walk to the station", "Mara walked to the station.").await;
+    let interview = linked_passage(&case, "Initial interview", "Mara gave her statement.").await;
+    let report_mara = linked_passage(
+        &case,
+        "Mara describes the sequence",
+        "I saw the picture and then walked to the station.",
+    )
+    .await;
+    let report_june = linked_passage(
+        &case,
+        "June describes the station",
+        "Mara arrived at the station before the interview.",
+    )
+    .await;
+    let opposing = linked_passage(
+        &case,
+        "Archive recollection",
+        "The viewing only came after the interview.",
+    )
+    .await;
+    let first = order_report(&case, &photo, &walk, &report_mara, "2026-11-24").await;
+    let second = order_report(&case, &walk, &interview, &report_june, "2026-11-25").await;
+    let reverse = order_report(&case, &interview, &photo, &opposing, "2026-11-26").await;
+    let endpoint = uri(&case, "epistemic/chronology/compare");
+    let compare = |cutoff: &str, ids: &[Uuid]| {
+        let body = json!({
+            "left":photo, "right":interview, "known_through":cutoff, "report_ids":ids,
+        });
+        invoke(
+            case.router.clone(),
+            request("POST", &endpoint, &case.token, Some(body)),
+        )
+    };
+
+    let (status, early) = compare("2026-11-24", &[first, second]).await;
+    assert_eq!(status, StatusCode::OK, "{early}");
+    assert_eq!(early["order"], "UNDETERMINED");
+    assert_eq!(early["unavailable_report_ids"], json!([second]));
+    let (status, chain) = compare("2026-11-26", &[second, first]).await;
+    assert_eq!(status, StatusCode::OK, "{chain}");
+    assert_eq!(chain["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(chain["order_is_conditional_on_selected_reports"], true);
+    assert_eq!(chain["left_before_right"][0]["report_id"], json!(first));
+    assert_eq!(chain["left_before_right"][1]["report_id"], json!(second));
+    assert_eq!(chain["left_before_right"][1]["source"], report_june);
+    assert_eq!(chain["right_before_left"], json!([]));
+    assert_eq!(compare("2026-11-26", &[first, second]).await.1, chain);
+    let conflict = compare("2026-11-26", &[first, reverse, second]).await.1;
+    assert_eq!(conflict["order"], "CONFLICT");
+    assert_eq!(conflict["left_before_right"], chain["left_before_right"]);
+    assert_eq!(
+        conflict["right_before_left"][0]["report_id"],
+        json!(reverse)
+    );
+    assert_eq!(
+        compare("2026-11-26", &[reverse]).await.1["order"],
+        "RIGHT_BEFORE_LEFT"
+    );
+    assert_eq!(compare("2026-11-26", &[]).await.1["order"], "UNDETERMINED");
+    assert_eq!(
+        compare("2026-11-26", &[first, first]).await.0,
+        StatusCode::BAD_REQUEST
+    );
+}

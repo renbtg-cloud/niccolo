@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
-#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub earlier: DetailSource,
@@ -15,7 +15,7 @@ pub struct Input {
     pub available_on: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Report {
     pub report_id: Uuid,
     #[serde(flatten)]
@@ -95,6 +95,30 @@ pub async fn get(
         .ok_or(WorkbenchError::Invisible)?;
     tx.commit().await?;
     Ok(record)
+}
+
+pub(super) async fn selected(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    known_through: &str,
+    report_ids: &[Uuid],
+) -> Result<Vec<Report>, WorkbenchError> {
+    let sql = format!(
+        "SELECT {REPORT_COLUMNS} FROM niccolo.event_order_reports
+         WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
+           AND report_id=ANY($4::uuid[]) ORDER BY report_id"
+    );
+    sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(known_through)
+        .bind(report_ids)
+        .fetch_all(&mut **tx)
+        .await?
+        .into_iter()
+        .map(decode)
+        .collect()
 }
 
 pub async fn record(
