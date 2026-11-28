@@ -301,6 +301,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(compare_chronology_cutoffs),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare-alternatives",
+            post(compare_chronology_alternatives),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/snapshots",
             get(list_chronology_snapshots),
         )
@@ -4005,6 +4009,17 @@ async fn compare_chronology_cutoffs(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let difference = chronology::compare_cutoffs(&state.pool, workspace, situation, input).await?;
     Ok(no_store(json!(difference), StatusCode::OK))
+}
+
+async fn compare_chronology_alternatives(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<chronology::Alternatives>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result = chronology::compare_alternatives(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(result), StatusCode::OK))
 }
 
 async fn list_chronology_snapshots(

@@ -35,6 +35,34 @@ pub struct AcrossCutoffs {
     pub later_cutoff: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alternatives {
+    pub left: DetailSource,
+    pub right: DetailSource,
+    pub known_through: String,
+    pub selections: Vec<Selection>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub selection_id: Uuid,
+    pub report_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct AlternativeComparisons {
+    pub comparisons: Vec<SelectedComparison>,
+    pub conclusions_differ: bool,
+}
+
+#[derive(Serialize)]
+pub struct SelectedComparison {
+    pub selection_id: Uuid,
+    pub comparison: Comparison,
+}
+
 #[derive(Serialize)]
 pub struct ComparisonChange {
     pub earlier: Comparison,
@@ -160,6 +188,60 @@ pub async fn compare_cutoffs(
         newly_considered_report_ids,
         newly_withdrawn_report_ids,
         returned_paths_changed,
+    })
+}
+
+pub async fn compare_alternatives(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: Alternatives,
+) -> Result<AlternativeComparisons, WorkbenchError> {
+    const MAX_SELECTIONS: usize = 8;
+    const MAX_TOTAL_SELECTED_REPORTS: usize = 512;
+    let mut ids = BTreeSet::new();
+    if !(2..=MAX_SELECTIONS).contains(&input.selections.len())
+        || input.selections.iter().any(|selection| {
+            selection.selection_id.is_nil()
+                || !ids.insert(selection.selection_id)
+                || selection.report_ids.len() > MAX_REPORTS
+        })
+        || input
+            .selections
+            .iter()
+            .map(|s| s.report_ids.len())
+            .sum::<usize>()
+            > MAX_TOTAL_SELECTED_REPORTS
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let mut comparisons = Vec::with_capacity(input.selections.len());
+    for selection in input.selections {
+        let comparison = compare_in(
+            &mut tx,
+            workspace,
+            situation,
+            Input {
+                left: input.left.clone(),
+                right: input.right.clone(),
+                known_through: input.known_through.clone(),
+                report_ids: selection.report_ids,
+            },
+        )
+        .await?;
+        comparisons.push(SelectedComparison {
+            selection_id: selection.selection_id,
+            comparison,
+        });
+    }
+    tx.commit().await?;
+    let conclusions_differ = comparisons[1..]
+        .iter()
+        .any(|item| item.comparison.order != comparisons[0].comparison.order);
+    Ok(AlternativeComparisons {
+        comparisons,
+        conclusions_differ,
     })
 }
 

@@ -202,6 +202,40 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         StatusCode::BAD_REQUEST
     );
     let photo_object = photo["object_id"].as_str().unwrap();
+    let alternatives_endpoint = uri(&case, "epistemic/chronology/compare-alternatives");
+    let selection_ids = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+    let alternatives = json!({
+        "left":photo, "right":interview, "known_through":"2026-11-26",
+        "selections":[
+            {"selection_id":selection_ids[0],"report_ids":[first,second]},
+            {"selection_id":selection_ids[1],"report_ids":[reverse]},
+            {"selection_id":selection_ids[2],"report_ids":[first,second,reverse]},
+        ]
+    });
+    let compare_sets = |body| {
+        invoke(
+            case.router.clone(),
+            request("POST", &alternatives_endpoint, &case.token, Some(body)),
+        )
+    };
+    let (status, alternatives_result) = compare_sets(alternatives.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{alternatives_result}");
+    assert_eq!(alternatives_result["conclusions_differ"], true);
+    let comparisons = alternatives_result["comparisons"].as_array().unwrap();
+    for (record, (id, order)) in comparisons.iter().zip(selection_ids.into_iter().zip([
+        "LEFT_BEFORE_RIGHT",
+        "RIGHT_BEFORE_LEFT",
+        "CONFLICT",
+    ])) {
+        assert_eq!(record["selection_id"], json!(id));
+        assert_eq!(record["comparison"]["order"], order);
+    }
+    let mut invalid_groups = alternatives;
+    invalid_groups["selections"][1]["selection_id"] = json!(selection_ids[0]);
+    assert_eq!(
+        compare_sets(invalid_groups).await.0,
+        StatusCode::BAD_REQUEST
+    );
     let photo_representation = photo["representation_id"].as_str().unwrap();
     let filter =
         format!("event_object_id={photo_object}&event_representation_id={photo_representation}");
