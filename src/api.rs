@@ -321,6 +321,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(compare_chronology_snapshots),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/snapshots/{snapshot}/recheck",
+            get(recheck_chronology_snapshot),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports",
             get(list_event_order),
         )
@@ -4073,6 +4077,18 @@ async fn compare_chronology_snapshots(
         snapshot,
     )
     .await?;
+    Ok(no_store(json!(comparison), StatusCode::OK))
+}
+
+async fn recheck_chronology_snapshot(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<chronology_snapshot::RecheckQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let comparison =
+        chronology_snapshot::recheck(&state.pool, workspace, situation, snapshot, query).await?;
     Ok(no_store(json!(comparison), StatusCode::OK))
 }
 

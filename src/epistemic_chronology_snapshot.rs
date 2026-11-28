@@ -24,6 +24,12 @@ pub struct DifferenceQuery {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct RecheckQuery {
+    pub known_through: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ListQuery {
     pub event_object_id: Option<Uuid>,
     pub event_representation_id: Option<Uuid>,
@@ -61,6 +67,17 @@ pub struct Difference {
     pub returned_paths_changed: bool,
 }
 
+#[derive(Serialize)]
+pub struct Recheck {
+    pub saved: Snapshot,
+    pub current: Value,
+    pub current_result_sha256: String,
+    pub newly_available_report_ids: Vec<Uuid>,
+    pub newly_withdrawn_report_ids: Vec<Uuid>,
+    pub order_changed: bool,
+    pub returned_paths_changed: bool,
+}
+
 #[derive(Deserialize)]
 struct PathStep {
     report_id: Uuid,
@@ -72,6 +89,20 @@ struct ResultBasis {
     left_before_right: Vec<PathStep>,
     right_before_left: Vec<PathStep>,
     unavailable_report_ids: BTreeSet<Uuid>,
+    #[serde(default)]
+    withdrawn_report_ids: BTreeSet<Uuid>,
+}
+
+impl ResultBasis {
+    fn paths_changed_from(&self, prior: &Self) -> bool {
+        let path_matches = |left: &[PathStep], right: &[PathStep]| {
+            left.iter()
+                .map(|step| step.report_id)
+                .eq(right.iter().map(|step| step.report_id))
+        };
+        !path_matches(&self.left_before_right, &prior.left_before_right)
+            || !path_matches(&self.right_before_left, &prior.right_before_left)
+    }
 }
 
 fn json_error(error: serde_json::Error) -> WorkbenchError {
@@ -243,12 +274,6 @@ pub async fn difference(
             .copied()
             .collect()
     };
-    let paths_match = |before: &[PathStep], after: &[PathStep]| {
-        before
-            .iter()
-            .map(|r| r.report_id)
-            .eq(after.iter().map(|r| r.report_id))
-    };
     Ok(Difference {
         report_selection_added: later_selection
             .difference(&earlier_selection)
@@ -267,15 +292,52 @@ pub async fn difference(
             &prior_result.unavailable_report_ids,
         ),
         order_changed: prior_result.order != current_result.order,
-        returned_paths_changed: !paths_match(
-            &prior_result.left_before_right,
-            &current_result.left_before_right,
-        ) || !paths_match(
-            &prior_result.right_before_left,
-            &current_result.right_before_left,
-        ),
+        returned_paths_changed: current_result.paths_changed_from(&prior_result),
         prior,
         current,
+    })
+}
+
+pub async fn recheck(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    snapshot_id: Uuid,
+    query: RecheckQuery,
+) -> Result<Recheck, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let saved = load(&mut tx, workspace, situation, snapshot_id)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    let mut input: chronology::Input =
+        serde_json::from_value(saved.input.clone()).map_err(json_error)?;
+    if let Some(known_through) = query.known_through {
+        if known_through < input.known_through {
+            return Err(WorkbenchError::Invalid);
+        }
+        input.known_through = known_through;
+    }
+    let replay = chronology::compare_in(&mut tx, workspace, situation, input).await?;
+    tx.commit().await?;
+    let current = serde_json::to_value(replay).map_err(json_error)?;
+    let prior: ResultBasis = serde_json::from_value(saved.result.clone()).map_err(json_error)?;
+    let now: ResultBasis = serde_json::from_value(current.clone()).map_err(json_error)?;
+    Ok(Recheck {
+        saved,
+        current_result_sha256: result_sha256(&current)?,
+        current,
+        newly_available_report_ids: prior
+            .unavailable_report_ids
+            .difference(&now.unavailable_report_ids)
+            .copied()
+            .collect(),
+        newly_withdrawn_report_ids: now
+            .withdrawn_report_ids
+            .difference(&prior.withdrawn_report_ids)
+            .copied()
+            .collect(),
+        order_changed: now.order != prior.order,
+        returned_paths_changed: now.paths_changed_from(&prior),
     })
 }
 

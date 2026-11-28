@@ -878,6 +878,32 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     assert_eq!(status, StatusCode::OK);
     assert_eq!(replay["snapshot"], *stored);
     assert_eq!(replay["replayed"], true);
+    let recheck = |suffix: &str| {
+        let path = format!("{endpoint}/recheck{suffix}");
+        invoke(case.router.clone(), request("GET", &path, &reader, None))
+    };
+    let (status, rechecked) = recheck("").await;
+    assert_eq!(status, StatusCode::OK, "{rechecked}");
+    assert_eq!(rechecked["saved"], *stored);
+    assert_eq!(rechecked["current"], changed);
+    assert_eq!(rechecked["newly_withdrawn_report_ids"], json!([step2]));
+    assert_eq!(rechecked["newly_available_report_ids"], json!([]));
+    assert_eq!(rechecked["order_changed"], true);
+    assert_eq!(rechecked["returned_paths_changed"], true);
+    assert_eq!(
+        rechecked["current_result_sha256"],
+        json!(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&changed).unwrap())
+        ))
+    );
+    let (status, later) = recheck("?known_through=2026-11-28").await;
+    assert_eq!(status, StatusCode::OK, "{later}");
+    assert_eq!(later["current"]["known_through"], "2026-11-28");
+    assert_eq!(
+        recheck("?known_through=2026-11-26").await.0,
+        StatusCode::BAD_REQUEST
+    );
     let current_id = Uuid::new_v4();
     case.case_request(
         &format!("epistemic/chronology/snapshots/{current_id}"),
@@ -1004,4 +1030,5 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         diff(snapshot, current_id).await.0,
         StatusCode::INTERNAL_SERVER_ERROR
     );
+    assert_eq!(recheck("").await.0, StatusCode::INTERNAL_SERVER_ERROR);
 }
