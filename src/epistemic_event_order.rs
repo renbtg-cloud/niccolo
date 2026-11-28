@@ -81,6 +81,20 @@ const REPORT_COLUMNS: &str = "
   source_object_id, source_representation_id, to_char(available_on,'YYYY-MM-DD') AS available_on,
   recorded_by";
 
+const HISTORY_COLUMNS: &str = "
+  to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
+  w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
+  w.replacement_report_id, predecessor.report_id AS replaces_report_id";
+
+const HISTORY_JOINS: &str = "
+  LEFT JOIN niccolo.event_order_withdrawals w
+    ON (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
+    AND w.available_on <= $3::text::date
+  LEFT JOIN niccolo.event_order_withdrawals predecessor
+    ON (predecessor.workspace_id,predecessor.situation_id,predecessor.replacement_report_id)
+      =(r.workspace_id,r.situation_id,r.report_id)
+    AND predecessor.available_on <= $3::text::date";
+
 fn decode(row: PgRow) -> Result<Report, WorkbenchError> {
     Ok(Report {
         report_id: row.try_get("report_id")?,
@@ -126,6 +140,25 @@ async fn load(
         .await?
         .map(decode)
         .transpose()
+}
+
+fn decode_history(row: PgRow) -> Result<Report, WorkbenchError> {
+    let available_on: Option<String> = row.try_get("withdrawal_on")?;
+    let withdrawal = available_on
+        .map(|available_on| -> Result<_, sqlx::Error> {
+            Ok(Withdrawal {
+                available_on,
+                rationale: row.try_get("withdrawal_rationale")?,
+                recorded_by: row.try_get("withdrawal_author")?,
+                replacement_report_id: row.try_get("replacement_report_id")?,
+            })
+        })
+        .transpose()?;
+    let replaces_report_id = row.try_get("replaces_report_id")?;
+    let mut report = decode(row)?;
+    report.withdrawal = withdrawal;
+    report.replaces_report_id = replaces_report_id;
+    Ok(report)
 }
 
 async fn withdrawal(
@@ -210,17 +243,9 @@ pub async fn list(
         "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
                 replacement_report_id, replaces_report_id
          FROM (
-         SELECT r.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
-                w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
-                w.replacement_report_id, predecessor.report_id AS replaces_report_id
+         SELECT r.*, {HISTORY_COLUMNS}
          FROM niccolo.event_order_reports r
-         LEFT JOIN niccolo.event_order_withdrawals w
-           ON (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
-           AND w.available_on <= $3::text::date
-         LEFT JOIN niccolo.event_order_withdrawals predecessor
-           ON (predecessor.workspace_id,predecessor.situation_id,predecessor.replacement_report_id)
-             =(r.workspace_id,r.situation_id,r.report_id)
-           AND predecessor.available_on <= $3::text::date
+         {HISTORY_JOINS}
          WHERE r.workspace_id=$1 AND r.situation_id=$2 AND r.available_on <= $3::text::date
            AND ($4::uuid IS NULL OR r.report_id > $4)
            AND ($5::uuid IS NULL OR ($5,$6) IN (
@@ -243,24 +268,7 @@ pub async fn list(
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
-        .map(|row| -> Result<_, WorkbenchError> {
-            let available_on: Option<String> = row.try_get("withdrawal_on")?;
-            let withdrawal = available_on
-                .map(|available_on| -> Result<_, sqlx::Error> {
-                    Ok(Withdrawal {
-                        available_on,
-                        rationale: row.try_get("withdrawal_rationale")?,
-                        recorded_by: row.try_get("withdrawal_author")?,
-                        replacement_report_id: row.try_get("replacement_report_id")?,
-                    })
-                })
-                .transpose()?;
-            let replaces_report_id = row.try_get("replaces_report_id")?;
-            let mut report = decode(row)?;
-            report.withdrawal = withdrawal;
-            report.replaces_report_id = replaces_report_id;
-            Ok(report)
-        })
+        .map(decode_history)
         .collect::<Result<_, _>>()?;
     tx.commit().await?;
     let next_after = if records.len() > usize::from(limit) {
@@ -281,17 +289,16 @@ pub(super) async fn selected(
     situation: Uuid,
     known_through: &str,
     report_ids: &[Uuid],
-) -> Result<Vec<(Report, bool)>, WorkbenchError> {
+) -> Result<Vec<Report>, WorkbenchError> {
     let sql = format!(
-        "SELECT {REPORT_COLUMNS}, withdrawn FROM (
-         SELECT r.*, EXISTS (
-             SELECT 1 FROM niccolo.event_order_withdrawals w
-             WHERE (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
-               AND w.available_on <= $3::text::date
-           ) AS withdrawn
+        "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
+                replacement_report_id, replaces_report_id
+         FROM (
+         SELECT r.*, {HISTORY_COLUMNS}
          FROM niccolo.event_order_reports r
-         WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
-           AND report_id=ANY($4::uuid[])
+         {HISTORY_JOINS}
+         WHERE r.workspace_id=$1 AND r.situation_id=$2 AND r.available_on <= $3::text::date
+           AND r.report_id=ANY($4::uuid[])
          ) selected ORDER BY report_id"
     );
     sqlx::query(&sql)
@@ -302,10 +309,7 @@ pub(super) async fn selected(
         .fetch_all(&mut **tx)
         .await?
         .into_iter()
-        .map(|row| {
-            let withdrawn = row.try_get("withdrawn")?;
-            Ok((decode(row)?, withdrawn))
-        })
+        .map(decode_history)
         .collect()
 }
 

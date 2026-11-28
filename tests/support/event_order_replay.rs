@@ -810,6 +810,33 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(current["replaces_report_id"], json!(original));
     assert_eq!(current["earlier"], interview);
     assert_eq!(current["later"], viewing);
+    let chronology_endpoint = uri(&case, "epistemic/chronology/compare");
+    let chronology = |date, ids: &[Uuid]| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &chronology_endpoint,
+                &case.token,
+                Some(json!({
+                    "left":viewing,"right":interview,"known_through":date,"report_ids":ids,
+                })),
+            ),
+        )
+    };
+    let (status, old_comparison) = chronology("2026-11-25", &[original, chosen]).await;
+    assert_eq!(status, StatusCode::OK, "{old_comparison}");
+    assert_eq!(old_comparison["order"], "LEFT_BEFORE_RIGHT");
+    assert!(old_comparison.get("selected_withdrawals").is_none());
+    let (status, withdrawn_only) = chronology("2026-11-26", &[original]).await;
+    assert_eq!(status, StatusCode::OK, "{withdrawn_only}");
+    assert_eq!(withdrawn_only["order"], "UNDETERMINED");
+    assert_eq!(withdrawn_only["selected_withdrawals"], json!([withdrawn]));
+    let (status, corrected) = chronology("2026-11-26", &[original, chosen]).await;
+    assert_eq!(status, StatusCode::OK, "{corrected}");
+    assert_eq!(corrected["order"], "RIGHT_BEFORE_LEFT");
+    assert_eq!(corrected["right_before_left"], json!([current]));
+    assert_eq!(corrected["selected_withdrawals"], json!([withdrawn]));
     assert_eq!(
         case.case_request(&format!("{PATH}/{chosen}?known_through=2026-11-26"), None)
             .await,

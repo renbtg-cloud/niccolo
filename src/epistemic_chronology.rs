@@ -94,6 +94,8 @@ pub struct Comparison {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub withdrawn_report_ids: Vec<Uuid>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub selected_withdrawals: Vec<event_order::Report>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub conflicted_steps: Vec<ConflictedStep>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shared_chain_sources: Vec<SharedChainSource>,
@@ -304,9 +306,11 @@ pub(super) async fn compare_in(
     let mut outgoing = Adjacency::new();
     let mut unavailable = requested;
     let mut withdrawn_report_ids = Vec::new();
-    for (index, (report, withdrawn)) in reports.iter().enumerate() {
-        if *withdrawn {
+    let mut selected_withdrawals = Vec::new();
+    for (index, report) in reports.iter().enumerate() {
+        if report.withdrawal.is_some() {
             withdrawn_report_ids.push(report.report_id);
+            selected_withdrawals.push(report.clone());
             continue;
         }
         outgoing
@@ -341,7 +345,7 @@ pub(super) async fn compare_in(
     let right_chain = chain(right, left);
     let mut source_uses = BTreeMap::<Uuid, BTreeSet<Uuid>>::new();
     for &index in left_chain.iter().chain(&right_chain) {
-        let report = &reports[index].0;
+        let report = &reports[index];
         source_uses
             .entry(report.input.source.representation_id)
             .or_default()
@@ -363,10 +367,10 @@ pub(super) async fn compare_in(
         .into_iter()
         .filter_map(|index| {
             opposing_paths.get(&index).map(|opposing| ConflictedStep {
-                report_id: reports[index].0.report_id,
+                report_id: reports[index].report_id,
                 opposing_report_ids: opposing
                     .iter()
-                    .map(|&edge| reports[edge].0.report_id)
+                    .map(|&edge| reports[edge].report_id)
                     .collect(),
             })
         })
@@ -384,7 +388,7 @@ pub(super) async fn compare_in(
     let reported = |chain: Vec<usize>| {
         chain
             .into_iter()
-            .map(|index| reports[index].0.clone())
+            .map(|index| reports[index].clone())
             .collect()
     };
     Ok(Comparison {
@@ -396,6 +400,7 @@ pub(super) async fn compare_in(
         right_before_left: reported(right_chain),
         unavailable_report_ids: unavailable.into_iter().collect(),
         withdrawn_report_ids,
+        selected_withdrawals,
         conflicted_steps,
         shared_chain_sources,
         order_is_conditional_on_selected_reports: true,
