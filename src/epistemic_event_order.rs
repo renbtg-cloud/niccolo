@@ -1,7 +1,7 @@
 //! Investigator-recorded strict precedence between exact event references.
 use super::{
     WorkbenchError, detail_exposure::DetailSource, public_prominence::calendar_date, scoped,
-    situation_visible,
+    situation_visible, valid_text,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
@@ -22,6 +22,22 @@ pub struct Report {
     #[serde(flatten)]
     pub input: Input,
     pub recorded_by: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub withdrawal: Option<Withdrawal>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Withdrawal {
+    pub available_on: String,
+    pub rationale: String,
+    pub recorded_by: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithdrawalInput {
+    pub available_on: String,
+    pub rationale: String,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +86,7 @@ fn decode(row: PgRow) -> Result<Report, WorkbenchError> {
             available_on: row.try_get("available_on")?,
         },
         recorded_by: row.try_get("recorded_by")?,
+        withdrawal: None,
     })
 }
 
@@ -96,6 +113,34 @@ async fn load(
         .transpose()
 }
 
+async fn withdrawal(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    report: Uuid,
+    known_through: Option<&str>,
+) -> Result<Option<Withdrawal>, WorkbenchError> {
+    let row: Option<(String, String, Uuid)> = sqlx::query_as(
+        "SELECT to_char(available_on,'YYYY-MM-DD') AS available_on, rationale, recorded_by
+         FROM niccolo.event_order_withdrawals
+         WHERE (workspace_id,situation_id,report_id)=($1,$2,$3)
+           AND ($4::text IS NULL OR available_on <= $4::text::date)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(report)
+    .bind(known_through)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(
+        row.map(|(available_on, rationale, recorded_by)| Withdrawal {
+            available_on,
+            rationale,
+            recorded_by,
+        }),
+    )
+}
+
 pub async fn get(
     pool: &PgPool,
     workspace: Uuid,
@@ -107,9 +152,11 @@ pub async fn get(
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
-    let record = load(&mut tx, workspace, situation, report, Some(known_through))
+    let mut record = load(&mut tx, workspace, situation, report, Some(known_through))
         .await?
         .ok_or(WorkbenchError::Invisible)?;
+    record.withdrawal =
+        withdrawal(&mut tx, workspace, situation, report, Some(known_through)).await?;
     tx.commit().await?;
     Ok(record)
 }
@@ -132,13 +179,21 @@ pub async fn list(
         return Err(WorkbenchError::Invisible);
     }
     let sql = format!(
-        "SELECT {REPORT_COLUMNS} FROM niccolo.event_order_reports
-         WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
-           AND ($4::uuid IS NULL OR report_id > $4)
+        "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author
+         FROM (
+         SELECT r.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
+                w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author
+         FROM niccolo.event_order_reports r
+         LEFT JOIN niccolo.event_order_withdrawals w
+           ON (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
+           AND w.available_on <= $3::text::date
+         WHERE r.workspace_id=$1 AND r.situation_id=$2 AND r.available_on <= $3::text::date
+           AND ($4::uuid IS NULL OR r.report_id > $4)
            AND ($5::uuid IS NULL OR ($5,$6) IN (
               (earlier_object_id,earlier_representation_id),(later_object_id,later_representation_id)
            ))
-         ORDER BY report_id LIMIT $7"
+         ORDER BY r.report_id LIMIT $7
+         ) reports ORDER BY report_id"
     );
     let mut records: Vec<Report> = sqlx::query(&sql)
         .bind(workspace)
@@ -151,7 +206,21 @@ pub async fn list(
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
-        .map(decode)
+        .map(|row| -> Result<_, WorkbenchError> {
+            let available_on: Option<String> = row.try_get("withdrawal_on")?;
+            let withdrawal = available_on
+                .map(|available_on| -> Result<_, sqlx::Error> {
+                    Ok(Withdrawal {
+                        available_on,
+                        rationale: row.try_get("withdrawal_rationale")?,
+                        recorded_by: row.try_get("withdrawal_author")?,
+                    })
+                })
+                .transpose()?;
+            let mut report = decode(row)?;
+            report.withdrawal = withdrawal;
+            Ok(report)
+        })
         .collect::<Result<_, _>>()?;
     tx.commit().await?;
     let next_after = if records.len() > usize::from(limit) {
@@ -174,8 +243,13 @@ pub(super) async fn selected(
     report_ids: &[Uuid],
 ) -> Result<Vec<Report>, WorkbenchError> {
     let sql = format!(
-        "SELECT {REPORT_COLUMNS} FROM niccolo.event_order_reports
+        "SELECT {REPORT_COLUMNS} FROM niccolo.event_order_reports r
          WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
+           AND NOT EXISTS (
+             SELECT 1 FROM niccolo.event_order_withdrawals w
+             WHERE (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
+               AND w.available_on <= $3::text::date
+           )
            AND report_id=ANY($4::uuid[]) ORDER BY report_id"
     );
     sqlx::query(&sql)
@@ -240,6 +314,57 @@ pub async fn record(
             .await?
             .ok_or(WorkbenchError::Invisible)?;
         if previous.input != input || previous.recorded_by != author {
+            return Err(WorkbenchError::Conflict);
+        }
+    }
+    tx.commit().await?;
+    Ok(created)
+}
+
+pub async fn withdraw(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    report_id: Uuid,
+    input: WithdrawalInput,
+) -> Result<bool, WorkbenchError> {
+    let rationale = input.rationale.trim();
+    if !calendar_date(&input.available_on) || !valid_text(rationale, 4096) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, false).await?;
+    let report = load(&mut tx, workspace, situation, report_id, None)
+        .await?
+        .filter(|report| report.recorded_by == author)
+        .ok_or(WorkbenchError::Invisible)?;
+    if input.available_on < report.input.available_on {
+        return Err(WorkbenchError::Invalid);
+    }
+    let created = sqlx::query(
+        "INSERT INTO niccolo.event_order_withdrawals
+           (workspace_id,situation_id,report_id,available_on,rationale,recorded_by)
+         VALUES ($1,$2,$3,$4::text::date,$5,$6)
+         ON CONFLICT (workspace_id,situation_id,report_id) DO NOTHING",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(report_id)
+    .bind(&input.available_on)
+    .bind(rationale)
+    .bind(author)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !created {
+        let prior = withdrawal(&mut tx, workspace, situation, report_id, None)
+            .await?
+            .ok_or(WorkbenchError::Invisible)?;
+        if prior.available_on != input.available_on
+            || prior.rationale != rationale
+            || prior.recorded_by != author
+        {
             return Err(WorkbenchError::Conflict);
         }
     }

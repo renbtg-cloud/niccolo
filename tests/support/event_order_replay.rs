@@ -238,4 +238,64 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         .0,
         StatusCode::BAD_REQUEST
     );
+    let withdrawal_path = uri(&case, &format!("{PATH}/{reverse}/withdraw"));
+    let withdrawal = json!({"available_on":"2026-11-27","rationale":"The report placed a different photograph."});
+    let record_withdrawal = |body: Value, token: &str| {
+        invoke(
+            case.router.clone(),
+            request("POST", &withdrawal_path, token, Some(body)),
+        )
+    };
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let other = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, true, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        record_withdrawal(withdrawal.clone(), &other).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let mut early = withdrawal.clone();
+    early["available_on"] = json!("2026-11-25");
+    assert_eq!(
+        record_withdrawal(early, &case.token).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    for status in [StatusCode::CREATED, StatusCode::OK] {
+        assert_eq!(
+            record_withdrawal(withdrawal.clone(), &case.token).await.0,
+            status
+        );
+    }
+    assert_eq!(
+        compare("2026-11-26", &[first, reverse, second]).await.1,
+        conflict
+    );
+    let after = compare("2026-11-27", &[first, reverse, second]).await.1;
+    assert_eq!(after["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(after["unavailable_report_ids"], json!([reverse]));
+    let historical = case
+        .case_request(&format!("{PATH}/{reverse}?known_through=2026-11-26"), None)
+        .await;
+    assert!(historical.get("withdrawal").is_none());
+    let withdrawn = case
+        .case_request(&format!("{PATH}/{reverse}?known_through=2026-11-27"), None)
+        .await;
+    assert_eq!(
+        withdrawn["withdrawal"]["rationale"],
+        withdrawal["rationale"]
+    );
+    assert_eq!(
+        withdrawn["withdrawal"]["recorded_by"],
+        withdrawn["recorded_by"]
+    );
+    let listed = case
+        .case_request(&format!("{PATH}?known_through=2026-11-27&{filter}"), None)
+        .await;
+    assert_eq!(
+        super::case_row(&listed, "records", "report_id", reverse),
+        &withdrawn
+    );
 }
