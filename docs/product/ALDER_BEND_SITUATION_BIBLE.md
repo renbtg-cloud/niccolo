@@ -157,6 +157,8 @@ Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos in
 
 `GET .../epistemic/chronology/snapshots` lista as comparações gravadas. O par opcional `event_object_id` e `event_representation_id` filtra pelo evento de uma das pontas. A lista mostra o corte investigativo, a hora em que o registro foi gravado e o identificador necessário para recuperar a comparação completa. A paginação usa `after`, `next_after` e `limit`.
 
+`compare` inclui o cabeçalho `X-Niccolo-Result-Sha256`. Enviá-lo como `X-Niccolo-Expected-Result-Sha256` no pedido para gravar a comparação preserva a leitura que o investigador examinou. Se essa leitura tiver mudado, a API responde `412` e deixa o identificador livre para um novo pedido. Uma repetição com o identificador e o hash já gravados recupera a comparação original.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

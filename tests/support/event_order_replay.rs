@@ -619,6 +619,7 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
 #[tokio::test]
 async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn() {
     use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
 
     let case = secure_case().await;
     let viewing = linked_passage(&case, "Mara viewed the photo", "I saw the photo.").await;
@@ -651,7 +652,22 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         record(input.clone(), &reader).await.0,
         StatusCode::FORBIDDEN
     );
-    let (status, body) = record(input.clone(), &case.token).await;
+    let live = uri(&case, "epistemic/chronology/compare");
+    let preview = case
+        .router
+        .clone()
+        .oneshot(request("POST", &live, &reader, Some(input.clone())))
+        .await
+        .unwrap();
+    assert_eq!(preview.status(), StatusCode::OK);
+    let digest = preview.headers()["x-niccolo-result-sha256"].clone();
+    let conditional = |url: &str| {
+        let mut req = request("POST", url, &case.token, Some(input.clone()));
+        req.headers_mut()
+            .insert("x-niccolo-expected-result-sha256", digest.clone());
+        invoke(case.router.clone(), req)
+    };
+    let (status, body) = conditional(&endpoint).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let stored = &body["snapshot"];
     assert_eq!(stored["snapshot_id"], json!(snapshot));
@@ -671,7 +687,6 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         })),
     )
     .await;
-    let live = uri(&case, "epistemic/chronology/compare");
     let (status, changed) = invoke(
         case.router.clone(),
         request("POST", &live, &reader, Some(input.clone())),
@@ -679,6 +694,21 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["order"], "UNDETERMINED");
+    let unused = uri(
+        &case,
+        &format!("epistemic/chronology/snapshots/{}", Uuid::new_v4()),
+    );
+    assert_eq!(
+        conditional(&unused).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+    assert_eq!(
+        invoke(case.router.clone(), request("GET", &unused, &reader, None))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(conditional(&endpoint).await.0, StatusCode::OK);
     let (status, historical) = invoke(
         case.router.clone(),
         request("GET", &endpoint, &reader, None),

@@ -78,6 +78,18 @@ fn json_error(error: serde_json::Error) -> WorkbenchError {
     sqlx::Error::Decode(error.into()).into()
 }
 
+pub fn result_sha256(result: &Value) -> Result<String, WorkbenchError> {
+    let bytes = serde_json::to_vec(result).map_err(json_error)?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+fn check_expected(expected: Option<&str>, actual: &str) -> Result<(), WorkbenchError> {
+    if expected.is_some_and(|digest| digest != actual) {
+        return Err(WorkbenchError::ChronologyComparisonChanged);
+    }
+    Ok(())
+}
+
 async fn load(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
@@ -268,8 +280,16 @@ pub async fn record(
     author: Uuid,
     snapshot_id: Uuid,
     mut input: chronology::Input,
+    expected: Option<&str>,
 ) -> Result<(Snapshot, bool), WorkbenchError> {
-    if snapshot_id.is_nil() {
+    if snapshot_id.is_nil()
+        || expected.is_some_and(|digest| {
+            digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        })
+    {
         return Err(WorkbenchError::Invalid);
     }
     input.report_ids.sort_unstable();
@@ -279,13 +299,14 @@ pub async fn record(
         if previous.recorded_by != author || previous.input != request {
             return Err(WorkbenchError::Conflict);
         }
+        check_expected(expected, &previous.result_sha256)?;
         tx.commit().await?;
         return Ok((previous, false));
     }
     let comparison = chronology::compare_in(&mut tx, workspace, situation, input).await?;
     let result = serde_json::to_value(comparison).map_err(json_error)?;
-    let bytes = serde_json::to_vec(&result).map_err(json_error)?;
-    let digest = format!("{:x}", Sha256::digest(bytes));
+    let digest = result_sha256(&result)?;
+    check_expected(expected, &digest)?;
     let created = sqlx::query(
         "INSERT INTO niccolo.chronology_comparison_snapshots
            (workspace_id,situation_id,snapshot_id,input,result,result_sha256,recorded_by)
@@ -309,6 +330,7 @@ pub async fn record(
     if saved.recorded_by != author || saved.input != request {
         return Err(WorkbenchError::Conflict);
     }
+    check_expected(expected, &saved.result_sha256)?;
     tx.commit().await?;
     Ok((saved, created))
 }

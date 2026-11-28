@@ -60,6 +60,8 @@ pub enum WorkbenchError {
     Conflict,
     #[error("exposure review changed")]
     ExposureReviewChanged,
+    #[error("chronology comparison changed")]
+    ChronologyComparisonChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

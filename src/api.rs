@@ -3652,6 +3652,10 @@ impl From<WorkbenchError> for ApiError {
                 StatusCode::CONFLICT,
                 "exposure review changed. Check the order again before recording a decision",
             ),
+            WorkbenchError::ChronologyComparisonChanged => Self(
+                StatusCode::PRECONDITION_FAILED,
+                "chronology comparison changed before it could be saved",
+            ),
             WorkbenchError::Privileged | WorkbenchError::Database(_) => Self(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "epistemic workbench unavailable",
@@ -3983,7 +3987,13 @@ async fn compare_chronology(
 ) -> Result<Response, ApiError> {
     guard(&state, &headers, workspace, Capability::Read).await?;
     let comparison = chronology::compare(&state.pool, workspace, situation, input).await?;
-    Ok(no_store(json!(comparison), StatusCode::OK))
+    let body = json!(comparison);
+    let hash = chronology_snapshot::result_sha256(&body)?;
+    let mut response = no_store(body, StatusCode::OK);
+    response
+        .headers_mut()
+        .insert("x-niccolo-result-sha256", hash.parse().unwrap());
+    Ok(response)
 }
 
 async fn compare_chronology_cutoffs(
@@ -4043,9 +4053,33 @@ async fn record_chronology_snapshot(
     Json(input): Json<chronology::Input>,
 ) -> Result<Response, ApiError> {
     let author = guard(&state, &headers, workspace, Capability::Write).await?;
-    let (stored, created) =
-        chronology_snapshot::record(&state.pool, workspace, situation, author, snapshot, input)
-            .await?;
+    let mut fingerprints = headers.get_all("x-niccolo-expected-result-sha256").iter();
+    let expected = fingerprints
+        .next()
+        .map(|value| value.to_str())
+        .transpose()
+        .map_err(|_| {
+            ApiError(
+                StatusCode::BAD_REQUEST,
+                "invalid chronology comparison hash",
+            )
+        })?;
+    if fingerprints.next().is_some() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "multiple chronology comparison hashes",
+        ));
+    }
+    let (stored, created) = chronology_snapshot::record(
+        &state.pool,
+        workspace,
+        situation,
+        author,
+        snapshot,
+        input,
+        expected,
+    )
+    .await?;
     Ok(no_store(
         json!({"snapshot":stored,"replayed":!created}),
         if created {
