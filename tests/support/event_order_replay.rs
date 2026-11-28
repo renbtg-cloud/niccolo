@@ -749,6 +749,23 @@ async fn chronology_prefers_an_available_chain_without_a_disputed_intermediate_s
     assert_eq!(body["left_before_right"][0]["report_id"], json!(d));
     assert_eq!(body["left_before_right"][1]["report_id"], json!(e));
     assert!(body.get("conflicted_steps").is_none());
+    let snapshots = "epistemic/chronology/snapshots";
+    let clean = Uuid::new_v4();
+    let disputed = Uuid::new_v4();
+    for (id, report_ids) in [(clean, vec![a, b, c, d, e]), (disputed, vec![a, b, c])] {
+        case.case_request(
+            &format!("{snapshots}/{id}"),
+            Some(json!({
+                "left":viewing,"right":interview,"known_through":day,"report_ids":report_ids,
+            })),
+        )
+        .await;
+    }
+    let basis = case
+        .case_request(&format!("{snapshots}?basis_report_id={c}"), None)
+        .await;
+    assert_eq!(basis["records"].as_array().unwrap().len(), 1);
+    assert_eq!(basis["records"][0]["snapshot_id"], json!(disputed));
 }
 
 #[tokio::test]
@@ -1059,6 +1076,15 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     assert_eq!(entry["result_sha256"], stored["result_sha256"]);
     assert!(entry["recorded_at"].as_str().unwrap().ends_with('Z'));
     assert!(entry.get("result").is_none());
+    let used = case
+        .case_request(&format!("{snapshots}?basis_report_id={step2}"), None)
+        .await;
+    assert_eq!(used["records"].as_array().unwrap().len(), 1);
+    assert_eq!(used["records"][0], *entry);
+    let used_for_event = case.case_request(&format!(
+        "{snapshots}?basis_report_id={step2}&event_object_id={object}&event_representation_id={passage}"
+    ), None).await;
+    assert_eq!(used_for_event, used);
     let wrong_passage = interview["representation_id"].as_str().unwrap();
     let none = case
         .case_request(

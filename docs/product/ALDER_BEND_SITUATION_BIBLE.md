@@ -169,7 +169,7 @@ Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos in
 
 `GET .../epistemic/chronology/snapshots/{snapshot}/recheck` reaplica a seleção gravada aos relatos atuais, usando o corte original ou um `known_through` posterior. A resposta inclui o registro original, a leitura atual e as mudanças de disponibilidade, retirada, ordem e elos.
 
-`GET .../epistemic/chronology/snapshots` lista as comparações gravadas. O par opcional `event_object_id` e `event_representation_id` filtra pelo evento de uma das pontas. A lista mostra o corte investigativo, a hora em que o registro foi gravado e o identificador necessário para recuperar a comparação completa. A paginação usa `after`, `next_after` e `limit`.
+`GET .../epistemic/chronology/snapshots` lista as comparações gravadas. O par opcional `event_object_id` e `event_representation_id` filtra pelo evento de uma das pontas. `basis_report_id` filtra por um relato usado nos elos devolvidos ou na indicação de uma contradição. A lista mostra o corte investigativo, a hora em que o registro foi gravado e o identificador necessário para recuperar a comparação completa. A paginação usa `after`, `next_after` e `limit`.
 
 `compare` inclui o cabeçalho `X-Niccolo-Result-Sha256`. Enviá-lo como `X-Niccolo-Expected-Result-Sha256` no pedido para gravar a comparação preserva a leitura que o investigador examinou. Se essa leitura tiver mudado, a API responde `412` e deixa o identificador livre para um novo pedido. Uma repetição com o identificador e o hash já gravados recupera a comparação original.
 

@@ -33,6 +33,7 @@ pub struct RecheckQuery {
 pub struct ListQuery {
     pub event_object_id: Option<Uuid>,
     pub event_representation_id: Option<Uuid>,
+    pub basis_report_id: Option<Uuid>,
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
 }
@@ -200,12 +201,20 @@ pub async fn list(
          FROM niccolo.chronology_comparison_snapshots
          WHERE workspace_id=$1 AND situation_id=$2 AND ($3::uuid IS NULL OR snapshot_id > $3)
            AND ($4::text IS NULL OR input->'left'=$4::text::jsonb OR input->'right'=$4::text::jsonb)
-         ORDER BY snapshot_id LIMIT $5",
+           AND ($5::uuid IS NULL
+             OR result @> jsonb_build_object('left_before_right',
+                 jsonb_build_array(jsonb_build_object('report_id',$5::uuid)))
+             OR result @> jsonb_build_object('right_before_left',
+                 jsonb_build_array(jsonb_build_object('report_id',$5::uuid)))
+             OR result @> jsonb_build_object('conflicted_steps', jsonb_build_array(
+                 jsonb_build_object('opposing_report_ids',jsonb_build_array($5::uuid)))))
+         ORDER BY snapshot_id LIMIT $6",
     )
     .bind(workspace)
     .bind(situation)
     .bind(query.after)
     .bind(filter)
+    .bind(query.basis_report_id)
     .bind(i64::from(limit) + 1)
     .fetch_all(&mut *tx)
     .await?
