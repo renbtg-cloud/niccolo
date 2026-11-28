@@ -149,6 +149,8 @@ A checagem do detalhe aceita os identificadores das mesmas relações em `chrono
 
 Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos intermediários, a resposta inclui `conflicted_steps` com os elos contestados e as relações que os contradizem. A comparação usa outra cadeia disponível quando ela sustenta a mesma ordem sem depender daqueles elos. Se todas as cadeias para a ordem passam pela contradição, a checagem do detalhe devolve conflito.
 
+`POST .../epistemic/chronology/compare-cutoffs` recebe `left`, `right`, `report_ids`, `earlier_cutoff` e `later_cutoff`. A resposta mostra as duas leituras, os relatos que passaram a compor a análise, as retiradas que ficaram disponíveis e se a ordem ou os caminhos retornados mudaram.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

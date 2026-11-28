@@ -25,6 +25,26 @@ pub struct Input {
     pub known_through: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcrossCutoffs {
+    pub left: DetailSource,
+    pub right: DetailSource,
+    pub report_ids: Vec<Uuid>,
+    pub earlier_cutoff: String,
+    pub later_cutoff: String,
+}
+
+#[derive(Serialize)]
+pub struct ComparisonChange {
+    pub earlier: Comparison,
+    pub later: Comparison,
+    pub newly_considered_report_ids: Vec<Uuid>,
+    pub newly_withdrawn_report_ids: Vec<Uuid>,
+    pub order_changed: bool,
+    pub returned_paths_changed: bool,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Order {
@@ -95,6 +115,60 @@ pub async fn compare(
     let comparison = compare_in(&mut tx, workspace, situation, input).await?;
     tx.commit().await?;
     Ok(comparison)
+}
+
+pub async fn compare_cutoffs(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: AcrossCutoffs,
+) -> Result<ComparisonChange, WorkbenchError> {
+    if !calendar_date(&input.earlier_cutoff)
+        || !calendar_date(&input.later_cutoff)
+        || input.earlier_cutoff > input.later_cutoff
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let lookup = |known_through| Input {
+        left: input.left.clone(),
+        right: input.right.clone(),
+        report_ids: input.report_ids.clone(),
+        known_through,
+    };
+    let earlier = compare_in(&mut tx, workspace, situation, lookup(input.earlier_cutoff)).await?;
+    let later = compare_in(&mut tx, workspace, situation, lookup(input.later_cutoff)).await?;
+    tx.commit().await?;
+
+    let newly_considered_report_ids = missing_from(
+        &earlier.unavailable_report_ids,
+        &later.unavailable_report_ids,
+    );
+    let newly_withdrawn_report_ids =
+        missing_from(&later.withdrawn_report_ids, &earlier.withdrawn_report_ids);
+    let paths_match = |left: &[event_order::Report], right: &[event_order::Report]| {
+        left.iter()
+            .map(|r| r.report_id)
+            .eq(right.iter().map(|r| r.report_id))
+    };
+    let returned_paths_changed = !paths_match(&earlier.left_before_right, &later.left_before_right)
+        || !paths_match(&earlier.right_before_left, &later.right_before_left);
+    Ok(ComparisonChange {
+        order_changed: earlier.order != later.order,
+        earlier,
+        later,
+        newly_considered_report_ids,
+        newly_withdrawn_report_ids,
+        returned_paths_changed,
+    })
+}
+
+fn missing_from(sorted: &[Uuid], other: &[Uuid]) -> Vec<Uuid> {
+    sorted
+        .iter()
+        .copied()
+        .filter(|id| other.binary_search(id).is_err())
+        .collect()
 }
 
 pub(super) async fn compare_in(

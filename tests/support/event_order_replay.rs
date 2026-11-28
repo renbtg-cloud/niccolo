@@ -298,6 +298,36 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         super::case_row(&listed, "records", "report_id", reverse),
         &withdrawn
     );
+    let endpoint = uri(&case, "epistemic/chronology/compare-cutoffs");
+    let difference = |earlier: &str, later: &str| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &endpoint,
+                &case.token,
+                Some(json!({
+                    "left":photo, "right":interview, "report_ids":[first,second,reverse],
+                    "earlier_cutoff":earlier, "later_cutoff":later,
+                })),
+            ),
+        )
+    };
+    let (status, changed) = difference("2026-11-24", "2026-11-27").await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["earlier"]["order"], "UNDETERMINED");
+    assert_eq!(changed["later"], after);
+    assert_eq!(changed["order_changed"], true);
+    assert_eq!(changed["returned_paths_changed"], true);
+    assert_eq!(changed["newly_considered_report_ids"], json!([second]));
+    assert_eq!(changed["newly_withdrawn_report_ids"], json!([reverse]));
+    let unchanged = difference("2026-11-27", "2026-11-27").await.1;
+    assert_eq!(unchanged["order_changed"], false);
+    assert_eq!(unchanged["returned_paths_changed"], false);
+    assert_eq!(
+        difference("2026-11-27", "2026-11-26").await.0,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[tokio::test]
