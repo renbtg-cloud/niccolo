@@ -4,7 +4,7 @@ use super::{
     scoped,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use uuid::Uuid;
 
@@ -43,6 +43,8 @@ pub struct Comparison {
     pub left_before_right: Vec<event_order::Report>,
     pub right_before_left: Vec<event_order::Report>,
     pub unavailable_report_ids: Vec<Uuid>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub withdrawn_report_ids: Vec<Uuid>,
     pub order_is_conditional_on_selected_reports: bool,
 }
 
@@ -81,6 +83,18 @@ pub async fn compare(
     situation: Uuid,
     input: Input,
 ) -> Result<Comparison, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let comparison = compare_in(&mut tx, workspace, situation, input).await?;
+    tx.commit().await?;
+    Ok(comparison)
+}
+
+pub(super) async fn compare_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    input: Input,
+) -> Result<Comparison, WorkbenchError> {
     let requested: BTreeSet<Uuid> = input.report_ids.iter().copied().collect();
     if input.report_ids.len() > MAX_REPORTS
         || requested.len() != input.report_ids.len()
@@ -90,7 +104,6 @@ pub async fn compare(
     {
         return Err(WorkbenchError::Invalid);
     }
-    let mut tx = scoped(pool, workspace, true).await?;
     let exists: bool = sqlx::query_scalar(
         "SELECT count(*)=2 FROM niccolo.workbench_artifact_provenance
          WHERE workspace_id=$1 AND situation_id=$2
@@ -102,24 +115,28 @@ pub async fn compare(
     .bind(input.left.representation_id)
     .bind(input.right.object_id)
     .bind(input.right.representation_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
     if !exists {
         return Err(WorkbenchError::Invisible);
     }
     let reports = event_order::selected(
-        &mut tx,
+        tx,
         workspace,
         situation,
         &input.known_through,
         &input.report_ids,
     )
     .await?;
-    tx.commit().await?;
 
     let mut outgoing = Adjacency::new();
     let mut unavailable = requested;
-    for (index, report) in reports.iter().enumerate() {
+    let mut withdrawn_report_ids = Vec::new();
+    for (index, (report, withdrawn)) in reports.iter().enumerate() {
+        if *withdrawn {
+            withdrawn_report_ids.push(report.report_id);
+            continue;
+        }
         outgoing
             .entry(key(&report.input.earlier))
             .or_default()
@@ -131,7 +148,7 @@ pub async fn compare(
     let chain = |from, to| {
         path(&outgoing, from, to)
             .into_iter()
-            .map(|index| reports[index].clone())
+            .map(|index| reports[index].0.clone())
             .collect::<Vec<_>>()
     };
     let left_before_right = chain(left, right);
@@ -150,6 +167,7 @@ pub async fn compare(
         left_before_right,
         right_before_left,
         unavailable_report_ids: unavailable.into_iter().collect(),
+        withdrawn_report_ids,
         order_is_conditional_on_selected_reports: true,
     })
 }

@@ -241,16 +241,18 @@ pub(super) async fn selected(
     situation: Uuid,
     known_through: &str,
     report_ids: &[Uuid],
-) -> Result<Vec<Report>, WorkbenchError> {
+) -> Result<Vec<(Report, bool)>, WorkbenchError> {
     let sql = format!(
-        "SELECT {REPORT_COLUMNS} FROM niccolo.event_order_reports r
-         WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
-           AND NOT EXISTS (
+        "SELECT {REPORT_COLUMNS}, withdrawn FROM (
+         SELECT r.*, EXISTS (
              SELECT 1 FROM niccolo.event_order_withdrawals w
              WHERE (w.workspace_id,w.situation_id,w.report_id)=(r.workspace_id,r.situation_id,r.report_id)
                AND w.available_on <= $3::text::date
-           )
-           AND report_id=ANY($4::uuid[]) ORDER BY report_id"
+           ) AS withdrawn
+         FROM niccolo.event_order_reports r
+         WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
+           AND report_id=ANY($4::uuid[])
+         ) selected ORDER BY report_id"
     );
     sqlx::query(&sql)
         .bind(workspace)
@@ -260,7 +262,10 @@ pub(super) async fn selected(
         .fetch_all(&mut **tx)
         .await?
         .into_iter()
-        .map(decode)
+        .map(|row| {
+            let withdrawn = row.try_get("withdrawn")?;
+            Ok((decode(row)?, withdrawn))
+        })
         .collect()
 }
 

@@ -1,6 +1,6 @@
 //! Read-only screening of an investigator-selected possible origin of a detail.
 use super::{
-    WorkbenchError,
+    WorkbenchError, chronology,
     exposure_order::{self, Direction},
     public_prominence::{self, Observation, calendar_date, calendar_range},
     route_use, scoped,
@@ -27,6 +27,8 @@ pub struct Input {
     testimony_from: Option<String>,
     testimony_through: Option<String>,
     pub(super) known_through: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chronology_report_ids: Vec<Uuid>,
 }
 
 #[derive(PartialEq, Serialize)]
@@ -58,6 +60,8 @@ pub struct Review {
     date_order: Option<Direction>,
     order_reports: Vec<exposure_order::Report>,
     order_reports_truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chronology: Option<chronology::Comparison>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     withdrawn_order_reports: Vec<exposure_order::WithdrawnReport>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -160,6 +164,27 @@ pub(super) async fn review_in(
     }
 
     let available = exposure.input.available_on <= input.known_through;
+    let chronology = if available && !input.chronology_report_ids.is_empty() {
+        Some(
+            chronology::compare_in(
+                tx,
+                workspace,
+                situation,
+                chronology::Input {
+                    left: DetailSource {
+                        object_id: exposure.input.claim_object_id,
+                        representation_id: exposure.input.representation_id,
+                    },
+                    right: input.testimony_detail.clone(),
+                    report_ids: input.chronology_report_ids.clone(),
+                    known_through: input.known_through.clone(),
+                },
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let (date_order, order_reports, disposition) = if available {
         let exposure_dates = (
             exposure.input.effective_from.as_deref(),
@@ -185,6 +210,16 @@ pub(super) async fn review_in(
                     .active
                     .iter()
                     .any(|report| report.input.direction == direction)
+                || chronology
+                    .as_ref()
+                    .is_some_and(|comparison| match direction {
+                        Direction::ExposureBeforeTestimony => {
+                            !comparison.left_before_right.is_empty()
+                        }
+                        Direction::ExposureAfterTestimony => {
+                            !comparison.right_before_left.is_empty()
+                        }
+                    })
         };
         let disposition = match (
             has_direction(Direction::ExposureBeforeTestimony),
@@ -207,7 +242,11 @@ pub(super) async fn review_in(
     let detail_needs_review = disposition == Disposition::ReviewCandidate;
     let needs_finer_timing = disposition == Disposition::OrderUncertain;
     let reconsiderable_suspensions = if disposition == Disposition::OrderConflict
-        || (!detail_needs_review && !order_reports.withdrawn.is_empty())
+        || (!detail_needs_review
+            && (!order_reports.withdrawn.is_empty()
+                || chronology
+                    .as_ref()
+                    .is_some_and(|c| !c.withdrawn_report_ids.is_empty())))
     {
         let comparison = serde_json::json!({
             "witness_actor_id": input.witness_actor_id,
@@ -273,6 +312,7 @@ pub(super) async fn review_in(
         date_order,
         order_reports: order_reports.active,
         order_reports_truncated: order_reports.truncated,
+        chronology,
         withdrawn_order_reports: order_reports.withdrawn,
         reconsiderable_suspensions,
         disposition,

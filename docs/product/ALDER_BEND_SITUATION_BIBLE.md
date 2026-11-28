@@ -143,6 +143,8 @@ O autor pode registrar a retirada em `POST .../epistemic/chronology/order-report
 
 `POST .../epistemic/chronology/compare` recebe os pares `left` e `right`, até 128 `report_ids` selecionados pelo investigador e `known_through`. Na variante em que Mara relata ter visto a foto antes de ir à delegacia e June situa a chegada antes do depoimento, o resultado inclui os dois elos, na ordem, com as respectivas fontes. Ao selecionar também o relato que põe a foto depois do depoimento, a API devolve `CONFLICT` com uma cadeia em cada direção. Relatos fora do corte aparecem em `unavailable_report_ids`. O resultado é condicionado à seleção enviada.
 
+A checagem do detalhe aceita os identificadores das mesmas relações em `chronology_report_ids`. Ela compara o trecho que descreve a exposição com o trecho do depoimento em análise. Uma cadeia disponível que situa a exposição antes do depoimento sinaliza a rota do boné para revisão, inclusive quando as duas datas são desconhecidas. As fontes e os elos aparecem em `chronology`. Retirar um elo usado na suspensão vigente permite que o investigador reavalie a rota. A checagem e a retirada preservam a decisão registrada até o investigador indicar uma nova decisão de uso.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

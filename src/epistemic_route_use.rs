@@ -165,6 +165,12 @@ pub(super) async fn reconsiderable_suspensions(
                ON w.workspace_id=$1 AND w.situation_id=$2
                AND w.report_id=(original->>'report_id')::uuid
              WHERE w.available_on <= $4::text::date
+           ) OR EXISTS (
+             SELECT 1 FROM jsonb_array_elements(COALESCE(basis->'result'->'chronology'->'left_before_right','[]')) original
+             JOIN niccolo.event_order_withdrawals w
+               ON w.workspace_id=$1 AND w.situation_id=$2
+               AND w.report_id=(original->>'report_id')::uuid
+             WHERE w.available_on <= $4::text::date
            ))
          ORDER BY argument_id, grounding_set_id",
     )

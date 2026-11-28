@@ -299,3 +299,175 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         &withdrawn
     );
 }
+
+#[tokio::test]
+async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
+    let case = secure_case().await;
+    let frank = Uuid::new_v4();
+    let mara = Uuid::new_v4();
+    for (id, name) in [(frank, "Frank Vale"), (mara, "Mara Ellis")] {
+        let path = format!("/v1/workspaces/{}/actors/{id}", case.workspace);
+        let (status, _) = invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &path,
+                &case.token,
+                Some(json!({"display_label":name})),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let photo = linked_passage(
+        &case,
+        "Description of the red hat photo",
+        "Frank wore a red hat in the archive photograph.",
+    )
+    .await;
+    let viewing = linked_passage(
+        &case,
+        "Mara recalls seeing the archive photo",
+        "I saw that photo before I left for the station.",
+    )
+    .await;
+    let walk = linked_passage(
+        &case,
+        "Mara walks to the station",
+        "She arrived with time to spare before giving her statement.",
+    )
+    .await;
+    let hat = linked_passage(
+        &case,
+        "Mara's red hat testimony",
+        "I recall seeing a red hat.",
+    )
+    .await;
+    let truck = linked_passage(&case, "Mara's tow-truck sighting", "I saw a tow truck.").await;
+    let identity = case
+        .case_node(
+            "HYPOTHESIS",
+            "Frank might have driven.",
+            "A route relies on the hat.",
+        )
+        .await;
+    let sighting = case
+        .case_node(
+            "FINDING",
+            "A tow truck was reported.",
+            "An independent route.",
+        )
+        .await;
+    let hat_argument = case
+        .case_argument(identity, "Check the driver's identification.")
+        .await;
+    let truck_argument = case.case_argument(sighting, "Check the sighting.").await;
+    let hat_route = case
+        .case_ground(
+            hat_argument,
+            &[hat["object_id"].as_str().unwrap().parse().unwrap()],
+            "Relies on the red hat.",
+        )
+        .await;
+    case.case_ground(
+        truck_argument,
+        &[truck["object_id"].as_str().unwrap().parse().unwrap()],
+        "Relies on the tow-truck sighting.",
+    )
+    .await;
+    let exposure = Uuid::new_v4();
+    case.case_request(
+        &format!("epistemic/public-prominence/{exposure}"),
+        Some(json!({
+            "subject_actor_id":frank, "audience_actor_id":mara, "cue":"FACE",
+            "observation":"EXPOSURE_REPORTED", "audience_scope":"Mara only",
+            "effective_from":null, "effective_through":null, "available_on":"2026-11-24",
+            "claim_object_id":viewing["object_id"],"representation_id":viewing["representation_id"],
+        })),
+    )
+    .await;
+    let first = order_report(&case, &viewing, &walk, &viewing, "2026-11-24").await;
+    let second = order_report(&case, &walk, &hat, &walk, "2026-11-25").await;
+    let reverse = order_report(&case, &hat, &viewing, &photo, "2026-11-26").await;
+    let review_path = "epistemic/detail-exposure-review";
+    let endpoint = uri(&case, review_path);
+    let input = |date: &str, report_ids: &[Uuid]| {
+        json!({
+            "witness_actor_id":mara, "testimony_detail":hat, "candidate_source":photo,
+            "exposure_record_id":exposure, "testimony_from":null, "testimony_through":null,
+            "known_through":date, "chronology_report_ids":report_ids,
+        })
+    };
+    let review = |body| {
+        invoke(
+            case.router.clone(),
+            request("POST", &endpoint, &case.token, Some(body)),
+        )
+    };
+    let historical = review(input("2026-11-23", &[first, second])).await.1;
+    assert_eq!(
+        historical["disposition"],
+        "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF"
+    );
+    assert!(historical.get("chronology").is_none());
+    let incomplete = review(input("2026-11-24", &[first, second])).await.1;
+    assert_eq!(incomplete["disposition"], "ORDER_UNCERTAIN");
+    assert_eq!(
+        incomplete["chronology"]["unavailable_report_ids"],
+        json!([second])
+    );
+    let chain = review(input("2026-11-25", &[first, second])).await.1;
+    assert_eq!(chain["disposition"], "REVIEW_CANDIDATE");
+    assert_eq!(
+        chain["chronology"]["left_before_right"][0]["report_id"],
+        json!(first)
+    );
+    assert_eq!(
+        chain["chronology"]["left_before_right"][1]["report_id"],
+        json!(second)
+    );
+    assert_eq!(chain["affected_routes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        chain["affected_routes"][0]["grounding_set_id"],
+        json!(hat_route)
+    );
+    let conflict = review(input("2026-11-26", &[first, second, reverse]))
+        .await
+        .1;
+    assert_eq!(conflict["disposition"], "ORDER_CONFLICT");
+    assert_eq!(conflict["affected_routes"], json!([]));
+
+    let review_input = input("2026-11-27", &[first, second]);
+    let before_withdrawal = review(review_input.clone()).await.1;
+    let suspension = case
+        .case_request(
+            &format!("{review_path}/route-use/{}", Uuid::new_v4()),
+            Some(json!({
+                "argument_id":hat_argument, "grounding_set_id":hat_route, "disposition":"SUSPEND",
+                "rationale":"Check the chronology behind the hat detail.", "review":review_input,
+                "expected_review_sha256":before_withdrawal["review_sha256"],
+            })),
+        )
+        .await;
+    assert_eq!(
+        suspension["decision"]["basis"]["result"]["chronology"],
+        before_withdrawal["chronology"]
+    );
+    case.case_request(&format!("{PATH}/{first}/withdraw"), Some(json!({
+        "available_on":"2026-11-27","rationale":"The report referred to a different visit to the station.",
+    }))).await;
+    let (status, after) = review(review_input.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["disposition"], "ORDER_UNCERTAIN");
+    assert_eq!(after["chronology"]["withdrawn_report_ids"], json!([first]));
+    assert_eq!(
+        after["reconsiderable_suspensions"][0]["suspension_event_id"],
+        suspension["decision"]["event_id"]
+    );
+    let restored = case.case_request(&format!("{review_path}/route-use/{}",Uuid::new_v4()), Some(json!({
+        "argument_id":hat_argument, "grounding_set_id":hat_route, "disposition":"USE",
+        "rationale":"Restore the route now that its chronological basis was withdrawn.", "review":review_input,
+        "expected_review_sha256":after["review_sha256"],
+    }))).await;
+    assert_eq!(restored["decision"]["disposition"], "USE");
+}
