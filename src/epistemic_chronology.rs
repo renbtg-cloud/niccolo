@@ -95,6 +95,8 @@ pub struct Comparison {
     pub withdrawn_report_ids: Vec<Uuid>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub conflicted_steps: Vec<ConflictedStep>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shared_chain_sources: Vec<SharedChainSource>,
     pub order_is_conditional_on_selected_reports: bool,
 }
 
@@ -102,6 +104,12 @@ pub struct Comparison {
 pub struct ConflictedStep {
     pub report_id: Uuid,
     pub opposing_report_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct SharedChainSource {
+    pub representation_id: Uuid,
+    pub report_ids: BTreeSet<Uuid>,
 }
 
 fn path(outgoing: &Adjacency, from: Anchor, to: Anchor) -> Vec<usize> {
@@ -331,6 +339,22 @@ pub(super) async fn compare_in(
     };
     let left_chain = chain(left, right);
     let right_chain = chain(right, left);
+    let mut source_uses = BTreeMap::<Uuid, BTreeSet<Uuid>>::new();
+    for &index in left_chain.iter().chain(&right_chain) {
+        let report = &reports[index].0;
+        source_uses
+            .entry(report.input.source.representation_id)
+            .or_default()
+            .insert(report.report_id);
+    }
+    let shared_chain_sources = source_uses
+        .into_iter()
+        .filter(|(_, reports)| reports.len() > 1)
+        .map(|(representation_id, report_ids)| SharedChainSource {
+            representation_id,
+            report_ids,
+        })
+        .collect();
     let conflicted_steps: Vec<_> = left_chain
         .iter()
         .chain(&right_chain)
@@ -373,6 +397,7 @@ pub(super) async fn compare_in(
         unavailable_report_ids: unavailable.into_iter().collect(),
         withdrawn_report_ids,
         conflicted_steps,
+        shared_chain_sources,
         order_is_conditional_on_selected_reports: true,
     })
 }

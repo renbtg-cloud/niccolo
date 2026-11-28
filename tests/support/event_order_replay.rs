@@ -184,6 +184,7 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
     assert_eq!(chain["left_before_right"][1]["report_id"], json!(second));
     assert_eq!(chain["left_before_right"][1]["source"], report_june);
     assert_eq!(chain["right_before_left"], json!([]));
+    assert!(chain.get("shared_chain_sources").is_none());
     assert_eq!(compare("2026-11-26", &[first, second]).await.1, chain);
     let conflict = compare("2026-11-26", &[first, reverse, second]).await.1;
     assert_eq!(conflict["order"], "CONFLICT");
@@ -447,6 +448,19 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
     assert_eq!(
         difference("2026-11-27", "2026-11-26").await.0,
         StatusCode::BAD_REQUEST
+    );
+    let from_same_passage =
+        order_report(&case, &walk, &interview, &report_mara, "2026-11-27").await;
+    let shared = compare("2026-11-27", &[first, from_same_passage]).await.1;
+    assert_eq!(shared["order"], "LEFT_BEFORE_RIGHT");
+    let mut source_report_ids = [first, from_same_passage];
+    source_report_ids.sort();
+    assert_eq!(
+        shared["shared_chain_sources"],
+        json!([{
+            "representation_id":report_mara["representation_id"],
+            "report_ids":source_report_ids,
+        }])
     );
 }
 

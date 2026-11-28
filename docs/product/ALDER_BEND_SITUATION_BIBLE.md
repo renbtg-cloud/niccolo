@@ -151,6 +151,8 @@ Ao registrar `EXPOSURE_REPORTED`, o investigador pode preencher `encountered_sou
 
 Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos intermediários, a resposta inclui `conflicted_steps` com os elos contestados e as relações que os contradizem. A comparação usa outra cadeia disponível quando ela sustenta a mesma ordem sem depender daqueles elos. Se todas as cadeias para a ordem passam pela contradição, a checagem do detalhe devolve conflito.
 
+`shared_chain_sources` agrupa os elos devolvidos que citam o mesmo trecho. A contagem de elos, por si só, não indica quantas fontes independentes sustentam a sequência.
+
 `POST .../epistemic/chronology/compare-cutoffs` recebe `left`, `right`, `report_ids`, `earlier_cutoff` e `later_cutoff`. A resposta mostra as duas leituras, os relatos que passaram a compor a análise, as retiradas que ficaram disponíveis e se a ordem ou os caminhos retornados mudaram.
 
 `POST .../epistemic/chronology/compare-alternatives` recebe `left`, `right`, `known_through` e entre duas e oito `selections`. Cada seleção traz um `selection_id` e os próprios `report_ids`. O replay verifica que uma seleção pode apoiar foto antes do depoimento, outra pode apoiar a ordem inversa, e uma terceira que reúna as duas pode apresentar conflito.
