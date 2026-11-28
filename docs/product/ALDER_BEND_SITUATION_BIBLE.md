@@ -135,6 +135,8 @@ A API aceita a correção em uma única operação em `POST .../order-reports/{r
 
 `GET .../order-reports` lista os relatos ativos e retirados de uma comparação. A consulta recebe `exposure_record_id`, `testimony_representation_id`, `candidate_representation_id` e `known_through`. Use o `next_after` da resposta como `after` na página seguinte. `limit` aceita valores de 1 a 100 e o padrão é 25.
 
+Para registrar a ordem entre dois eventos, use `POST .../epistemic/chronology/order-reports/{report}`. `earlier` e `later` identificam os eventos e `source` identifica o trecho que relata a sequência. Os três campos usam pares `{object_id, representation_id}` já vinculados ao dossiê. `available_on` registra quando o relato chegou à investigação. `GET` no mesmo caminho exige `known_through` e devolve a autoria do registro e a fonte disponível até aquele dia.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

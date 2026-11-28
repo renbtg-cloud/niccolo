@@ -28,7 +28,9 @@ use crate::epistemic_input_draft;
 use crate::epistemic_policy_store::{self, NewPolicy, PolicyStoreError};
 use crate::epistemic_weights::{self, WeightPolicy, WeightedObservation};
 use crate::epistemic_workbench::{self, WorkbenchError};
-use crate::epistemic_workbench::{detail_exposure, exposure_order, public_prominence, route_use};
+use crate::epistemic_workbench::{
+    detail_exposure, event_order, exposure_order, public_prominence, route_use,
+};
 use crate::epistemic_workbench_prose;
 use crate::grounded_claim_weights::{self, DeclaredEvidenceStrength, GroundedWeightError};
 use crate::human_credence::{self, CredenceError, NewHumanCredence};
@@ -288,6 +290,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}",
             post(record_public_prominence),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports/{report}",
+            get(get_event_order).post(record_event_order),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review",
@@ -3933,6 +3939,43 @@ async fn record_public_prominence(
     Ok(no_store(
         json!({"record_id": record, "replayed": !created}),
         status,
+    ))
+}
+
+async fn get_event_order(
+    State(state): State<AppState>,
+    Path((workspace, situation, report)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(lookup): Query<event_order::Lookup>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let report = event_order::get(
+        &state.pool,
+        workspace,
+        situation,
+        report,
+        &lookup.known_through,
+    )
+    .await?;
+    Ok(no_store(json!(report), StatusCode::OK))
+}
+
+async fn record_event_order(
+    State(state): State<AppState>,
+    Path((workspace, situation, report)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<event_order::Input>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let created =
+        event_order::record(&state.pool, workspace, situation, author, report, input).await?;
+    Ok(no_store(
+        json!({"report_id": report, "replayed": !created}),
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
     ))
 }
 

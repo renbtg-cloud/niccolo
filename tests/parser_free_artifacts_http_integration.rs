@@ -4772,3 +4772,6 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
         StatusCode::BAD_REQUEST
     );
 }
+
+#[path = "support/event_order_replay.rs"]
+mod event_order_replay;

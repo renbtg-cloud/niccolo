@@ -29,6 +29,8 @@ pub mod public_prominence;
 pub mod detail_exposure;
 #[path = "epistemic_exposure_order.rs"]
 pub mod exposure_order;
+#[path = "epistemic_event_order.rs"]
+pub mod event_order;
 #[path = "epistemic_artifact_dependence.rs"]
 pub(crate) mod artifact_dependence;
 #[path = "epistemic_route_use.rs"]
