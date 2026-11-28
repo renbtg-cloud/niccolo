@@ -16,7 +16,7 @@ fn key(source: &DetailSource) -> Anchor {
     (source.object_id, source.representation_id)
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub left: DetailSource,

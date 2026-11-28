@@ -33,6 +33,8 @@ pub mod exposure_order;
 pub mod event_order;
 #[path = "epistemic_chronology.rs"]
 pub mod chronology;
+#[path = "epistemic_chronology_snapshot.rs"]
+pub mod chronology_snapshot;
 #[path = "epistemic_artifact_dependence.rs"]
 pub(crate) mod artifact_dependence;
 #[path = "epistemic_route_use.rs"]

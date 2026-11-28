@@ -29,7 +29,8 @@ use crate::epistemic_policy_store::{self, NewPolicy, PolicyStoreError};
 use crate::epistemic_weights::{self, WeightPolicy, WeightedObservation};
 use crate::epistemic_workbench::{self, WorkbenchError};
 use crate::epistemic_workbench::{
-    chronology, detail_exposure, event_order, exposure_order, public_prominence, route_use,
+    chronology, chronology_snapshot, detail_exposure, event_order, exposure_order,
+    public_prominence, route_use,
 };
 use crate::epistemic_workbench_prose;
 use crate::grounded_claim_weights::{self, DeclaredEvidenceStrength, GroundedWeightError};
@@ -298,6 +299,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare-cutoffs",
             post(compare_chronology_cutoffs),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/snapshots/{snapshot}",
+            get(get_chronology_snapshot).post(record_chronology_snapshot),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports",
@@ -3982,6 +3987,36 @@ async fn compare_chronology_cutoffs(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let difference = chronology::compare_cutoffs(&state.pool, workspace, situation, input).await?;
     Ok(no_store(json!(difference), StatusCode::OK))
+}
+
+async fn get_chronology_snapshot(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let stored = chronology_snapshot::get(&state.pool, workspace, situation, snapshot).await?;
+    Ok(no_store(json!({"snapshot":stored}), StatusCode::OK))
+}
+
+async fn record_chronology_snapshot(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<chronology::Input>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let (stored, created) =
+        chronology_snapshot::record(&state.pool, workspace, situation, author, snapshot, input)
+            .await?;
+    Ok(no_store(
+        json!({"snapshot":stored,"replayed":!created}),
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+    ))
 }
 
 async fn list_event_order(

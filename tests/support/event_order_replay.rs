@@ -615,3 +615,87 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
         *current
     );
 }
+
+#[tokio::test]
+async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn() {
+    use sha2::{Digest, Sha256};
+
+    let case = secure_case().await;
+    let viewing = linked_passage(&case, "Mara viewed the photo", "I saw the photo.").await;
+    let arrival = linked_passage(
+        &case,
+        "Mara arrived at the station",
+        "I walked to the station.",
+    )
+    .await;
+    let interview = linked_passage(&case, "Mara gave a statement", "I gave my statement.").await;
+    let step1 = order_report(&case, &viewing, &arrival, &viewing, "2026-11-24").await;
+    let step2 = order_report(&case, &arrival, &interview, &arrival, "2026-11-25").await;
+    let snapshot = Uuid::new_v4();
+    let endpoint = uri(&case, &format!("epistemic/chronology/snapshots/{snapshot}"));
+    let input = json!({"left":viewing, "right":interview, "report_ids":[step1,step2], "known_through":"2026-11-27"});
+    let record = |body: Value, token: &str| {
+        invoke(
+            case.router.clone(),
+            request("POST", &endpoint, token, Some(body)),
+        )
+    };
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, false, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        record(input.clone(), &reader).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body) = record(input.clone(), &case.token).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let stored = &body["snapshot"];
+    assert_eq!(stored["snapshot_id"], json!(snapshot));
+    assert_eq!(stored["result"]["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(
+        stored["result_sha256"],
+        json!(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&stored["result"]).unwrap())
+        ))
+    );
+
+    case.case_request(
+        &format!("{PATH}/{step2}/withdraw"),
+        Some(json!({
+            "available_on":"2026-11-27", "rationale":"The source referred to a later visit.",
+        })),
+    )
+    .await;
+    let live = uri(&case, "epistemic/chronology/compare");
+    let (status, changed) = invoke(
+        case.router.clone(),
+        request("POST", &live, &reader, Some(input.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert_eq!(changed["order"], "UNDETERMINED");
+    let (status, historical) = invoke(
+        case.router.clone(),
+        request("GET", &endpoint, &reader, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{historical}");
+    assert_eq!(historical["snapshot"], *stored);
+    let mut retry = input.clone();
+    retry["report_ids"] = json!([step2, step1]);
+    let (status, replay) = record(retry, &case.token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replay["snapshot"], *stored);
+    assert_eq!(replay["replayed"], true);
+    let mut changed_input = input;
+    changed_input["known_through"] = json!("2026-11-28");
+    assert_eq!(
+        record(changed_input, &case.token).await.0,
+        StatusCode::CONFLICT
+    );
+}
