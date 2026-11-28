@@ -737,6 +737,54 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         diff(Uuid::new_v4(), reduced_id).await.0,
         StatusCode::NOT_FOUND
     );
+    let snapshots = "epistemic/chronology/snapshots";
+    let object = viewing["object_id"].as_str().unwrap();
+    let passage = viewing["representation_id"].as_str().unwrap();
+    let (status, page) = invoke(
+        case.router.clone(),
+        request(
+            "GET",
+            &uri(
+                &case,
+                &format!(
+                    "{snapshots}?limit=2&event_object_id={object}&event_representation_id={passage}"
+                ),
+            ),
+            &reader,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["records"].as_array().unwrap().len(), 2);
+    let cursor = page["next_after"].as_str().unwrap();
+    let last = case
+        .case_request(&format!("{snapshots}?limit=2&after={cursor}"), None)
+        .await;
+    assert_eq!(last["records"].as_array().unwrap().len(), 1);
+    assert_eq!(last["next_after"], Value::Null);
+    let entry = page["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(last["records"].as_array().unwrap())
+        .find(|entry| entry["snapshot_id"] == json!(snapshot))
+        .unwrap();
+    assert_eq!(entry["known_through"], "2026-11-27");
+    assert_eq!(entry["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(entry["result_sha256"], stored["result_sha256"]);
+    assert!(entry["recorded_at"].as_str().unwrap().ends_with('Z'));
+    assert!(entry.get("result").is_none());
+    let wrong_passage = interview["representation_id"].as_str().unwrap();
+    let none = case
+        .case_request(
+            &format!(
+                "{snapshots}?event_object_id={object}&event_representation_id={wrong_passage}"
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(none["records"], json!([]));
     let mut changed_input = input;
     changed_input["known_through"] = json!("2026-11-28");
     assert_eq!(

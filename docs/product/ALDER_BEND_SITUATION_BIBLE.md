@@ -155,6 +155,8 @@ Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos in
 
 `GET .../epistemic/chronology/snapshots/{snapshot}/difference?prior_snapshot_id={prior}` compara dois registros da mesma pergunta de ordem. A resposta distingue relatos acrescentados ou removidos da seleção de mudanças na disponibilidade dos relatos selecionados nas duas análises. As duas versões são devolvidas como gravadas, inclusive quando usaram a mesma data de corte.
 
+`GET .../epistemic/chronology/snapshots` lista as comparações gravadas. O par opcional `event_object_id` e `event_representation_id` filtra pelo evento de uma das pontas. A lista mostra o corte investigativo, a hora em que o registro foi gravado e o identificador necessário para recuperar a comparação completa. A paginação usa `after`, `next_after` e `limit`.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

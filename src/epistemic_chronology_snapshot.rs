@@ -1,9 +1,9 @@
 //! Immutable chronology comparisons saved by an investigator.
-use super::{WorkbenchError, chronology, scoped};
+use super::{WorkbenchError, chronology, detail_exposure::DetailSource, scoped, situation_visible};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -20,6 +20,33 @@ pub struct Snapshot {
 #[serde(deny_unknown_fields)]
 pub struct DifferenceQuery {
     pub prior_snapshot_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    pub event_object_id: Option<Uuid>,
+    pub event_representation_id: Option<Uuid>,
+    pub after: Option<Uuid>,
+    pub limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct SnapshotSummary {
+    pub snapshot_id: Uuid,
+    pub left: DetailSource,
+    pub right: DetailSource,
+    pub known_through: String,
+    pub order: String,
+    pub result_sha256: String,
+    pub recorded_by: Uuid,
+    pub recorded_at: String,
+}
+
+#[derive(Serialize)]
+pub struct ListPage {
+    pub records: Vec<SnapshotSummary>,
+    pub next_after: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -92,6 +119,72 @@ pub async fn get(
         .ok_or(WorkbenchError::Invisible)?;
     tx.commit().await?;
     Ok(result)
+}
+
+pub async fn list(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: ListQuery,
+) -> Result<ListPage, WorkbenchError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit)
+        || query.event_object_id.is_some() != query.event_representation_id.is_some()
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let filter = query
+        .event_object_id
+        .zip(query.event_representation_id)
+        .map(|(object_id, representation_id)| {
+            serde_json::json!({"object_id":object_id,"representation_id":representation_id})
+                .to_string()
+        });
+    let mut records = sqlx::query(
+        "SELECT snapshot_id,(input->'left')::text AS left_ref,(input->'right')::text AS right_ref,
+                input->>'known_through' AS known_through,result->>'order' AS order_value,
+                result_sha256,recorded_by,to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS recorded_at
+         FROM niccolo.chronology_comparison_snapshots
+         WHERE workspace_id=$1 AND situation_id=$2 AND ($3::uuid IS NULL OR snapshot_id > $3)
+           AND ($4::text IS NULL OR input->'left'=$4::text::jsonb OR input->'right'=$4::text::jsonb)
+         ORDER BY snapshot_id LIMIT $5",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(query.after)
+    .bind(filter)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|row| -> Result<_, WorkbenchError> {
+        Ok(SnapshotSummary {
+            snapshot_id: row.try_get("snapshot_id")?,
+            left: serde_json::from_str(row.try_get("left_ref")?).map_err(json_error)?,
+            right: serde_json::from_str(row.try_get("right_ref")?).map_err(json_error)?,
+            known_through: row.try_get("known_through")?,
+            order: row.try_get("order_value")?,
+            result_sha256: row.try_get("result_sha256")?,
+            recorded_by: row.try_get("recorded_by")?,
+            recorded_at: row.try_get("recorded_at")?,
+        })
+    })
+    .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|x| x.snapshot_id)
+    } else {
+        None
+    };
+    Ok(ListPage {
+        records,
+        next_after,
+    })
 }
 
 pub async fn difference(
