@@ -107,12 +107,18 @@ async fn load(
     .fetch_optional(&mut **tx)
     .await?;
     stored
-        .map(|(input, result, result_sha256, recorded_by)| {
+        .map(|(input, result, stored_digest, recorded_by)| {
+            let result = serde_json::from_str(&result).map_err(json_error)?;
+            if result_sha256(&result)? != stored_digest {
+                return Err(
+                    sqlx::Error::Decode("chronology snapshot checksum mismatch".into()).into(),
+                );
+            }
             Ok(Snapshot {
                 snapshot_id,
                 input: serde_json::from_str(&input).map_err(json_error)?,
-                result: serde_json::from_str(&result).map_err(json_error)?,
-                result_sha256,
+                result,
+                result_sha256: stored_digest,
                 recorded_by,
             })
         })

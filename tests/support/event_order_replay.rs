@@ -915,10 +915,37 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         )
         .await;
     assert_eq!(none["records"], json!([]));
-    let mut changed_input = input;
+    let mut changed_input = input.clone();
     changed_input["known_through"] = json!("2026-11-28");
     assert_eq!(
         record(changed_input, &case.token).await.0,
         StatusCode::CONFLICT
+    );
+    let corrupt = sqlx::query(
+        "UPDATE niccolo.chronology_comparison_snapshots
+         SET result = jsonb_set(result, '{order}', to_jsonb('UNDETERMINED'::text))
+         WHERE (workspace_id,situation_id,snapshot_id)=($1,$2,$3)",
+    )
+    .bind(case.workspace)
+    .bind(case.situation)
+    .bind(snapshot)
+    .execute(&admin)
+    .await
+    .unwrap();
+    assert_eq!(corrupt.rows_affected(), 1);
+    let (status, response) = invoke(
+        case.router.clone(),
+        request("GET", &endpoint, &reader, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{response}");
+    assert!(response.get("snapshot").is_none());
+    assert_eq!(
+        record(input, &case.token).await.0,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(
+        diff(snapshot, current_id).await.0,
+        StatusCode::INTERNAL_SERVER_ERROR
     );
 }
