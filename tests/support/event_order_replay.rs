@@ -288,6 +288,48 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         .await;
     assert_eq!(early_page["records"].as_array().unwrap().len(), 1);
     assert_eq!(early_page["records"][0]["report_id"], json!(first));
+    let source_filter = |source: &Value| {
+        format!(
+            "source_object_id={}&source_representation_id={}",
+            source["object_id"].as_str().unwrap(),
+            source["representation_id"].as_str().unwrap(),
+        )
+    };
+    let mara_filter = source_filter(&report_mara);
+    let june_filter = source_filter(&report_june);
+    let attributed = case
+        .case_request(
+            &format!("{PATH}?known_through=2026-11-25&{june_filter}"),
+            None,
+        )
+        .await;
+    assert_eq!(attributed["records"].as_array().unwrap().len(), 1);
+    assert_eq!(attributed["records"][0]["report_id"], json!(second));
+    let intersections = format!("{PATH}?known_through=2026-11-25&{filter}");
+    let matches = case
+        .case_request(&format!("{intersections}&{mara_filter}"), None)
+        .await;
+    assert_eq!(matches, early_page);
+    let empty = case
+        .case_request(&format!("{intersections}&{june_filter}"), None)
+        .await;
+    assert_eq!(empty["records"], json!([]));
+    let partial_source = uri(
+        &case,
+        &format!(
+            "{PATH}?known_through=2026-11-25&source_object_id={}",
+            report_mara["object_id"].as_str().unwrap()
+        ),
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &partial_source, &case.token, None)
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST,
+    );
     let prefix = format!("{PATH}?known_through=2026-11-26&limit=1&{filter}");
     let page = case.case_request(&prefix, None).await;
     let cursor = page["next_after"].as_str().unwrap();

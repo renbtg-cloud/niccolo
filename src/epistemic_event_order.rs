@@ -64,6 +64,8 @@ pub struct List {
     pub known_through: String,
     pub event_object_id: Option<Uuid>,
     pub event_representation_id: Option<Uuid>,
+    pub source_object_id: Option<Uuid>,
+    pub source_representation_id: Option<Uuid>,
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
 }
@@ -195,6 +197,7 @@ pub async fn list(
     let limit = filter.limit.unwrap_or(25);
     if !(1..=100).contains(&limit)
         || filter.event_object_id.is_some() != filter.event_representation_id.is_some()
+        || filter.source_object_id.is_some() != filter.source_representation_id.is_some()
         || !calendar_date(&filter.known_through)
     {
         return Err(WorkbenchError::Invalid);
@@ -223,7 +226,8 @@ pub async fn list(
            AND ($5::uuid IS NULL OR ($5,$6) IN (
               (earlier_object_id,earlier_representation_id),(later_object_id,later_representation_id)
            ))
-         ORDER BY r.report_id LIMIT $7
+           AND ($7::uuid IS NULL OR (r.source_object_id,r.source_representation_id)=($7,$8))
+         ORDER BY r.report_id LIMIT $9
          ) reports ORDER BY report_id"
     );
     let mut records: Vec<Report> = sqlx::query(&sql)
@@ -233,6 +237,8 @@ pub async fn list(
         .bind(filter.after)
         .bind(filter.event_object_id)
         .bind(filter.event_representation_id)
+        .bind(filter.source_object_id)
+        .bind(filter.source_representation_id)
         .bind(i64::from(limit) + 1)
         .fetch_all(&mut *tx)
         .await?

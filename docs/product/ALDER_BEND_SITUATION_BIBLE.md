@@ -137,7 +137,7 @@ A API aceita a correção em uma única operação em `POST .../order-reports/{r
 
 Para registrar a ordem entre dois eventos, use `POST .../epistemic/chronology/order-reports/{report}`. `earlier` e `later` identificam os eventos e `source` identifica o trecho que relata a sequência. Os três campos usam pares `{object_id, representation_id}` já vinculados ao dossiê. `available_on` registra quando o relato chegou à investigação. `GET` no mesmo caminho exige `known_through` e devolve a autoria do registro e a fonte disponível até aquele dia.
 
-`GET .../epistemic/chronology/order-reports?known_through=AAAA-MM-DD` lista os relatos disponíveis até o corte. O par opcional `event_object_id` e `event_representation_id` restringe a lista aos relatos que situam aquele evento. A paginação usa `limit`, de 1 a 100, e `after`, obtido do `next_after` da resposta.
+`GET .../epistemic/chronology/order-reports?known_through=AAAA-MM-DD` lista os relatos disponíveis até o corte. O par opcional `event_object_id` e `event_representation_id` restringe a lista aos relatos que situam aquele evento. Use `source_object_id` e `source_representation_id` para filtrar pelo trecho que relata a ordem. Os dois filtros podem ser combinados. A paginação usa `limit`, de 1 a 100, e `after`, obtido do `next_after` da resposta.
 
 O autor pode registrar a retirada em `POST .../epistemic/chronology/order-reports/{report}/withdraw` com `available_on` e `rationale`. O relato ainda aparece nas consultas de histórico. A partir da data da retirada, ele deixa de integrar as cadeias de ordem.
 
