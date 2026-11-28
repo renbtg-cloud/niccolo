@@ -1,6 +1,7 @@
 //! Investigator-recorded strict precedence between exact event references.
 use super::{
     WorkbenchError, detail_exposure::DetailSource, public_prominence::calendar_date, scoped,
+    situation_visible,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
@@ -27,6 +28,22 @@ pub struct Report {
 #[serde(deny_unknown_fields)]
 pub struct Lookup {
     pub known_through: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct List {
+    pub known_through: String,
+    pub event_object_id: Option<Uuid>,
+    pub event_representation_id: Option<Uuid>,
+    pub after: Option<Uuid>,
+    pub limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    pub records: Vec<Report>,
+    pub next_after: Option<Uuid>,
 }
 
 const REPORT_COLUMNS: &str = "
@@ -95,6 +112,58 @@ pub async fn get(
         .ok_or(WorkbenchError::Invisible)?;
     tx.commit().await?;
     Ok(record)
+}
+
+pub async fn list(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    filter: List,
+) -> Result<Page, WorkbenchError> {
+    let limit = filter.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit)
+        || filter.event_object_id.is_some() != filter.event_representation_id.is_some()
+        || !calendar_date(&filter.known_through)
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let sql = format!(
+        "SELECT {REPORT_COLUMNS} FROM niccolo.event_order_reports
+         WHERE workspace_id=$1 AND situation_id=$2 AND available_on <= $3::text::date
+           AND ($4::uuid IS NULL OR report_id > $4)
+           AND ($5::uuid IS NULL OR ($5,$6) IN (
+              (earlier_object_id,earlier_representation_id),(later_object_id,later_representation_id)
+           ))
+         ORDER BY report_id LIMIT $7"
+    );
+    let mut records: Vec<Report> = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(&filter.known_through)
+        .bind(filter.after)
+        .bind(filter.event_object_id)
+        .bind(filter.event_representation_id)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(decode)
+        .collect::<Result<_, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|record| record.report_id)
+    } else {
+        None
+    };
+    Ok(Page {
+        records,
+        next_after,
+    })
 }
 
 pub(super) async fn selected(

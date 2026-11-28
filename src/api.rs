@@ -296,6 +296,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(compare_chronology),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports",
+            get(list_event_order),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports/{report}",
             get(get_event_order).post(record_event_order),
         )
@@ -3955,6 +3959,17 @@ async fn compare_chronology(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let comparison = chronology::compare(&state.pool, workspace, situation, input).await?;
     Ok(no_store(json!(comparison), StatusCode::OK))
+}
+
+async fn list_event_order(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(filter): Query<event_order::List>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let page = event_order::list(&state.pool, workspace, situation, filter).await?;
+    Ok(no_store(json!(page), StatusCode::OK))
 }
 
 async fn get_event_order(

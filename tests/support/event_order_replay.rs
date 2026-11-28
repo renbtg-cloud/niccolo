@@ -201,4 +201,41 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         compare("2026-11-26", &[first, first]).await.0,
         StatusCode::BAD_REQUEST
     );
+    let photo_object = photo["object_id"].as_str().unwrap();
+    let photo_representation = photo["representation_id"].as_str().unwrap();
+    let filter =
+        format!("event_object_id={photo_object}&event_representation_id={photo_representation}");
+    let early_page = case
+        .case_request(&format!("{PATH}?known_through=2026-11-25&{filter}"), None)
+        .await;
+    assert_eq!(early_page["records"].as_array().unwrap().len(), 1);
+    assert_eq!(early_page["records"][0]["report_id"], json!(first));
+    let prefix = format!("{PATH}?known_through=2026-11-26&limit=1&{filter}");
+    let page = case.case_request(&prefix, None).await;
+    let cursor = page["next_after"].as_str().unwrap();
+    let tail = case
+        .case_request(&format!("{prefix}&after={cursor}"), None)
+        .await;
+    assert_eq!(tail["next_after"], Value::Null);
+    let mut included = vec![
+        page["records"][0]["report_id"].clone(),
+        tail["records"][0]["report_id"].clone(),
+    ];
+    included.sort_by_key(|value| value.as_str().unwrap().to_owned());
+    let mut expected = [first, reverse];
+    expected.sort();
+    assert_eq!(included, json!(expected).as_array().unwrap().as_slice());
+    let invalid = uri(
+        &case,
+        &format!("{PATH}?known_through=2026-11-26&event_object_id={photo_object}"),
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &invalid, &case.token, None)
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
 }
