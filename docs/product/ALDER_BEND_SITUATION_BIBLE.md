@@ -129,6 +129,8 @@ Na mesma tela, **Record a source that states which came first** registra a ordem
 
 Quem registrou um relato por engano pode usar **Withdraw this order report** e informar a justificativa e a data a partir da qual a retirada ficou disponível. A checagem conserva o relato original no histórico. A partir dessa data, ele deixa de contribuir para a ordem. Uma transcrição corrigida entra como novo relato e recebe sua própria data de disponibilidade. Versões opostas de fontes continuam sendo registradas como relatos distintos.
 
+A API aceita a correção em uma única operação em `POST .../order-reports/{report}/correct`. O autor envia `replacement_report_id`, `rationale` e `replacement` com os campos de um novo relato. A data `replacement.available_on` vale tanto para a retirada quanto para o relato corrigido. A revisão anterior a essa data ainda considera o original. A partir dessa data, o histórico mostra o original retirado e o identificador que o substituiu. Repetir a mesma operação devolve a correção existente.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

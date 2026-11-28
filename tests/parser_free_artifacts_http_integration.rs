@@ -4514,3 +4514,198 @@ async fn mvp_runtime_has_no_upload_attachment_download_or_parser_routes() {
         assert_eq!(status, StatusCode::NOT_FOUND, "retired route remained: {uri}");
     }
 }
+
+#[tokio::test]
+async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_cutoff() {
+    let mut case = setup_with_focus("Correct the order attributed to Mara's interview").await;
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    case.router = api::router(
+        PgPoolOptions::new()
+            .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+            .await
+            .unwrap(),
+    );
+    let root = format!("/v1/workspaces/{}", case.workspace);
+    let frank = Uuid::new_v4();
+    let mara = Uuid::new_v4();
+    for (actor, label) in [(frank, "Frank Vale"), (mara, "Mara Ellis")] {
+        let (status, response) = invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &format!("{root}/actors/{actor}"),
+                &case.token,
+                Some(json!({"display_label":label})),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{response}");
+    }
+    let hat = case
+        .case_node(
+            "PROPOSITION",
+            "Mara reports seeing a red hat.",
+            "Interview detail.",
+        )
+        .await;
+    let interview = case
+        .case_source(hat, "Initial interview", "Mara Ellis", "I saw a red hat.")
+        .await;
+    let photo = case
+        .case_node(
+            "PROPOSITION",
+            "The archive image shows a red hat.",
+            "Candidate source.",
+        )
+        .await;
+    let image = case
+        .case_source(
+            photo,
+            "Archive image description",
+            "Investigator",
+            "A red hat is visible.",
+        )
+        .await;
+    let viewing = case
+        .case_node(
+            "PROPOSITION",
+            "Mara reports seeing the archive photo.",
+            "Exposure report.",
+        )
+        .await;
+    let viewing_source = case
+        .case_source(
+            viewing,
+            "Follow-up",
+            "Mara Ellis",
+            "I saw the photo after my first interview.",
+        )
+        .await;
+    let exposure = Uuid::new_v4();
+    case.case_request(
+        &format!("epistemic/public-prominence/{exposure}"),
+        Some(json!({
+            "subject_actor_id":frank, "audience_actor_id":mara, "cue":"FACE",
+            "observation":"EXPOSURE_REPORTED", "audience_scope":"Mara individually",
+            "effective_from":"2026-11-20", "effective_through":"2026-11-20", "available_on":"2026-11-21",
+            "claim_object_id":viewing, "representation_id":viewing_source,
+        })),
+    ).await;
+    let original = Uuid::new_v4();
+    let comparison = "epistemic/detail-exposure-review";
+    let reports = format!("{comparison}/order-reports");
+    let original_input = json!({
+        "exposure_record_id":exposure, "testimony_representation_id":interview, "candidate_representation_id":image,
+        "direction":"EXPOSURE_BEFORE_TESTIMONY",
+        "source":{"object_id":viewing,"representation_id":viewing_source},
+        "available_on":"2026-11-21",
+    });
+    case.case_request(
+        &format!("{reports}/{original}"),
+        Some(original_input.clone()),
+    )
+    .await;
+    let post = |path: String, token: &str, body| {
+        let uri = format!("{root}/situations/{}/{path}", case.situation);
+        invoke(
+            case.router.clone(),
+            request("POST", &uri, token, Some(body)),
+        )
+    };
+    let inspect = |cutoff: &str| {
+        post(
+            comparison.into(),
+            &case.token,
+            json!({
+                "witness_actor_id":mara, "exposure_record_id":exposure,
+                "testimony_detail":{"object_id":hat,"representation_id":interview},
+                "candidate_source":{"object_id":photo,"representation_id":image},
+                "testimony_from":"2026-11-20", "testimony_through":"2026-11-20", "known_through":cutoff,
+            }),
+        )
+    };
+    let correction_path = format!("{reports}/{original}/correct");
+    let replacement = Uuid::new_v4();
+    let mut replacement_input = original_input;
+    replacement_input["direction"] = json!("EXPOSURE_AFTER_TESTIMONY");
+    replacement_input["available_on"] = json!("2026-11-23");
+    let correction = json!({
+        "replacement_report_id":replacement, "replacement":replacement_input,
+        "rationale":"The source says after the interview. Before was a transcription mistake.",
+    });
+
+    let earlier = inspect("2026-11-22").await.1;
+    assert_eq!(earlier["disposition"], "REVIEW_CANDIDATE");
+
+    let non_author = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, false, 1)
+        .await
+        .unwrap();
+    for (token, status) in [
+        (&non_author, StatusCode::NOT_FOUND),
+        (&reader, StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(
+            post(correction_path.clone(), token, correction.clone())
+                .await
+                .0,
+            status
+        );
+    }
+    let mut missing = correction.clone();
+    missing["replacement"]["source"]["representation_id"] = json!(Uuid::new_v4());
+    assert_eq!(
+        post(correction_path.clone(), &case.token, missing).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let mut early = correction.clone();
+    early["replacement"]["available_on"] = json!("2026-11-20");
+    assert_eq!(
+        post(correction_path.clone(), &case.token, early).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        inspect("2026-11-25").await.1["order_reports"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    let mut competing = correction.clone();
+    let orphan = Uuid::new_v4();
+    competing["replacement_report_id"] = json!(orphan);
+    let (first, second) = tokio::join!(
+        post(correction_path.clone(), &case.token, correction.clone()),
+        post(correction_path.clone(), &case.token, competing),
+    );
+    let (accepted, rejected) = if first.0 == StatusCode::CREATED {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(accepted.0, StatusCode::CREATED, "{}", accepted.1);
+    assert_eq!(rejected.0, StatusCode::CONFLICT, "{}", rejected.1);
+    let chosen: Uuid = serde_json::from_value(accepted.1["replacement_report_id"].clone()).unwrap();
+    let mut replay = correction;
+    replay["replacement_report_id"] = json!(chosen);
+    let (status, replayed) = post(correction_path, &case.token, replay).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replayed["replayed"], true);
+    assert_eq!(inspect("2026-11-22").await.1, earlier);
+    let current = inspect("2026-11-23").await.1;
+    assert_eq!(current["disposition"], "EXPOSURE_AFTER_TESTIMONY");
+    assert_eq!(current["order_reports"].as_array().unwrap().len(), 1);
+    assert_eq!(current["order_reports"][0]["report_id"], json!(chosen));
+    let original = case_row(&current, "withdrawn_order_reports", "report_id", original);
+    assert_eq!(original["direction"], "EXPOSURE_BEFORE_TESTIMONY");
+    assert_eq!(
+        original["withdrawal"]["replacement_report_id"],
+        json!(chosen)
+    );
+}
