@@ -519,3 +519,69 @@ async fn chronology_prefers_an_available_chain_without_a_disputed_intermediate_s
     assert_eq!(body["left_before_right"][1]["report_id"], json!(e));
     assert!(body.get("conflicted_steps").is_none());
 }
+
+#[tokio::test]
+async fn chronology_correction_replaces_a_report_once_and_retains_both_versions() {
+    let case = secure_case().await;
+    let viewing =
+        linked_passage(&case, "Mara views the photo", "Mara saw the archive photo.").await;
+    let interview = linked_passage(&case, "Mara makes a statement", "Mara was interviewed.").await;
+    let source = linked_passage(
+        &case,
+        "Reported sequence",
+        "The interview came before the viewing.",
+    )
+    .await;
+    let original = order_report(&case, &viewing, &interview, &source, "2026-11-24").await;
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    let endpoint = uri(&case, &format!("{PATH}/{original}/correct"));
+    let correction = |id| {
+        json!({
+            "replacement_report_id":id, "rationale":"The investigator transposed the two events.",
+            "replacement":{"earlier":interview,"later":viewing,"source":source,"available_on":"2026-11-26"},
+        })
+    };
+    let send = |body| {
+        invoke(
+            case.router.clone(),
+            request("POST", &endpoint, &case.token, Some(body)),
+        )
+    };
+    let (left, right) = tokio::join!(send(correction(first)), send(correction(second)));
+    let (winner, rejected) = if left.0 == StatusCode::CREATED {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    assert_eq!(winner.0, StatusCode::CREATED, "{}", winner.1);
+    assert_eq!(rejected.0, StatusCode::CONFLICT);
+    let chosen: Uuid = winner.1["replacement_report_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(send(correction(chosen)).await.0, StatusCode::OK);
+    let old = case
+        .case_request(&format!("{PATH}/{original}?known_through=2026-11-25"), None)
+        .await;
+    assert!(old.get("withdrawal").is_none());
+    let page = case
+        .case_request(&format!("{PATH}?known_through=2026-11-26"), None)
+        .await;
+    assert_eq!(page["records"].as_array().unwrap().len(), 2);
+    let withdrawn = super::case_row(&page, "records", "report_id", original);
+    assert_eq!(
+        withdrawn["withdrawal"]["replacement_report_id"],
+        json!(chosen)
+    );
+    let current = super::case_row(&page, "records", "report_id", chosen);
+    assert_eq!(current["replaces_report_id"], json!(original));
+    assert_eq!(current["earlier"], interview);
+    assert_eq!(current["later"], viewing);
+    assert_eq!(
+        case.case_request(&format!("{PATH}/{chosen}?known_through=2026-11-26"), None)
+            .await,
+        *current
+    );
+}

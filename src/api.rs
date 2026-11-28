@@ -308,6 +308,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(withdraw_event_order),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports/{report}/correct",
+            post(correct_event_order),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review",
             post(review_detail_exposure),
         )
@@ -4024,6 +4028,26 @@ async fn withdraw_event_order(
         event_order::withdraw(&state.pool, workspace, situation, author, report, input).await?;
     Ok(no_store(
         json!({"report_id": report, "replayed": !created}),
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+    ))
+}
+
+async fn correct_event_order(
+    State(state): State<AppState>,
+    Path((workspace, situation, report)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<event_order::CorrectionInput>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let replacement = input.replacement_report_id;
+    let created =
+        event_order::correct(&state.pool, workspace, situation, author, report, input).await?;
+    Ok(no_store(
+        json!({"report_id": report, "replacement_report_id": replacement, "replayed": !created}),
         if created {
             StatusCode::CREATED
         } else {
