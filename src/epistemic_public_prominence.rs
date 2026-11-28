@@ -70,6 +70,22 @@ pub struct LookupResult {
     truncated: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncountersQuery {
+    pub source_object_id: Uuid,
+    pub source_representation_id: Uuid,
+    pub known_through: String,
+    pub after: Option<Uuid>,
+    pub limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct EncountersPage {
+    pub records: Vec<Record>,
+    pub next_after: Option<Uuid>,
+}
+
 const LOOKUP_LIMIT: i64 = 100;
 const RECORD_COLUMNS: &str = "
     record_id, subject_actor_id, audience_actor_id, cue, observation, audience_scope,
@@ -333,5 +349,52 @@ pub async fn lookup(
         coverage,
         records,
         truncated,
+    })
+}
+
+pub async fn encounters(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: EncountersQuery,
+) -> Result<EncountersPage, WorkbenchError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) || !calendar_date(&query.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let sql = format!(
+        "SELECT {RECORD_COLUMNS} FROM niccolo.public_prominence_records
+         WHERE (workspace_id,situation_id,encountered_object_id,encountered_representation_id)
+             = ($1,$2,$3,$4)
+           AND available_on <= $5::text::date AND ($6::uuid IS NULL OR record_id > $6)
+         ORDER BY record_id LIMIT $7"
+    );
+    let mut records = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(query.source_object_id)
+        .bind(query.source_representation_id)
+        .bind(query.known_through)
+        .bind(query.after)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(record_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|record| record.record_id)
+    } else {
+        None
+    };
+    Ok(EncountersPage {
+        records,
+        next_after,
     })
 }

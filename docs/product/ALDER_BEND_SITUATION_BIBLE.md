@@ -149,6 +149,8 @@ A checagem do detalhe aceita os identificadores das mesmas relações em `chrono
 
 Ao registrar `EXPOSURE_REPORTED`, o investigador pode preencher `encountered_source` com o par do material que a testemunha relata ter visto. O par é distinto da fonte que documenta a exposição. Depois que o relato fica disponível, a checagem do detalhe exige o mesmo material.
 
+`GET .../epistemic/public-prominence/exposures` lista quem relatou ter encontrado o material identificado por `source_object_id` e `source_representation_id`. A lista aplica `known_through` à chegada dos relatos, inclui exposições com ou sem data de ocorrência e usa `limit`, `after` e `next_after` para paginação.
+
 Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos intermediários, a resposta inclui `conflicted_steps` com os elos contestados e as relações que os contradizem. A comparação usa outra cadeia disponível quando ela sustenta a mesma ordem sem depender daqueles elos. Se todas as cadeias para a ordem passam pela contradição, a checagem do detalhe devolve conflito.
 
 `shared_chain_sources` agrupa os elos devolvidos que citam o mesmo trecho. A contagem de elos, por si só, não indica quantas fontes independentes sustentam a sequência.

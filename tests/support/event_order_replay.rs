@@ -551,6 +551,51 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
         })),
     )
     .await;
+    let second_exposure = Uuid::new_v4();
+    case.case_request(
+        &format!("epistemic/public-prominence/{second_exposure}"),
+        Some(json!({
+            "subject_actor_id":frank, "audience_actor_id":mara, "cue":"FACE",
+            "observation":"EXPOSURE_REPORTED", "audience_scope":"Mara only",
+            "effective_from":"2026-11-25", "effective_through":"2026-11-25",
+            "available_on":"2026-11-26",
+            "claim_object_id":viewing["object_id"],"representation_id":viewing["representation_id"],
+            "encountered_source":photo,
+        })),
+    )
+    .await;
+    let encounters = format!(
+        "epistemic/public-prominence/exposures?source_object_id={}&source_representation_id={}",
+        photo["object_id"].as_str().unwrap(),
+        photo["representation_id"].as_str().unwrap(),
+    );
+    let premature = case
+        .case_request(&format!("{encounters}&known_through=2026-11-23"), None)
+        .await;
+    assert_eq!(premature["records"], json!([]));
+    let historical = case
+        .case_request(&format!("{encounters}&known_through=2026-11-24"), None)
+        .await;
+    assert_eq!(historical["records"].as_array().unwrap().len(), 1);
+    assert_eq!(historical["records"][0]["record_id"], json!(exposure));
+    let page_url = format!("{encounters}&known_through=2026-11-26&limit=1");
+    let head = case.case_request(&page_url, None).await;
+    let cursor = head["next_after"].as_str().unwrap();
+    let tail = case
+        .case_request(&format!("{page_url}&after={cursor}"), None)
+        .await;
+    assert_eq!(tail["next_after"], Value::Null);
+    let listed: std::collections::BTreeSet<_> = [&head, &tail]
+        .into_iter()
+        .map(|page| {
+            page["records"][0]["record_id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(listed, [exposure, second_exposure].into_iter().collect());
     let first = order_report(&case, &viewing, &walk, &viewing, "2026-11-24").await;
     let second = order_report(&case, &walk, &hat, &walk, "2026-11-25").await;
     let reverse = order_report(&case, &hat, &viewing, &photo, "2026-11-26").await;

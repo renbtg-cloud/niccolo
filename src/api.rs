@@ -289,6 +289,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(lookup_public_prominence),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/exposures",
+            get(list_prominence_encounters),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}",
             post(record_public_prominence),
         )
@@ -3969,6 +3973,17 @@ async fn lookup_public_prominence(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let result = public_prominence::lookup(&state.pool, workspace, situation, query).await?;
     Ok(no_store(json!(result), StatusCode::OK))
+}
+
+async fn list_prominence_encounters(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<public_prominence::EncountersQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let page = public_prominence::encounters(&state.pool, workspace, situation, query).await?;
+    Ok(no_store(json!(page), StatusCode::OK))
 }
 
 async fn record_public_prominence(
