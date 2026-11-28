@@ -309,6 +309,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(compare_chronology_alternatives),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare-source-omissions",
+            post(compare_chronology_source_omissions),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/next-check",
             post(chronology_next_check),
         )
@@ -4043,6 +4047,18 @@ async fn compare_chronology_alternatives(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let result = chronology::compare_alternatives(&state.pool, workspace, situation, input).await?;
     Ok(no_store(json!(result), StatusCode::OK))
+}
+
+async fn compare_chronology_source_omissions(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<chronology::SourceOmissions>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let comparisons =
+        chronology::compare_source_omissions(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(comparisons), StatusCode::OK))
 }
 
 async fn chronology_next_check(

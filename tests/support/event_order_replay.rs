@@ -462,6 +462,38 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
             "report_ids":source_report_ids,
         }])
     );
+    let omissions_endpoint = uri(&case, "epistemic/chronology/compare-source-omissions");
+    let check = |body| {
+        invoke(
+            case.router.clone(),
+            request("POST", &omissions_endpoint, &case.token, Some(body)),
+        )
+    };
+    let mut request_body = json!({
+        "left":photo,"right":interview,"known_through":"2026-11-27",
+        "report_ids":[first,from_same_passage,reverse],
+        "source_representation_ids":[report_mara["representation_id"],report_june["representation_id"]],
+    });
+    let (status, sensitivity) = check(request_body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{sensitivity}");
+    let baseline = compare("2026-11-27", &[first, from_same_passage, reverse])
+        .await
+        .1;
+    assert_eq!(sensitivity["baseline"], baseline);
+    let dependent = &sensitivity["omissions"][0];
+    assert_eq!(dependent["omitted_report_ids"], json!(source_report_ids));
+    assert_eq!(dependent["order_changed"], true);
+    assert_eq!(dependent["comparison"]["order"], "UNDETERMINED");
+    assert_eq!(
+        dependent["comparison"]["withdrawn_report_ids"],
+        json!([reverse])
+    );
+    let unrelated = &sensitivity["omissions"][1];
+    assert_eq!(unrelated["omitted_report_ids"], json!([]));
+    assert_eq!(unrelated["order_changed"], false);
+    assert_eq!(unrelated["comparison"], baseline);
+    request_body["source_representation_ids"][1] = report_mara["representation_id"].clone();
+    assert_eq!(check(request_body).await.0, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

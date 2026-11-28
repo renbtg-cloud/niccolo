@@ -46,6 +46,30 @@ pub struct Alternatives {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct SourceOmissions {
+    pub left: DetailSource,
+    pub right: DetailSource,
+    pub report_ids: Vec<Uuid>,
+    pub known_through: String,
+    pub source_representation_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct SourceOmissionComparison {
+    pub baseline: Comparison,
+    pub omissions: Vec<SourceOmission>,
+}
+
+#[derive(Serialize)]
+pub struct SourceOmission {
+    pub representation_id: Uuid,
+    pub omitted_report_ids: Vec<Uuid>,
+    pub order_changed: bool,
+    pub comparison: Comparison,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Selection {
     pub selection_id: Uuid,
     pub report_ids: Vec<Uuid>,
@@ -263,13 +287,75 @@ fn missing_from(sorted: &[Uuid], other: &[Uuid]) -> Vec<Uuid> {
         .collect()
 }
 
+pub async fn compare_source_omissions(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    request: SourceOmissions,
+) -> Result<SourceOmissionComparison, WorkbenchError> {
+    let unique_sources: BTreeSet<_> = request.source_representation_ids.iter().copied().collect();
+    if !(1..=8).contains(&request.source_representation_ids.len())
+        || unique_sources.len() != request.source_representation_ids.len()
+        || unique_sources.contains(&Uuid::nil())
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let input = Input {
+        left: request.left,
+        right: request.right,
+        report_ids: request.report_ids,
+        known_through: request.known_through,
+    };
+    let mut tx = scoped(pool, workspace, true).await?;
+    let reports = load_selected_reports(&mut tx, workspace, situation, &input).await?;
+    tx.commit().await?;
+
+    let baseline = evaluate(&input, &reports, None);
+    let omissions = request
+        .source_representation_ids
+        .into_iter()
+        .map(|representation_id| {
+            let omit = |report: &event_order::Report| {
+                report.withdrawal.is_none()
+                    && report.input.source.representation_id == representation_id
+            };
+            let omitted_report_ids: Vec<_> = reports
+                .iter()
+                .filter(|report| omit(report))
+                .map(|report| report.report_id)
+                .collect();
+            let comparison = evaluate(&input, &reports, Some(representation_id));
+            SourceOmission {
+                representation_id,
+                omitted_report_ids,
+                order_changed: baseline.order != comparison.order,
+                comparison,
+            }
+        })
+        .collect();
+    Ok(SourceOmissionComparison {
+        baseline,
+        omissions,
+    })
+}
+
 pub(super) async fn compare_in(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     situation: Uuid,
     input: Input,
 ) -> Result<Comparison, WorkbenchError> {
-    let requested: BTreeSet<Uuid> = input.report_ids.iter().copied().collect();
+    let reports = load_selected_reports(tx, workspace, situation, &input).await?;
+    Ok(evaluate(&input, &reports, None))
+}
+
+async fn load_selected_reports(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    input: &Input,
+) -> Result<Vec<event_order::Report>, WorkbenchError> {
+    let requested: BTreeSet<_> = input.report_ids.iter().copied().collect();
     if input.report_ids.len() > MAX_REPORTS
         || requested.len() != input.report_ids.len()
         || requested.contains(&Uuid::nil())
@@ -294,17 +380,23 @@ pub(super) async fn compare_in(
     if !exists {
         return Err(WorkbenchError::Invisible);
     }
-    let reports = event_order::selected(
+    event_order::selected(
         tx,
         workspace,
         situation,
         &input.known_through,
         &input.report_ids,
     )
-    .await?;
+    .await
+}
 
+fn evaluate(
+    input: &Input,
+    reports: &[event_order::Report],
+    omitted_source: Option<Uuid>,
+) -> Comparison {
     let mut outgoing = Adjacency::new();
-    let mut unavailable = requested;
+    let mut unavailable: BTreeSet<_> = input.report_ids.iter().copied().collect();
     let mut withdrawn_report_ids = Vec::new();
     let mut selected_withdrawals = Vec::new();
     for (index, report) in reports.iter().enumerate() {
@@ -313,11 +405,14 @@ pub(super) async fn compare_in(
             selected_withdrawals.push(report.clone());
             continue;
         }
+        unavailable.remove(&report.report_id);
+        if omitted_source == Some(report.input.source.representation_id) {
+            continue;
+        }
         outgoing
             .entry(key(&report.input.earlier))
             .or_default()
             .push((key(&report.input.later), index));
-        unavailable.remove(&report.report_id);
     }
     let left = key(&input.left);
     let right = key(&input.right);
@@ -391,11 +486,11 @@ pub(super) async fn compare_in(
             .map(|index| reports[index].clone())
             .collect()
     };
-    Ok(Comparison {
+    Comparison {
         order,
-        known_through: input.known_through,
-        left: input.left,
-        right: input.right,
+        known_through: input.known_through.clone(),
+        left: input.left.clone(),
+        right: input.right.clone(),
         left_before_right: reported(left_chain),
         right_before_left: reported(right_chain),
         unavailable_report_ids: unavailable.into_iter().collect(),
@@ -404,7 +499,7 @@ pub(super) async fn compare_in(
         conflicted_steps,
         shared_chain_sources,
         order_is_conditional_on_selected_reports: true,
-    })
+    }
 }
 
 #[cfg(test)]
