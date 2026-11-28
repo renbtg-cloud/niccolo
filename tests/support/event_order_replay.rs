@@ -437,6 +437,21 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
     assert_eq!(conflict["disposition"], "ORDER_CONFLICT");
     assert_eq!(conflict["affected_routes"], json!([]));
 
+    let disputed_segment = order_report(&case, &hat, &walk, &photo, "2026-11-26").await;
+    let intermediate_conflict = review(input("2026-11-26", &[first, second, disputed_segment]))
+        .await
+        .1;
+    assert_eq!(intermediate_conflict["disposition"], "ORDER_CONFLICT");
+    assert_eq!(intermediate_conflict["affected_routes"], json!([]));
+    assert_eq!(
+        intermediate_conflict["chronology"]["right_before_left"],
+        json!([])
+    );
+    assert_eq!(
+        intermediate_conflict["chronology"]["conflicted_steps"],
+        json!([{"report_id":second,"opposing_report_ids":[disputed_segment]}])
+    );
+
     let review_input = input("2026-11-27", &[first, second]);
     let before_withdrawal = review(review_input.clone()).await.1;
     let suspension = case
@@ -470,4 +485,37 @@ async fn alder_bend_uses_a_selected_chronology_to_review_the_hat_detail() {
         "expected_review_sha256":after["review_sha256"],
     }))).await;
     assert_eq!(restored["decision"]["disposition"], "USE");
+}
+
+#[tokio::test]
+async fn chronology_prefers_an_available_chain_without_a_disputed_intermediate_step() {
+    let case = secure_case().await;
+    let viewing = linked_passage(&case, "Photo", "Mara sees the photo.").await;
+    let arrival = linked_passage(&case, "Arrival", "Mara arrives at the station.").await;
+    let sign_in = linked_passage(&case, "Sign-in", "Mara signs in at the station.").await;
+    let interview = linked_passage(&case, "Interview", "Mara gives her statement.").await;
+    let day = "2026-11-26";
+    let a = order_report(&case, &viewing, &arrival, &viewing, day).await;
+    let b = order_report(&case, &arrival, &interview, &arrival, day).await;
+    let c = order_report(&case, &interview, &arrival, &interview, day).await;
+    let d = order_report(&case, &viewing, &sign_in, &viewing, day).await;
+    let e = order_report(&case, &sign_in, &interview, &sign_in, day).await;
+    let endpoint = uri(&case, "epistemic/chronology/compare");
+    let (status, body) = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &endpoint,
+            &case.token,
+            Some(json!({
+                "left":viewing, "right":interview, "known_through":day, "report_ids":[a,b,c,d,e],
+            })),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(body["left_before_right"][0]["report_id"], json!(d));
+    assert_eq!(body["left_before_right"][1]["report_id"], json!(e));
+    assert!(body.get("conflicted_steps").is_none());
 }

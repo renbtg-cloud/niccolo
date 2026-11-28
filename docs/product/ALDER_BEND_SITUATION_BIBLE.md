@@ -145,6 +145,8 @@ O autor pode registrar a retirada em `POST .../epistemic/chronology/order-report
 
 A checagem do detalhe aceita os identificadores das mesmas relações em `chronology_report_ids`. Ela compara o trecho que descreve a exposição com o trecho do depoimento em análise. Uma cadeia disponível que situa a exposição antes do depoimento sinaliza a rota do boné para revisão, inclusive quando as duas datas são desconhecidas. As fontes e os elos aparecem em `chronology`. Retirar um elo usado na suspensão vigente permite que o investigador reavalie a rota. A checagem e a retirada preservam a decisão registrada até o investigador indicar uma nova decisão de uso.
 
+Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos intermediários, a resposta inclui `conflicted_steps` com os elos contestados e as relações que os contradizem. A comparação usa outra cadeia disponível quando ela sustenta a mesma ordem sem depender daqueles elos. Se todas as cadeias para a ordem passam pela contradição, a checagem do detalhe devolve conflito.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

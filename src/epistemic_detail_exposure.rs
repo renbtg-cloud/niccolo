@@ -221,14 +221,21 @@ pub(super) async fn review_in(
                         }
                     })
         };
-        let disposition = match (
-            has_direction(Direction::ExposureBeforeTestimony),
-            has_direction(Direction::ExposureAfterTestimony),
-        ) {
-            (true, true) => Disposition::OrderConflict,
-            (true, false) => Disposition::ReviewCandidate,
-            (false, true) => Disposition::ExposureAfterTestimony,
-            (false, false) => Disposition::OrderUncertain,
+        let disposition = if chronology
+            .as_ref()
+            .is_some_and(|c| c.order == chronology::Order::Conflict)
+        {
+            Disposition::OrderConflict
+        } else {
+            match (
+                has_direction(Direction::ExposureBeforeTestimony),
+                has_direction(Direction::ExposureAfterTestimony),
+            ) {
+                (true, true) => Disposition::OrderConflict,
+                (true, false) => Disposition::ReviewCandidate,
+                (false, true) => Disposition::ExposureAfterTestimony,
+                (false, false) => Disposition::OrderUncertain,
+            }
         };
         (date_order, reports, disposition)
     } else {

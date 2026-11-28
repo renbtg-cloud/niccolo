@@ -45,7 +45,15 @@ pub struct Comparison {
     pub unavailable_report_ids: Vec<Uuid>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub withdrawn_report_ids: Vec<Uuid>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conflicted_steps: Vec<ConflictedStep>,
     pub order_is_conditional_on_selected_reports: bool,
+}
+
+#[derive(Serialize)]
+pub struct ConflictedStep {
+    pub report_id: Uuid,
+    pub opposing_report_ids: Vec<Uuid>,
 }
 
 fn path(outgoing: &Adjacency, from: Anchor, to: Anchor) -> Vec<usize> {
@@ -145,29 +153,70 @@ pub(super) async fn compare_in(
     }
     let left = key(&input.left);
     let right = key(&input.right);
+    let mut without_conflicts = Adjacency::new();
+    let mut opposing_paths = BTreeMap::new();
+    for (&from, edges) in &outgoing {
+        for &(to, index) in edges {
+            let opposing = path(&outgoing, to, from);
+            if opposing.is_empty() {
+                without_conflicts.entry(from).or_default().push((to, index));
+            } else {
+                opposing_paths.insert(index, opposing);
+            }
+        }
+    }
     let chain = |from, to| {
-        path(&outgoing, from, to)
+        let clean = path(&without_conflicts, from, to);
+        if clean.is_empty() {
+            path(&outgoing, from, to)
+        } else {
+            clean
+        }
+    };
+    let left_chain = chain(left, right);
+    let right_chain = chain(right, left);
+    let conflicted_steps: Vec<_> = left_chain
+        .iter()
+        .chain(&right_chain)
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|index| {
+            opposing_paths.get(&index).map(|opposing| ConflictedStep {
+                report_id: reports[index].0.report_id,
+                opposing_report_ids: opposing
+                    .iter()
+                    .map(|&edge| reports[edge].0.report_id)
+                    .collect(),
+            })
+        })
+        .collect();
+    let order = match (
+        left_chain.is_empty(),
+        right_chain.is_empty(),
+        conflicted_steps.is_empty(),
+    ) {
+        (_, _, false) | (false, false, _) => Order::Conflict,
+        (false, true, true) => Order::LeftBeforeRight,
+        (true, false, true) => Order::RightBeforeLeft,
+        (true, true, true) => Order::Undetermined,
+    };
+    let reported = |chain: Vec<usize>| {
+        chain
             .into_iter()
             .map(|index| reports[index].0.clone())
-            .collect::<Vec<_>>()
-    };
-    let left_before_right = chain(left, right);
-    let right_before_left = chain(right, left);
-    let order = match (left_before_right.is_empty(), right_before_left.is_empty()) {
-        (false, true) => Order::LeftBeforeRight,
-        (true, false) => Order::RightBeforeLeft,
-        (false, false) => Order::Conflict,
-        (true, true) => Order::Undetermined,
+            .collect()
     };
     Ok(Comparison {
         order,
         known_through: input.known_through,
         left: input.left,
         right: input.right,
-        left_before_right,
-        right_before_left,
+        left_before_right: reported(left_chain),
+        right_before_left: reported(right_chain),
         unavailable_report_ids: unavailable.into_iter().collect(),
         withdrawn_report_ids,
+        conflicted_steps,
         order_is_conditional_on_selected_reports: true,
     })
 }
