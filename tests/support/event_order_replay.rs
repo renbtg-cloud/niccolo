@@ -692,6 +692,51 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     assert_eq!(status, StatusCode::OK);
     assert_eq!(replay["snapshot"], *stored);
     assert_eq!(replay["replayed"], true);
+    let current_id = Uuid::new_v4();
+    case.case_request(
+        &format!("epistemic/chronology/snapshots/{current_id}"),
+        Some(input.clone()),
+    )
+    .await;
+    let diff = |first: Uuid, second: Uuid| {
+        let path = uri(
+            &case,
+            &format!(
+                "epistemic/chronology/snapshots/{second}/difference?prior_snapshot_id={first}"
+            ),
+        );
+        invoke(case.router.clone(), request("GET", &path, &reader, None))
+    };
+    let (status, revised) = diff(snapshot, current_id).await;
+    assert_eq!(status, StatusCode::OK, "{revised}");
+    assert_eq!(revised["prior"], *stored);
+    assert_eq!(revised["current"]["result"], changed);
+    assert_eq!(revised["order_changed"], true);
+    assert_eq!(revised["returned_paths_changed"], true);
+    assert_eq!(
+        revised["selected_reports_no_longer_available"],
+        json!([step2])
+    );
+    assert_eq!(revised["report_selection_removed"], json!([]));
+    let reduced_id = Uuid::new_v4();
+    let mut reduced = input.clone();
+    reduced["report_ids"] = json!([step1]);
+    case.case_request(
+        &format!("epistemic/chronology/snapshots/{reduced_id}"),
+        Some(reduced),
+    )
+    .await;
+    let reduced_diff = diff(current_id, reduced_id).await.1;
+    assert_eq!(reduced_diff["report_selection_removed"], json!([step2]));
+    assert_eq!(
+        reduced_diff["selected_reports_no_longer_available"],
+        json!([])
+    );
+    assert_eq!(reduced_diff["order_changed"], false);
+    assert_eq!(
+        diff(Uuid::new_v4(), reduced_id).await.0,
+        StatusCode::NOT_FOUND
+    );
     let mut changed_input = input;
     changed_input["known_through"] = json!("2026-11-28");
     assert_eq!(

@@ -153,6 +153,8 @@ Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos in
 
 `POST .../epistemic/chronology/snapshots/{snapshot}` grava uma comparação a pedido do investigador. Usa o mesmo corpo de `compare`. A resposta inclui a seleção, o resultado com os elos e o SHA-256 desse resultado. `GET` no mesmo caminho devolve o registro gravado. Se uma retirada posterior alterar o resultado de `compare` para aquele mesmo corte, a comparação gravada mantém a leitura feita antes da retirada.
 
+`GET .../epistemic/chronology/snapshots/{snapshot}/difference?prior_snapshot_id={prior}` compara dois registros da mesma pergunta de ordem. A resposta distingue relatos acrescentados ou removidos da seleção de mudanças na disponibilidade dos relatos selecionados nas duas análises. As duas versões são devolvidas como gravadas, inclusive quando usaram a mesma data de corte.
+
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
 
 ```bash

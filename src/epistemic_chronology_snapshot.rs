@@ -1,9 +1,10 @@
 //! Immutable chronology comparisons saved by an investigator.
 use super::{WorkbenchError, chronology, scoped};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[derive(Serialize)]
@@ -13,6 +14,37 @@ pub struct Snapshot {
     pub result: Value,
     pub result_sha256: String,
     pub recorded_by: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DifferenceQuery {
+    pub prior_snapshot_id: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct Difference {
+    pub prior: Snapshot,
+    pub current: Snapshot,
+    pub report_selection_added: Vec<Uuid>,
+    pub report_selection_removed: Vec<Uuid>,
+    pub selected_reports_newly_available: Vec<Uuid>,
+    pub selected_reports_no_longer_available: Vec<Uuid>,
+    pub order_changed: bool,
+    pub returned_paths_changed: bool,
+}
+
+#[derive(Deserialize)]
+struct PathStep {
+    report_id: Uuid,
+}
+
+#[derive(Deserialize)]
+struct ResultBasis {
+    order: String,
+    left_before_right: Vec<PathStep>,
+    right_before_left: Vec<PathStep>,
+    unavailable_report_ids: BTreeSet<Uuid>,
 }
 
 fn json_error(error: serde_json::Error) -> WorkbenchError {
@@ -60,6 +92,80 @@ pub async fn get(
         .ok_or(WorkbenchError::Invisible)?;
     tx.commit().await?;
     Ok(result)
+}
+
+pub async fn difference(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    prior_id: Uuid,
+    current_id: Uuid,
+) -> Result<Difference, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let prior = load(&mut tx, workspace, situation, prior_id)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    let current = load(&mut tx, workspace, situation, current_id)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    tx.commit().await?;
+    let prior_input: chronology::Input =
+        serde_json::from_value(prior.input.clone()).map_err(json_error)?;
+    let current_input: chronology::Input =
+        serde_json::from_value(current.input.clone()).map_err(json_error)?;
+    if prior_input.left != current_input.left || prior_input.right != current_input.right {
+        return Err(WorkbenchError::Invalid);
+    }
+    let prior_result: ResultBasis =
+        serde_json::from_value(prior.result.clone()).map_err(json_error)?;
+    let current_result: ResultBasis =
+        serde_json::from_value(current.result.clone()).map_err(json_error)?;
+    let earlier_selection: BTreeSet<Uuid> = prior_input.report_ids.into_iter().collect();
+    let later_selection: BTreeSet<Uuid> = current_input.report_ids.into_iter().collect();
+    let retained: BTreeSet<Uuid> = earlier_selection
+        .intersection(&later_selection)
+        .copied()
+        .collect();
+    let difference_for_retained = |from: &BTreeSet<Uuid>, to: &BTreeSet<Uuid>| {
+        from.difference(to)
+            .filter(|id| retained.contains(id))
+            .copied()
+            .collect()
+    };
+    let paths_match = |before: &[PathStep], after: &[PathStep]| {
+        before
+            .iter()
+            .map(|r| r.report_id)
+            .eq(after.iter().map(|r| r.report_id))
+    };
+    Ok(Difference {
+        report_selection_added: later_selection
+            .difference(&earlier_selection)
+            .copied()
+            .collect(),
+        report_selection_removed: earlier_selection
+            .difference(&later_selection)
+            .copied()
+            .collect(),
+        selected_reports_newly_available: difference_for_retained(
+            &prior_result.unavailable_report_ids,
+            &current_result.unavailable_report_ids,
+        ),
+        selected_reports_no_longer_available: difference_for_retained(
+            &current_result.unavailable_report_ids,
+            &prior_result.unavailable_report_ids,
+        ),
+        order_changed: prior_result.order != current_result.order,
+        returned_paths_changed: !paths_match(
+            &prior_result.left_before_right,
+            &current_result.left_before_right,
+        ) || !paths_match(
+            &prior_result.right_before_left,
+            &current_result.right_before_left,
+        ),
+        prior,
+        current,
+    })
 }
 
 pub async fn record(
