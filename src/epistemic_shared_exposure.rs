@@ -42,6 +42,7 @@ struct SelectedRelationship {
 #[serde(deny_unknown_fields)]
 pub struct RelationshipQuery {
     representation_id: Uuid,
+    known_through: Option<String>,
     after: Option<Uuid>,
     limit: Option<u16>,
 }
@@ -77,7 +78,12 @@ pub async fn relationships(
     query: RelationshipQuery,
 ) -> Result<RelationshipPage, WorkbenchError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit)
+        || query
+            .known_through
+            .as_deref()
+            .is_some_and(|day| !super::public_prominence::calendar_date(day))
+    {
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -94,10 +100,15 @@ pub async fn relationships(
         return Err(WorkbenchError::Invisible);
     }
     let sql = format!(
-        "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships
+        "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships r
         WHERE workspace_id=$1 AND situation_id=$2 AND {SCOPED_DERIVATION}
           AND $3 IN (subject_representation_id,object_representation_id)
           AND ($4::uuid IS NULL OR relationship_id > $4)
+          AND NOT EXISTS (
+            SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+            WHERE (w.workspace_id,w.situation_id,w.relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
+              AND ($6::text IS NULL OR w.available_on <= $6::text::date)
+          )
         ORDER BY relationship_id LIMIT $5"
     );
     let mut records = sqlx::query(&sql)
@@ -106,6 +117,7 @@ pub async fn relationships(
         .bind(query.representation_id)
         .bind(query.after)
         .bind(i64::from(limit) + 1)
+        .bind(query.known_through)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
@@ -164,15 +176,35 @@ async fn chosen_relationships(
     if rows.len() != ids.len() {
         return Err(WorkbenchError::Invisible);
     }
-    let mut records = rows.into_iter().map(decode_relationship).collect::<Result<Vec<_>,_>>()?;
-    let withdrawals: Vec<(Uuid,String,String,Uuid)> = sqlx::query_as(
+    let mut records = rows
+        .into_iter()
+        .map(decode_relationship)
+        .collect::<Result<Vec<_>, _>>()?;
+    let withdrawals: Vec<(Uuid, String, String, Uuid)> = sqlx::query_as(
         "SELECT relationship_id,to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
          FROM niccolo.artifact_relationship_withdrawals
          WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
            AND available_on <= $4::text::date",
-    ).bind(workspace).bind(situation).bind(ids).bind(known_through).fetch_all(&mut **tx).await?;
-    let mut by_id: BTreeMap<_,_> = withdrawals.into_iter().map(|(id,available_on,rationale,recorded_by)|
-        (id,crate::artifacts::relationship_history::Withdrawal {available_on,rationale,recorded_by})).collect();
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(ids)
+    .bind(known_through)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut by_id: BTreeMap<_, _> = withdrawals
+        .into_iter()
+        .map(|(id, available_on, rationale, recorded_by)| {
+            (
+                id,
+                crate::artifacts::relationship_history::Withdrawal {
+                    available_on,
+                    rationale,
+                    recorded_by,
+                },
+            )
+        })
+        .collect();
     for record in &mut records {
         record.withdrawal = by_id.remove(&record.relationship_id);
     }
@@ -292,11 +324,19 @@ pub(super) async fn evaluate_in(
     {
         return Err(WorkbenchError::Invisible);
     }
-    let selected_artifact_relationships =
-        chosen_relationships(tx, workspace, situation, &input.artifact_relationship_ids,
-            &input.reviews[0].known_through).await?;
+    let selected_artifact_relationships = chosen_relationships(
+        tx,
+        workspace,
+        situation,
+        &input.artifact_relationship_ids,
+        &input.reviews[0].known_through,
+    )
+    .await?;
     let mut outgoing = BTreeMap::<Uuid, Vec<_>>::new();
-    for link in selected_artifact_relationships.iter().filter(|link| link.withdrawal.is_none()) {
+    for link in selected_artifact_relationships
+        .iter()
+        .filter(|link| link.withdrawal.is_none())
+    {
         outgoing
             .entry(link.subject_representation_id)
             .or_default()

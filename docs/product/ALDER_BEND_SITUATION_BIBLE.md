@@ -383,3 +383,5 @@ O autor pode registrar a retirada de uma ligação com `POST .../artifact-relati
 `GET .../artifact-relationships/{relationship}` recupera a ligação original, suas pontas e autoria. `known_through` mostra se a retirada já estava disponível no corte escolhido.
 
 Uma derivação retirada aparece na comparação com a justificativa e deixa de ligar os dois trechos a partir do corte indicado. A mesma seleção em um corte anterior ainda mostra a origem possível.
+
+A lista por representação inclui as derivações ativas. Com `known_through`, ela usa as retiradas disponíveis no corte pedido.

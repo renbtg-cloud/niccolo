@@ -411,17 +411,52 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         3
     );
     assert_eq!(workbench["route_use_history"], json!([]));
-    let relation_withdrawal=json!({"available_on":"2026-11-26","rationale":"The first image comparison used the wrong page."});
-    case.case_request(&format!("artifact-relationships/{origin_link}/withdraw"),Some(relation_withdrawal)).await;
-    let later_inputs:Vec<_>=reviews.iter().cloned().map(|mut review|{
-        review["known_through"]=json!("2026-11-26");
-        review
-    }).collect();
-    let (status, after_derivation_withdrawal)=compare(&later_inputs,&[origin_link]).await;
-    assert_eq!(status,StatusCode::OK,"{after_derivation_withdrawal}");
-    assert_eq!(after_derivation_withdrawal["possible_shared_origins"],json!([]));
-    assert_eq!(after_derivation_withdrawal["selected_artifact_relationships"][0]["withdrawal"]["available_on"],"2026-11-26");
-    assert_eq!(compare(&reviews,&[origin_link]).await.1,shared);
+    let relation_withdrawal = json!({"available_on":"2026-11-26","rationale":"The first image comparison used the wrong page."});
+    case.case_request(
+        &format!("artifact-relationships/{origin_link}/withdraw"),
+        Some(relation_withdrawal),
+    )
+    .await;
+    let later_inputs: Vec<_> = reviews
+        .iter()
+        .cloned()
+        .map(|mut review| {
+            review["known_through"] = json!("2026-11-26");
+            review
+        })
+        .collect();
+    let (status, after_derivation_withdrawal) = compare(&later_inputs, &[origin_link]).await;
+    assert_eq!(status, StatusCode::OK, "{after_derivation_withdrawal}");
+    assert_eq!(
+        after_derivation_withdrawal["possible_shared_origins"],
+        json!([])
+    );
+    assert_eq!(
+        after_derivation_withdrawal["selected_artifact_relationships"][0]["withdrawal"]["available_on"],
+        "2026-11-26"
+    );
+    assert_eq!(compare(&reviews, &[origin_link]).await.1, shared);
+    let historical_links = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),
+            None,
+        )
+        .await;
+    assert_eq!(historical_links["records"].as_array().unwrap().len(), 1);
+    let current_links = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-26"),
+            None,
+        )
+        .await;
+    assert_eq!(current_links["records"], json!([]));
+    let live_links = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}"),
+            None,
+        )
+        .await;
+    assert_eq!(live_links["records"], json!([]));
 
     let saved_id = Uuid::new_v4();
     let snapshot_path = format!("{path}/snapshots/{saved_id}");
