@@ -714,6 +714,7 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     let second = Uuid::new_v4();
     link["subject_artifact_id"] = object;
     link["object_artifact_id"] = json!(subject);
+    link["relationship_type"] = json!("REFERENCES");
     case.case_request(&format!("artifact-relationships/{second}"), Some(link)).await;
     let catalog = format!("artifacts/{subject}/relationships");
     for (direction, id) in [("subject", first), ("object", second)] {
@@ -721,6 +722,11 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
         assert_eq!(page["records"].as_array().unwrap().len(), 1);
         assert_eq!(page["records"][0]["relationship_id"], json!(id));
     }
+    let references = case.case_request(
+        &format!("{catalog}?relationship_type=REFERENCES"), None,
+    ).await;
+    assert_eq!(references["records"].as_array().unwrap().len(), 1);
+    assert_eq!(references["records"][0]["relationship_id"], json!(second));
     let page = case.case_request(&format!("{catalog}?limit=1"), None).await;
     let cursor = page["next_after"].as_str().unwrap();
     assert_eq!(page["records"].as_array().unwrap().len(), 1);

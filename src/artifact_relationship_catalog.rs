@@ -1,5 +1,5 @@
 //! Discovery of relationship assertions attached to an artifact in a Situation.
-use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, scoped};
+use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, one_line, scoped};
 use crate::epistemic_workbench::public_prominence::calendar_date;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -12,6 +12,7 @@ pub struct Query {
     limit: Option<u16>,
     known_through: Option<String>,
     direction: Option<Direction>,
+    relationship_type: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +38,7 @@ pub async fn list(
     let limit = query.limit.unwrap_or(25);
     if !(1..=100).contains(&limit)
         || query.known_through.as_deref().is_some_and(|day| !calendar_date(day))
+        || query.relationship_type.as_deref().is_some_and(|kind| !one_line(kind, 128))
     {
         return Err(ArtifactError::Invalid);
     }
@@ -63,6 +65,7 @@ pub async fn list(
            AND ((r.subject_artifact_id=$3 AND $7::text IS DISTINCT FROM 'object')
              OR (r.object_artifact_id=$3 AND $7::text IS DISTINCT FROM 'subject'))
            AND ($4::uuid IS NULL OR r.relationship_id > $4)
+           AND ($8::text IS NULL OR r.relationship_type=$8)
            AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
            AND NOT EXISTS (
              SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
@@ -88,6 +91,7 @@ pub async fn list(
         Direction::Subject => "subject",
         Direction::Object => "object",
     }))
+    .bind(query.relationship_type)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
