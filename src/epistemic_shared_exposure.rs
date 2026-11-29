@@ -231,24 +231,15 @@ async fn chosen_relationships(
     for record in &mut records {
         record.withdrawal = by_id.remove(&record.relationship_id);
     }
-    let unavailable: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT replacement_relationship_id AS relationship_id
-         FROM niccolo.artifact_relationship_withdrawals
-         WHERE workspace_id=$1 AND situation_id=$2 AND replacement_relationship_id=ANY($3::uuid[])
-           AND available_on > $4::text::date
-         UNION
-         SELECT relationship_id FROM niccolo.situation_artifact_relationships
-         WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
-           AND available_on > $4::text::date
-         ORDER BY relationship_id",
-    )
-    .bind(workspace)
-    .bind(situation)
-    .bind(ids)
-    .bind(known_through)
-    .fetch_all(&mut **tx)
-    .await?;
-    records.retain(|record| unavailable.binary_search(&record.relationship_id).is_err());
+    let mut unavailable = Vec::new();
+    records.retain(|record| {
+        if record.available_on.as_deref().is_some_and(|day| day > known_through) {
+            unavailable.push(record.relationship_id);
+            false
+        } else {
+            true
+        }
+    });
     Ok((records, unavailable))
 }
 
