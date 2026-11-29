@@ -988,6 +988,19 @@ async fn record_scoped_relationship_in(
     if !valid_relationship(input) {
         return Err(ArtifactError::Invalid);
     }
+    let endpoints: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM niccolo.situation_artifacts
+         WHERE workspace_id=$1 AND situation_id=$2 AND artifact_id IN ($3,$4)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(input.subject_artifact_id)
+    .bind(input.object_artifact_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if endpoints != 2 {
+        return Err(ArtifactError::Invisible);
+    }
     let inserted = sqlx::query(
         "INSERT INTO niccolo.situation_artifact_relationships
          (workspace_id,situation_id,relationship_id,subject_artifact_id,

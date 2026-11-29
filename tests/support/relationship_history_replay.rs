@@ -142,6 +142,19 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         )
     };
     assert_eq!(correct(&other, replacement).await.0, StatusCode::NOT_FOUND);
+    let missing_endpoint_id = Uuid::new_v4();
+    let mut missing_endpoint = pending(missing_endpoint_id);
+    missing_endpoint["replacement"]["object_artifact_id"] = json!(Uuid::new_v4());
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("POST", &correction_path, &case.token, Some(missing_endpoint)),
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(case.case_request(&second_item, None).await["active"], true);
     let existing = Uuid::new_v4();
     case.case_request(
         &format!("artifact-relationships/{existing}"),
