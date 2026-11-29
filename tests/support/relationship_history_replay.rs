@@ -96,6 +96,7 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         .await;
     assert_eq!(historical["active"], true);
     assert!(historical.get("withdrawal").is_none());
+    assert!(historical.get("introduced_on").is_none());
     let current = case
         .case_request(&format!("{item}?known_through=2026-11-26"), None)
         .await;
@@ -174,6 +175,7 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         corrected["replaces_relationship_id"],
         json!(second_original)
     );
+    assert_eq!(corrected["introduced_on"], "2026-11-27");
     let newest = Uuid::new_v4();
     let mut final_correction = pending(newest);
     final_correction["withdrawal"]["available_on"] = json!("2026-11-28");

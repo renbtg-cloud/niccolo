@@ -417,3 +417,5 @@ A comparação identifica derivações circulares. Enquanto as afirmações esco
 `GET .../artifact-relationships/{relationship}/correction-history` mostra os predecessores e sucessores da versão escolhida, com data, autoria e razão de cada correção. O parâmetro `known_through` limita o histórico ao corte indicado.
 
 Retiradas e correções de uma versão substituta precisam ter data igual ou posterior à data em que essa versão entrou no histórico. Uma operação rejeitada deixa a versão vigente e os demais vínculos como estavam.
+
+A consulta de uma versão substituta mostra `introduced_on`, a data da correção que a introduziu. A versão original tem apenas o momento de registro no sistema, `recorded_at`.

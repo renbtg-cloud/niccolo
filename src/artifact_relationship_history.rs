@@ -27,6 +27,8 @@ pub struct History {
     withdrawal: Option<Withdrawal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     replaces_relationship_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    introduced_on: Option<String>,
 }
 
 pub async fn get(
@@ -86,7 +88,7 @@ pub async fn get(
     .bind(relationship)
     .fetch_optional(&mut *tx)
     .await?;
-    let replaces_relationship_id = if let Some((id, available_on)) = predecessor {
+    let (replaces_relationship_id, introduced_on) = if let Some((id, available_on)) = predecessor {
         if query
             .known_through
             .as_ref()
@@ -94,9 +96,9 @@ pub async fn get(
         {
             return Err(ArtifactError::Invisible);
         }
-        Some(id)
+        (Some(id), Some(available_on))
     } else {
-        None
+        (None, None)
     };
     tx.commit().await?;
     Ok(History {
@@ -112,6 +114,7 @@ pub async fn get(
         active: withdrawal.is_none(),
         withdrawal,
         replaces_relationship_id,
+        introduced_on,
     })
 }
 
