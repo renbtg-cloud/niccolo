@@ -366,6 +366,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(compare_shared_exposure_cutoffs),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/compare-omissions",
+            post(compare_shared_exposure_omissions),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots",
             get(list_shared_exposure_snapshots),
         )
@@ -4301,6 +4305,18 @@ async fn review_detail_exposure(
         body["withdrawable_order_report_ids"] = json!(own_reports);
     }
     Ok(no_store(body, StatusCode::OK))
+}
+
+async fn compare_shared_exposure_omissions(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<shared_exposure_queries::Omissions>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result =
+        shared_exposure_queries::omissions(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(result), StatusCode::OK))
 }
 
 async fn compare_shared_exposure_cutoffs(

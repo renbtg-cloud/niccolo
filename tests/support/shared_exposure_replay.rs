@@ -293,6 +293,20 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         cutoffs["changes"]["origins_added"],
         json!([{"subject_actor_id":frank,"source_representation_id":paper_rep}])
     );
+    let omission_path = format!("{path}/compare-omissions");
+    let (status, omissions) = invoke(case.router.clone(), request("POST", &omission_path, &case.token, Some(json!({
+        "comparison":{"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link,wrong_scope]},
+        "omit_relationship_ids":[wrong_scope,origin_link],
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{omissions}");
+    assert_eq!(
+        omissions["omissions"][0]["changes"]["origins_removed"],
+        json!([])
+    );
+    assert_eq!(
+        omissions["omissions"][1]["changes"]["origins_removed"],
+        cutoffs["changes"]["origins_added"]
+    );
     let workbench = case.case_request("epistemic/workbench", None).await;
     let claim = case_row(
         &workbench,

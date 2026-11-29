@@ -7,6 +7,68 @@ use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Omissions {
+    comparison: shared_exposure::Input,
+    omit_relationship_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct OmissionResults {
+    baseline: shared_exposure::Comparison,
+    omissions: Vec<Omission>,
+}
+
+#[derive(Serialize)]
+struct Omission {
+    omitted_relationship_id: Uuid,
+    changes: super::shared_exposure_snapshot::Changes,
+}
+
+pub async fn omissions(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: Omissions,
+) -> Result<OmissionResults, WorkbenchError> {
+    let unique: BTreeSet<_> = input.omit_relationship_ids.iter().copied().collect();
+    if !(1..=4).contains(&unique.len())
+        || unique.len() != input.omit_relationship_ids.len()
+        || !unique
+            .iter()
+            .all(|id| input.comparison.artifact_relationship_ids.contains(id))
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let mut comparison = input.comparison;
+    let baseline = shared_exposure::review_in(&mut tx, workspace, situation, &comparison).await?;
+    let original = serde_json::json!(baseline);
+    let selected = comparison.artifact_relationship_ids.clone();
+    let mut omissions = Vec::with_capacity(unique.len());
+    for omitted_relationship_id in input.omit_relationship_ids {
+        comparison.artifact_relationship_ids = selected
+            .iter()
+            .copied()
+            .filter(|id| *id != omitted_relationship_id)
+            .collect();
+        let result = shared_exposure::review_in(&mut tx, workspace, situation, &comparison).await?;
+        omissions.push(Omission {
+            omitted_relationship_id,
+            changes: super::shared_exposure_snapshot::changes(
+                &original,
+                &serde_json::json!(result),
+            )?,
+        });
+    }
+    tx.commit().await?;
+    Ok(OmissionResults {
+        baseline,
+        omissions,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Cutoffs {
     comparison: shared_exposure::Input,
     later_known_through: String,
