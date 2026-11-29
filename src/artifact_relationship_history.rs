@@ -7,6 +7,91 @@ use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Lookup {
+    known_through: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct History {
+    relationship_id: Uuid,
+    subject_artifact_id: Uuid,
+    object_artifact_id: Uuid,
+    subject_representation_id: Option<Uuid>,
+    object_representation_id: Option<Uuid>,
+    relationship_type: String,
+    qualification: Option<String>,
+    recorded_by: Uuid,
+    recorded_at: String,
+    active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    withdrawal: Option<Withdrawal>,
+}
+
+pub async fn get(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    relationship: Uuid,
+    query: Lookup,
+) -> Result<History, ArtifactError> {
+    if query
+        .known_through
+        .as_deref()
+        .is_some_and(|date| !calendar_date(date))
+    {
+        return Err(ArtifactError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let row: Option<super::RelationshipRow> = sqlx::query_as(
+        "SELECT relationship_id,subject_artifact_id,object_artifact_id,
+                subject_representation_id,object_representation_id,relationship_type,
+                qualification,recorded_by_principal_id,
+                to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         FROM niccolo.situation_artifact_relationships
+         WHERE (workspace_id,situation_id,relationship_id)=($1,$2,$3)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(relationship)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (
+        relationship_id,
+        subject_artifact_id,
+        object_artifact_id,
+        subject_representation_id,
+        object_representation_id,
+        relationship_type,
+        qualification,
+        recorded_by,
+        recorded_at,
+    ) = row.ok_or(ArtifactError::Invisible)?;
+    let withdrawal = load_withdrawal(&mut tx, workspace, situation, relationship)
+        .await?
+        .filter(|entry| {
+            query
+                .known_through
+                .as_ref()
+                .is_none_or(|cutoff| entry.available_on <= *cutoff)
+        });
+    tx.commit().await?;
+    Ok(History {
+        relationship_id,
+        subject_artifact_id,
+        object_artifact_id,
+        subject_representation_id,
+        object_representation_id,
+        relationship_type,
+        qualification,
+        recorded_by,
+        recorded_at,
+        active: withdrawal.is_none(),
+        withdrawal,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WithdrawalInput {
     available_on: String,
     rationale: String,

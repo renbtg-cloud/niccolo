@@ -75,6 +75,18 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     assert_eq!(status, StatusCode::CREATED, "{stored}");
     let (status, replay) = send(&case.token, withdrawal).await;
     assert_eq!(status, StatusCode::OK, "{replay}");
+    let historical = case
+        .case_request(&format!("{item}?known_through=2026-11-25"), None)
+        .await;
+    assert_eq!(historical["active"], true);
+    assert!(historical.get("withdrawal").is_none());
+    let current = case
+        .case_request(&format!("{item}?known_through=2026-11-26"), None)
+        .await;
+    assert_eq!(current["active"], false);
+    assert_eq!(current["withdrawal"]["recorded_by"], current["recorded_by"]);
+    assert_eq!(current["withdrawal"]["available_on"], "2026-11-26");
+    assert_eq!(current["subject_artifact_id"], json!(derived));
     assert_eq!(
         send(
             &case.token,
