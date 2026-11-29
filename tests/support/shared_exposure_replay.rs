@@ -890,6 +890,20 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .await;
     assert_eq!(new["replaces_record_id"], json!(original_id));
     assert_eq!(new["encountered_source"], replacement["encountered_source"]);
+    let history = case.case_request(
+        &format!("{corrected_path}/correction-history?known_through=2026-11-26"), None,
+    ).await;
+    assert_eq!(history["predecessors"][0]["prior_version_id"], json!(original_id));
+    assert_eq!(history["predecessors"][0]["rationale"], correction["rationale"]);
+    assert_eq!(history["successors"], json!([]));
+    let before = case.case_request(
+        &format!("{original_path}/correction-history?known_through=2026-11-25"), None,
+    ).await;
+    assert_eq!(before["successors"], json!([]));
+    let terminal = case.case_request(
+        &format!("{exposure_item}/correction-history?known_through=2026-11-25"), None,
+    ).await;
+    assert_eq!(terminal["terminal_withdrawal"]["rationale"], withdrawal["rationale"]);
     let audience = format!(
         "epistemic/public-prominence?subject_actor_id={frank}&audience_actor_id={nina}&cue=FACE&on=2026-11-19"
     );

@@ -306,6 +306,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(correct_public_prominence),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}/correction-history",
+            get(get_public_prominence_lineage),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare",
             post(compare_chronology),
         )
@@ -4203,6 +4207,17 @@ async fn list_prominence_encounters(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let page = public_prominence::encounters(&state.pool, workspace, situation, query).await?;
     Ok(no_store(json!(page), StatusCode::OK))
+}
+
+async fn get_public_prominence_lineage(
+    State(state): State<AppState>,
+    Path((workspace, situation, record)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<public_prominence::RecordQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let lineage = public_prominence::lineage(&state.pool, workspace, situation, record, query).await?;
+    Ok(no_store(json!(lineage), StatusCode::OK))
 }
 
 async fn get_public_prominence(

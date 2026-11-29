@@ -6,12 +6,18 @@ use uuid::Uuid;
 pub(crate) enum Stream {
     ArtifactRelationship,
     EventOrder,
+    PublicProminence,
 }
 
 impl Stream {
     fn columns(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::EventOrder => ("event_order_withdrawals", "report_id", "replacement_report_id"),
+            Self::PublicProminence => (
+                "public_prominence_withdrawals",
+                "record_id",
+                "replacement_record_id",
+            ),
             Self::ArtifactRelationship => (
                 "artifact_relationship_withdrawals",
                 "relationship_id",

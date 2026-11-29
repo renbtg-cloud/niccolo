@@ -1,5 +1,6 @@
 //! Attributed recognizability reports scoped by audience and two distinct dates.
 use super::{WorkbenchError, detail_exposure::DetailSource, scoped, situation_visible, valid_text};
+use crate::correction_history;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
@@ -188,6 +189,60 @@ pub async fn get(
         record: visible,
         withdrawal,
         replaces_record_id,
+    })
+}
+
+#[derive(Serialize)]
+pub struct Lineage {
+    record_id: Uuid,
+    known_through: String,
+    #[serde(flatten)]
+    paths: correction_history::Paths,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_withdrawal: Option<TerminalWithdrawal>,
+}
+
+#[derive(Serialize)]
+struct TerminalWithdrawal {
+    record_id: Uuid,
+    #[serde(flatten)]
+    withdrawal: Withdrawal,
+}
+
+pub async fn lineage(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    record: Uuid,
+    query: RecordQuery,
+) -> Result<Lineage, WorkbenchError> {
+    if !calendar_date(&query.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    find_record(&mut tx, workspace, situation, record)
+        .await?
+        .filter(|entry| entry.input.available_on <= query.known_through)
+        .ok_or(WorkbenchError::Invisible)?;
+    let cutoff = Some(query.known_through.as_str());
+    let paths = correction_history::paths(
+        &mut tx, correction_history::Stream::PublicProminence, workspace, situation, record, cutoff,
+    )
+    .await?;
+    let terminal_withdrawal = if let Some(terminal) = paths.terminal(record) {
+        withdrawal_in(&mut tx, workspace, situation, terminal, cutoff)
+            .await?
+            .filter(|entry| entry.replacement_record_id.is_none())
+            .map(|withdrawal| TerminalWithdrawal { record_id: terminal, withdrawal })
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok(Lineage {
+        record_id: record,
+        known_through: query.known_through,
+        paths,
+        terminal_withdrawal,
     })
 }
 
