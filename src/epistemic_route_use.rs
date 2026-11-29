@@ -258,6 +258,59 @@ pub async fn record_artifact_dependence(
     .await
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DependenceReconsiderationQuery {
+    relationship_id: Uuid,
+    via_relationship_id: Option<Uuid>,
+}
+
+pub async fn reconsiderable_dependence(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: DependenceReconsiderationQuery,
+) -> Result<Value, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let mut identity = json!({"relationship_id":query.relationship_id});
+    if let Some(via) = query.via_relationship_id {
+        identity["via_relationship_id"] = json!(via);
+    }
+    let rows: Vec<(Uuid,Uuid,Uuid)> = sqlx::query_as(
+        "SELECT argument_id,grounding_set_id,event_id FROM (
+          SELECT DISTINCT ON(argument_id,grounding_set_id) argument_id,grounding_set_id,event_id,disposition,basis
+          FROM niccolo.epistemic_route_use_decisions
+          WHERE workspace_id=$1 AND situation_id=$2
+          ORDER BY argument_id,grounding_set_id,event_no DESC
+        ) latest
+        WHERE disposition='SUSPEND' AND basis->'input'=$3::text::jsonb
+          AND EXISTS (
+            SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+            WHERE (w.workspace_id,w.situation_id)=($1,$2)
+              AND w.relationship_id IN ($4,$5)
+          )
+        ORDER BY argument_id,grounding_set_id LIMIT 101",
+    ).bind(workspace).bind(situation).bind(identity.to_string())
+     .bind(query.relationship_id).bind(query.via_relationship_id)
+     .fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    let truncated = rows.len() > 100;
+    let records: Vec<_> = rows
+        .into_iter()
+        .take(100)
+        .map(
+            |(argument_id, grounding_set_id, suspension_event_id)| ReconsiderableSuspension {
+                route: GroundingRouteRef {
+                    argument_id,
+                    grounding_set_id,
+                },
+                suspension_event_id,
+            },
+        )
+        .collect();
+    Ok(json!({"records":records,"truncated":truncated}))
+}
+
 async fn withdrawn_dependence_basis(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,

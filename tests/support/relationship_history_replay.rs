@@ -377,9 +377,22 @@ async fn human_can_reconsider_a_route_after_its_derivation_basis_is_withdrawn() 
     };
     case.case_request(&format!("{decisions}/{suspension}"), Some(body("SUSPEND")))
         .await;
+    let candidates = format!(
+        "epistemic/artifact-dependence-review/reconsiderable-suspensions?relationship_id={link}"
+    );
+    assert_eq!(
+        case.case_request(&candidates, None).await["records"],
+        json!([])
+    );
     case.case_request(&format!("artifact-relationships/{link}/withdraw"),Some(json!({
         "available_on":"2026-11-27","rationale":"The archive established a separate collection.",
     }))).await;
+    let pending = case.case_request(&candidates, None).await;
+    assert_eq!(
+        pending["records"][0]["suspension_event_id"],
+        json!(suspension)
+    );
+    assert_eq!(pending["records"][0]["grounding_set_id"], json!(route));
     let before = case.case_request("epistemic/workbench", None).await;
     let routes = &super::case_row(
         &before,
@@ -401,6 +414,10 @@ async fn human_can_reconsider_a_route_after_its_derivation_basis_is_withdrawn() 
     assert_eq!(
         restored["decision"]["basis"]["result"]["withdrawn_relationships"][0]["relationship_id"],
         json!(link)
+    );
+    assert_eq!(
+        case.case_request(&candidates, None).await["records"],
+        json!([])
     );
     let after = case.case_request("epistemic/workbench", None).await;
     let routes = &super::case_row(
