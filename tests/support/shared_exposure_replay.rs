@@ -731,6 +731,23 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .case_request(&format!("{encounters}&known_through=2026-11-26"), None)
         .await;
     assert_eq!(encountered_current["records"], json!([]));
+    let paper_exposures = format!(
+        "epistemic/public-prominence/exposures?source_object_id={paper}&source_representation_id={paper_rep}&known_through=2026-11-26"
+    );
+    let paper_all = case.case_request(&paper_exposures, None).await;
+    assert_eq!(paper_all["records"].as_array().unwrap().len(), 2);
+    let nina_only = case
+        .case_request(
+            &format!("{paper_exposures}&subject_actor_id={frank}&audience_actor_id={nina}"),
+            None,
+        )
+        .await;
+    assert_eq!(nina_only["records"].as_array().unwrap().len(), 1);
+    assert_eq!(nina_only["records"][0]["record_id"], json!(corrected_id));
+    let no_matching_subject = case
+        .case_request(&format!("{paper_exposures}&subject_actor_id={nina}"), None)
+        .await;
+    assert_eq!(no_matching_subject["records"], json!([]));
     let suspension_id = Uuid::new_v4();
     case.case_request(
         &format!("{review_path}/route-use/{suspension_id}"),

@@ -75,6 +75,8 @@ pub struct LookupResult {
 pub struct EncountersQuery {
     pub source_object_id: Uuid,
     pub source_representation_id: Uuid,
+    pub subject_actor_id: Option<Uuid>,
+    pub audience_actor_id: Option<Uuid>,
     pub known_through: String,
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
@@ -615,7 +617,9 @@ pub async fn encounters(
              WHERE (w.workspace_id,w.situation_id,w.record_id)=(p.workspace_id,p.situation_id,p.record_id)
                AND w.available_on <= $5::text::date
            )
-         ORDER BY record_id LIMIT $7"
+           AND ($7::uuid IS NULL OR subject_actor_id=$7)
+           AND ($8::uuid IS NULL OR audience_actor_id=$8)
+         ORDER BY record_id LIMIT $9"
     );
     let mut records = sqlx::query(&sql)
         .bind(workspace)
@@ -624,6 +628,8 @@ pub async fn encounters(
         .bind(query.source_representation_id)
         .bind(query.known_through)
         .bind(query.after)
+        .bind(query.subject_actor_id)
+        .bind(query.audience_actor_id)
         .bind(i64::from(limit) + 1)
         .fetch_all(&mut *tx)
         .await?
