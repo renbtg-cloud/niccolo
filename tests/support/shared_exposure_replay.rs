@@ -680,6 +680,44 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .case_request(&format!("{encounters}&known_through=2026-11-26"), None)
         .await;
     assert_eq!(encountered_current["records"], json!([]));
+    let suspension_id = Uuid::new_v4();
+    case.case_request(
+        &format!("{review_path}/route-use/{suspension_id}"),
+        Some(json!({
+            "argument_id":argument,"grounding_set_id":portrait_routes[1],"disposition":"SUSPEND",
+            "rationale":"Recheck the basis for the identification.","review":reviews[1],
+        })),
+    )
+    .await;
+    let mut reconsider = reviews[1].clone();
+    reconsider["known_through"] = json!("2026-11-25");
+    let review_uri = format!("{scope}/{review_path}");
+    let (status, reconsidered) = invoke(
+        case.router.clone(),
+        request("POST", &review_uri, &case.token, Some(reconsider.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reconsidered}");
+    assert_eq!(
+        reconsidered["reconsiderable_suspensions"][0]["suspension_event_id"],
+        json!(suspension_id)
+    );
+    let still_suspended = case
+        .case_request(
+            &format!("{snapshot_suffix}/recheck?known_through=2026-11-25"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        still_suspended["current"]["other_active_supporting_routes"],
+        json!([route_ref(eyewitness_route)])
+    );
+    let restored=case.case_request(&format!("{review_path}/route-use/{}",Uuid::new_v4()),Some(json!({
+        "argument_id":argument,"grounding_set_id":portrait_routes[1],"disposition":"USE",
+        "rationale":"Restore the route after the exposure attribution was withdrawn.","review":reconsider,
+        "expected_review_sha256":reconsidered["review_sha256"],
+    }))).await;
+    assert_eq!(restored["decision"]["disposition"], "USE");
     let (status, _) = invoke(
         case.router.clone(),
         request(

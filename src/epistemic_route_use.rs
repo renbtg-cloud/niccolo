@@ -160,6 +160,11 @@ pub(super) async fn reconsiderable_suspensions(
          ) latest
          WHERE disposition='SUSPEND' AND (basis->'input') @> $3::text::jsonb
            AND ($4::text IS NULL OR EXISTS (
+             SELECT 1 FROM niccolo.public_prominence_withdrawals w
+             WHERE w.workspace_id=$1 AND w.situation_id=$2
+               AND w.record_id=(basis->'input'->>'exposure_record_id')::uuid
+               AND w.available_on <= $4::text::date
+           ) OR EXISTS (
              SELECT 1 FROM jsonb_array_elements(COALESCE(basis->'result'->'order_reports','[]')) original
              JOIN niccolo.exposure_order_report_withdrawals w
                ON w.workspace_id=$1 AND w.situation_id=$2
