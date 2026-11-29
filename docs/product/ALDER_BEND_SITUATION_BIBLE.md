@@ -413,3 +413,5 @@ As sugestões indicam a ligação retirada e seu substituto quando houver. Uma v
 A comparação indica as ligações ativas selecionadas que ficaram fora dos caminhos devolvidos. No replay, o vínculo com o fundo da foto aparece como selecionado sem participar da identificação.
 
 A comparação identifica derivações circulares. Enquanto as afirmações escolhidas formam um ciclo, essas ligações deixam de servir de caminho para uma origem comum. Os depoimentos continuam disponíveis para exame.
+
+`GET .../artifact-relationships/{relationship}/correction-history` mostra os predecessores e sucessores da versão escolhida, com data, autoria e razão de cada correção. O parâmetro `known_through` limita o histórico ao corte indicado.

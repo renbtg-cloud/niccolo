@@ -174,6 +174,41 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         corrected["replaces_relationship_id"],
         json!(second_original)
     );
+    let newest = Uuid::new_v4();
+    let mut final_correction = pending(newest);
+    final_correction["withdrawal"]["available_on"] = json!("2026-11-28");
+    let middle_item = format!("artifact-relationships/{replacement}");
+    case.case_request(&format!("{middle_item}/correct"), Some(final_correction))
+        .await;
+    let lineage = case
+        .case_request(&format!("{middle_item}/correction-history"), None)
+        .await;
+    assert_eq!(
+        lineage["predecessors"][0]["prior_relationship_id"],
+        json!(second_original)
+    );
+    assert_eq!(
+        lineage["successors"][0]["next_relationship_id"],
+        json!(newest)
+    );
+    assert_eq!(lineage["successors"][0]["available_on"], "2026-11-28");
+    assert_eq!(lineage["truncated"], false);
+    let earlier = case
+        .case_request(
+            &format!("{middle_item}/correction-history?known_through=2026-11-27"),
+            None,
+        )
+        .await;
+    assert_eq!(earlier["predecessors"], lineage["predecessors"]);
+    assert_eq!(earlier["successors"], json!([]));
+    let start = case
+        .case_request(&format!("{second_item}/correction-history"), None)
+        .await;
+    assert_eq!(start["successors"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        start["successors"][1]["next_relationship_id"],
+        json!(newest)
+    );
     let before_replacement = format!(
         "/v1/workspaces/{}/situations/{}/artifact-relationships/{replacement}?known_through=2026-11-26",
         case.workspace, case.situation

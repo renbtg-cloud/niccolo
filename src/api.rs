@@ -549,6 +549,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(correct_artifact_relationship),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifact-relationships/{relationship}/correction-history",
+            get(get_artifact_relationship_lineage),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/focus",
             post(set_situation_focus),
         )
@@ -1264,6 +1268,24 @@ async fn record_artifact_relationship(
             StatusCode::CREATED
         },
     ))
+}
+
+async fn get_artifact_relationship_lineage(
+    State(state): State<AppState>,
+    Path((workspace, situation, relationship)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<artifacts::relationship_history::Lookup>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let history = artifacts::relationship_history::lineage(
+        &state.pool,
+        workspace,
+        situation,
+        relationship,
+        query,
+    )
+    .await?;
+    Ok(no_store(json!(history), StatusCode::OK))
 }
 
 async fn get_artifact_relationship(

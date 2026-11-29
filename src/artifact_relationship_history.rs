@@ -284,3 +284,115 @@ pub async fn correct(
     tx.commit().await?;
     Ok(created)
 }
+
+#[derive(Serialize)]
+pub struct Lineage {
+    relationship_id: Uuid,
+    predecessors: Vec<Transition>,
+    successors: Vec<Transition>,
+    truncated: bool,
+}
+
+#[derive(Serialize)]
+struct Transition {
+    prior_relationship_id: Uuid,
+    next_relationship_id: Uuid,
+    available_on: String,
+    rationale: String,
+    recorded_by: Uuid,
+}
+
+pub async fn lineage(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    relationship: Uuid,
+    query: Lookup,
+) -> Result<Lineage, ArtifactError> {
+    if query
+        .known_through
+        .as_deref()
+        .is_some_and(|date| !calendar_date(date))
+    {
+        return Err(ArtifactError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifact_relationships r
+         WHERE (r.workspace_id,r.situation_id,r.relationship_id)=($1,$2,$3)
+           AND NOT EXISTS(
+             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+             WHERE (w.workspace_id,w.situation_id,w.replacement_relationship_id)=($1,$2,$3)
+               AND $4::text IS NOT NULL AND w.available_on>$4::text::date
+           ))",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(relationship)
+    .bind(&query.known_through)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !visible {
+        return Err(ArtifactError::Invisible);
+    }
+    const MAX_DEPTH: i32 = 32;
+    let rows:Vec<(bool,i32,Uuid,Uuid,String,String,Uuid)>=sqlx::query_as(
+        "WITH RECURSIVE chain(backward,depth,cursor,visited) AS (
+           SELECT backward,0,$3::uuid,ARRAY[$3::uuid] FROM (VALUES (false),(true)) directions(backward)
+           UNION ALL
+           SELECT c.backward,c.depth+1,
+                  CASE WHEN c.backward THEN w.relationship_id ELSE w.replacement_relationship_id END,
+                  c.visited || CASE WHEN c.backward THEN w.relationship_id ELSE w.replacement_relationship_id END
+           FROM chain c
+           JOIN niccolo.artifact_relationship_withdrawals w ON (w.workspace_id,w.situation_id)=($1,$2)
+            AND CASE WHEN c.backward THEN w.replacement_relationship_id=c.cursor ELSE w.relationship_id=c.cursor END
+           WHERE c.depth<$5 AND w.replacement_relationship_id IS NOT NULL
+             AND ($4::text IS NULL OR w.available_on <= $4::text::date)
+             AND NOT (CASE WHEN c.backward THEN w.relationship_id ELSE w.replacement_relationship_id END = ANY(c.visited))
+         )
+         SELECT c.backward,c.depth,w.relationship_id,w.replacement_relationship_id,
+                to_char(w.available_on,'YYYY-MM-DD'),w.rationale,w.recorded_by
+         FROM chain c JOIN niccolo.artifact_relationship_withdrawals w ON (w.workspace_id,w.situation_id)=($1,$2)
+           AND CASE WHEN c.backward THEN w.relationship_id=c.cursor ELSE w.replacement_relationship_id=c.cursor END
+         WHERE c.depth>0
+         ORDER BY c.backward,c.depth",
+    ).bind(workspace).bind(situation).bind(relationship).bind(query.known_through).bind(MAX_DEPTH+1)
+      .fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    let mut predecessors = Vec::new();
+    let mut successors = Vec::new();
+    let mut truncated = false;
+    for (
+        backward,
+        depth,
+        prior_relationship_id,
+        next_relationship_id,
+        available_on,
+        rationale,
+        recorded_by,
+    ) in rows
+    {
+        if depth > MAX_DEPTH {
+            truncated = true;
+            continue;
+        }
+        let transitions = if backward {
+            &mut predecessors
+        } else {
+            &mut successors
+        };
+        transitions.push(Transition {
+            prior_relationship_id,
+            next_relationship_id,
+            available_on,
+            rationale,
+            recorded_by,
+        });
+    }
+    Ok(Lineage {
+        relationship_id: relationship,
+        predecessors,
+        successors,
+        truncated,
+    })
+}
