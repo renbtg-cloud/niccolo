@@ -281,6 +281,18 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         json!(alternative_id)
     );
     assert_eq!(alternatives["alternatives"][0]["result"], unrelated);
+    let cutoff_path = format!("{path}/compare-cutoffs");
+    let (status, cutoffs) = invoke(case.router.clone(), request("POST", &cutoff_path, &case.token, Some(json!({
+        "comparison":{"conclusion_object_id":driver,"reviews":earlier,"artifact_relationship_ids":[origin_link]},
+        "later_known_through":"2026-11-24",
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{cutoffs}");
+    assert_eq!(cutoffs["earlier"], partial);
+    assert_eq!(cutoffs["later"], shared);
+    assert_eq!(
+        cutoffs["changes"]["origins_added"],
+        json!([{"subject_actor_id":frank,"source_representation_id":paper_rep}])
+    );
     let workbench = case.case_request("epistemic/workbench", None).await;
     let claim = case_row(
         &workbench,

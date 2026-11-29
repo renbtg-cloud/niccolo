@@ -7,6 +7,53 @@ use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Cutoffs {
+    comparison: shared_exposure::Input,
+    later_known_through: String,
+}
+
+#[derive(Serialize)]
+pub struct CutoffResults {
+    earlier: shared_exposure::Comparison,
+    later: shared_exposure::Comparison,
+    changes: super::shared_exposure_snapshot::Changes,
+}
+
+pub async fn cutoffs(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: Cutoffs,
+) -> Result<CutoffResults, WorkbenchError> {
+    let mut premises = input.comparison;
+    if !super::public_prominence::calendar_date(&input.later_known_through)
+        || premises
+            .reviews
+            .iter()
+            .any(|review| review.known_through >= input.later_known_through)
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let earlier = shared_exposure::review_in(&mut tx, workspace, situation, &premises).await?;
+    for review in &mut premises.reviews {
+        review.known_through.clone_from(&input.later_known_through);
+    }
+    let later = shared_exposure::review_in(&mut tx, workspace, situation, &premises).await?;
+    tx.commit().await?;
+    let changes = super::shared_exposure_snapshot::changes(
+        &serde_json::json!(earlier),
+        &serde_json::json!(later),
+    )?;
+    Ok(CutoffResults {
+        earlier,
+        later,
+        changes,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Alternatives {
     comparison: shared_exposure::Input,
     selections: Vec<Selection>,

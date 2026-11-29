@@ -122,7 +122,7 @@ pub struct Difference {
     changes: Changes,
 }
 
-fn changes(prior: &Value, current: &Value) -> Result<Changes, WorkbenchError> {
+pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, WorkbenchError> {
     fn origins(result: &Value) -> Result<BTreeMap<Origin, Value>, WorkbenchError> {
         let list: Vec<Value> = serde_json::from_value(result["possible_shared_origins"].clone())
             .map_err(json_error)?;
