@@ -13,6 +13,7 @@ pub struct Query {
     known_through: Option<String>,
     direction: Option<Direction>,
     relationship_type: Option<String>,
+    representation_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -56,14 +57,32 @@ pub async fn list(
         return Err(ArtifactError::Invisible);
     }
 
+    if let Some(representation) = query.representation_id {
+        let represented: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifact_representations
+             WHERE (workspace_id,situation_id,artifact_id,representation_id)=($1,$2,$3,$4))",
+        )
+        .bind(workspace)
+        .bind(situation)
+        .bind(artifact)
+        .bind(representation)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !represented {
+            return Err(ArtifactError::Invisible);
+        }
+    }
+
     let rows: Vec<RelationshipRow> = sqlx::query_as(
         "SELECT r.relationship_id,r.subject_artifact_id,r.object_artifact_id,
                 r.subject_representation_id,r.object_representation_id,r.relationship_type,
                 r.qualification,r.recorded_by_principal_id,r.recorded_at::text
          FROM niccolo.situation_artifact_relationships r
          WHERE (r.workspace_id,r.situation_id)=($1,$2)
-           AND ((r.subject_artifact_id=$3 AND $7::text IS DISTINCT FROM 'object')
-             OR (r.object_artifact_id=$3 AND $7::text IS DISTINCT FROM 'subject'))
+           AND ((r.subject_artifact_id=$3 AND $7::text IS DISTINCT FROM 'object'
+                 AND ($9::uuid IS NULL OR r.subject_representation_id=$9))
+             OR (r.object_artifact_id=$3 AND $7::text IS DISTINCT FROM 'subject'
+                 AND ($9::uuid IS NULL OR r.object_representation_id=$9)))
            AND ($4::uuid IS NULL OR r.relationship_id > $4)
            AND ($8::text IS NULL OR r.relationship_type=$8)
            AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
@@ -92,6 +111,7 @@ pub async fn list(
         Direction::Object => "object",
     }))
     .bind(query.relationship_type)
+    .bind(query.representation_id)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

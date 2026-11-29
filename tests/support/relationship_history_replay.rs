@@ -752,3 +752,36 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     let at_withdrawal = case.case_request(&format!("{catalog}?known_through=2026-11-29"), None).await;
     assert_eq!(at_withdrawal, current);
 }
+
+#[tokio::test]
+async fn relationship_catalog_filters_to_the_exact_passage_of_the_addressed_artifact() {
+    let (case, _, mut link) = recording_relationship().await;
+    let subject = link["subject_artifact_id"].as_str().unwrap().to_owned();
+    let object = link["object_artifact_id"].as_str().unwrap().to_owned();
+    let subject_passage = Uuid::new_v4();
+    let object_passage = Uuid::new_v4();
+    for (artifact, passage) in [(&subject, subject_passage), (&object, object_passage)] {
+        case.case_request(&format!("artifacts/{artifact}/representations/{passage}"), Some(json!({
+            "representation_type":"HUMAN_TRANSCRIPTION", "producer_type":"USER",
+            "scope_locator":"first passage", "content":"The time was mentioned.",
+            "completeness_status":"PARTIAL"
+        }))).await;
+    }
+    let relationship = Uuid::new_v4();
+    link["subject_representation_id"] = json!(subject_passage);
+    link["object_representation_id"] = json!(object_passage);
+    case.case_request(&format!("artifact-relationships/{relationship}"), Some(link)).await;
+
+    let catalog = format!("artifacts/{subject}/relationships");
+    let result = case.case_request(&format!("{catalog}?representation_id={subject_passage}"), None).await;
+    assert_eq!(result["records"].as_array().unwrap().len(), 1);
+    assert_eq!(result["records"][0]["relationship_id"], json!(relationship));
+    let wrong_artifact = format!(
+        "/v1/workspaces/{}/situations/{}/{catalog}?representation_id={object_passage}",
+        case.workspace, case.situation
+    );
+    assert_eq!(
+        invoke(case.router.clone(), request("GET", &wrong_artifact, &case.token, None)).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
