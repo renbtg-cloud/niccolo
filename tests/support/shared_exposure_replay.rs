@@ -841,14 +841,27 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     replacement["available_on"] = json!("2026-11-26");
     replacement["encountered_source"] = json!({"object_id":paper,"representation_id":paper_rep});
     let correction = json!({"replacement_record_id":corrected_id,"rationale":"The witness named the newspaper rather than the forwarded copy.","replacement":replacement});
+    let correction_uri = format!(
+        "/v1/workspaces/{}/situations/{}/{original_path}/correct", case.workspace, case.situation
+    );
+    let unrelated_record = Uuid::new_v4();
+    case.case_request(&format!("epistemic/public-prominence/{unrelated_record}"), Some(replacement.clone())).await;
+    let mut attempted_reuse = correction.clone();
+    attempted_reuse["replacement_record_id"] = json!(unrelated_record);
+    let (status, _) = invoke(
+        case.router.clone(), request("POST", &correction_uri, &case.token, Some(attempted_reuse)),
+    ).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let untouched = case.case_request(&format!("{original_path}?known_through=2026-11-26"), None).await;
+    assert!(untouched.get("withdrawal").is_none());
+    case.case_request(&format!("epistemic/public-prominence/{unrelated_record}/withdraw"), Some(json!({
+        "available_on":"2026-11-26", "rationale":"The separate duplicate report was withdrawn."
+    }))).await;
     case.case_request(
         &format!("{original_path}/correct"),
         Some(correction.clone()),
     )
     .await;
-    let correction_uri = format!(
-        "/v1/workspaces/{}/situations/{}/{original_path}/correct", case.workspace, case.situation
-    );
     let admin = PgPoolOptions::new()
         .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
         .await

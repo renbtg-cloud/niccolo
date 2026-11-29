@@ -254,18 +254,31 @@ async fn withdraw_in(
     .rows_affected()
         == 1;
     if !created {
-        let previous = withdrawal_in(tx, workspace, situation, record, None)
-            .await?
-            .ok_or(WorkbenchError::Conflict)?;
-        if previous.available_on != input.available_on
-            || previous.rationale != input.rationale.trim()
-            || previous.recorded_by != author
-            || previous.replacement_record_id != replacement
-        {
-            return Err(WorkbenchError::Conflict);
-        }
+        verify_withdrawal_replay(tx, workspace, situation, author, record, input, replacement).await?;
     }
     Ok(created)
+}
+
+async fn verify_withdrawal_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    record: Uuid,
+    input: &WithdrawalInput,
+    replacement: Option<Uuid>,
+) -> Result<(), WorkbenchError> {
+    let previous = withdrawal_in(tx, workspace, situation, record, None)
+        .await?
+        .ok_or(WorkbenchError::Conflict)?;
+    if previous.available_on != input.available_on
+        || previous.rationale != input.rationale.trim()
+        || previous.recorded_by != author
+        || previous.replacement_record_id != replacement
+    {
+        return Err(WorkbenchError::Conflict);
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -303,21 +316,16 @@ pub async fn correct(
         &input.replacement,
     )
     .await?;
-    let withdrew = withdraw_in(
-        &mut tx,
-        workspace,
-        situation,
-        author,
-        record,
-        &withdrawal,
-        Some(replacement),
-    )
-    .await?;
-    if created != withdrew {
+    if !created {
+        verify_withdrawal_replay(&mut tx, workspace, situation, author, record, &withdrawal, Some(replacement)).await?;
+        tx.commit().await?;
+        return Ok(false);
+    }
+    if !withdraw_in(&mut tx, workspace, situation, author, record, &withdrawal, Some(replacement)).await? {
         return Err(WorkbenchError::Conflict);
     }
     tx.commit().await?;
-    Ok(created)
+    Ok(true)
 }
 
 const LOOKUP_LIMIT: i64 = 100;
