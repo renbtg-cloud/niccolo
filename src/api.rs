@@ -537,6 +537,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(record_artifact_relationship),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifact-relationships/{relationship}/withdraw",
+            post(withdraw_artifact_relationship),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/focus",
             post(set_situation_focus),
         )
@@ -1251,6 +1255,33 @@ async fn record_artifact_relationship(
         } else {
             StatusCode::CREATED
         },
+    ))
+}
+
+async fn withdraw_artifact_relationship(
+    State(state): State<AppState>,
+    Path((workspace, situation, relationship)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<artifacts::relationship_history::WithdrawalInput>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let created = artifacts::relationship_history::withdraw(
+        &state.pool,
+        workspace,
+        situation,
+        relationship,
+        author,
+        input,
+    )
+    .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(no_store(
+        json!({"relationship_id":relationship,"replayed":!created}),
+        status,
     ))
 }
 

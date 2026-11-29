@@ -375,3 +375,7 @@ O Niccolò pode mostrar de onde saiu cada alegação, quais conclusões dependem
 - **O que aconteceu na versão dos autores:** Claire viu o guincho mais tarde e omitiu de onde olhava. Leon não viu o motorista. Nina mentiu sobre sua posição. Frank mentiu sobre o acesso às chaves. Jules observou a travessia.
 - **O que a história mantém em aberto:** a intenção de Mara, a identidade do motorista, o que aconteceu com Daniel, se Caleb usou o guincho e se a remoção faturada ocorreu.
 - **O que pode virar teste:** rastrear uma identificação repetida até sua origem, mudar o peso de uma fonte inteira e depois restabelecer apenas uma alegação, preservar a travessia pelo relato independente de Jules e observar como a mesma correção altera os dois casos em momentos distintos. Os materiais entregues ao investigador ou ao modelo carregam apenas o que cada rodada revelou.
+
+### Revisão das ligações entre materiais
+
+O autor pode registrar a retirada de uma ligação com `POST .../artifact-relationships/{relationship}/withdraw`, informando `available_on` e `rationale`. O registro de retirada preserva o vínculo original.

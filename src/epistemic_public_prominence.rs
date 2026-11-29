@@ -316,7 +316,7 @@ const RECORD_COLUMNS: &str = "
     claim_object_id, representation_id, encountered_object_id, encountered_representation_id,
     recorded_by";
 
-pub(super) fn calendar_date(value: &str) -> bool {
+pub(crate) fn calendar_date(value: &str) -> bool {
     let b = value.as_bytes();
     if b.len() != 10
         || b[4] != b'-'

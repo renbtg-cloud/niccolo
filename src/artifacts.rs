@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 #[path = "artifact_representation_transfer.rs"]
 pub mod representation_transfer;
+#[path = "artifact_relationship_history.rs"]
+pub mod relationship_history;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtifactError {
