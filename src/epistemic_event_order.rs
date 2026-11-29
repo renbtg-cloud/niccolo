@@ -109,6 +109,7 @@ pub struct List {
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
     pub state: Option<ReportState>,
+    pub report_kind: Option<ReportKind>,
 }
 
 #[derive(Deserialize)]
@@ -116,6 +117,13 @@ pub struct List {
 pub enum ReportState {
     Active,
     Withdrawn,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportKind {
+    StrictOrder,
+    SameEvent,
 }
 
 #[derive(Serialize)]
@@ -315,6 +323,7 @@ pub async fn list(
            ))
            AND ($7::uuid IS NULL OR (r.source_object_id,r.source_representation_id)=($7,$8))
            AND ($10::boolean IS NULL OR (w.report_id IS NULL)=$10)
+           AND ($11::boolean IS NULL OR (r.same_event_rationale IS NOT NULL)=$11)
          ORDER BY r.report_id LIMIT $9
          ) reports ORDER BY report_id"
     );
@@ -331,6 +340,10 @@ pub async fn list(
         .bind(filter.state.map(|state| match state {
             ReportState::Active => true,
             ReportState::Withdrawn => false,
+        }))
+        .bind(filter.report_kind.map(|kind| match kind {
+            ReportKind::StrictOrder => false,
+            ReportKind::SameEvent => true,
         }))
         .fetch_all(&mut *tx)
         .await?

@@ -1270,6 +1270,10 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(withdrawn_page["records"], json!([withdrawn]));
     let old_withdrawals = case.case_request(&format!("{PATH}?known_through=2026-11-25&state=withdrawn"), None).await;
     assert_eq!(old_withdrawals["records"], json!([]));
+    let strict = case.case_request(&format!("{PATH}?known_through=2026-11-26&report_kind=strict_order"), None).await;
+    assert_eq!(strict, page);
+    let identities = case.case_request(&format!("{PATH}?known_through=2026-11-26&report_kind=same_event"), None).await;
+    assert_eq!(identities["records"], json!([]));
     let chronology_endpoint = uri(&case, "epistemic/chronology/compare");
     let chronology = |date, ids: &[Uuid]| {
         invoke(
