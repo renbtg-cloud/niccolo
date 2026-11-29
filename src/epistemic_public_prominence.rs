@@ -200,20 +200,20 @@ pub async fn withdraw(
     input: WithdrawalInput,
 ) -> Result<bool, WorkbenchError> {
     let mut tx = scoped(pool, workspace, false).await?;
+    validate_withdrawal(&mut tx, workspace, situation, author, record, &input).await?;
     let created = withdraw_in(&mut tx, workspace, situation, author, record, &input, None).await?;
     tx.commit().await?;
     Ok(created)
 }
 
-async fn withdraw_in(
+async fn validate_withdrawal(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     situation: Uuid,
     author: Uuid,
     record: Uuid,
     input: &WithdrawalInput,
-    replacement: Option<Uuid>,
-) -> Result<bool, WorkbenchError> {
+) -> Result<(), WorkbenchError> {
     let rationale = input.rationale.trim();
     if !calendar_date(&input.available_on) || !valid_text(rationale, 4096) {
         return Err(WorkbenchError::Invalid);
@@ -225,6 +225,18 @@ async fn withdraw_in(
     if input.available_on < original.input.available_on {
         return Err(WorkbenchError::Invalid);
     }
+    Ok(())
+}
+
+async fn withdraw_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    record: Uuid,
+    input: &WithdrawalInput,
+    replacement: Option<Uuid>,
+) -> Result<bool, WorkbenchError> {
     let created = sqlx::query(
         "INSERT INTO niccolo.public_prominence_withdrawals
           (workspace_id,situation_id,record_id,available_on,rationale,recorded_by,replacement_record_id)
@@ -234,7 +246,7 @@ async fn withdraw_in(
     .bind(situation)
     .bind(record)
     .bind(&input.available_on)
-    .bind(rationale)
+    .bind(input.rationale.trim())
     .bind(author)
     .bind(replacement)
     .execute(&mut **tx)
@@ -246,7 +258,7 @@ async fn withdraw_in(
             .await?
             .ok_or(WorkbenchError::Conflict)?;
         if previous.available_on != input.available_on
-            || previous.rationale != rationale
+            || previous.rationale != input.rationale.trim()
             || previous.recorded_by != author
             || previous.replacement_record_id != replacement
         {
@@ -277,6 +289,11 @@ pub async fn correct(
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, false).await?;
+    let withdrawal = WithdrawalInput {
+        available_on: input.replacement.available_on.clone(),
+        rationale: input.rationale,
+    };
+    validate_withdrawal(&mut tx, workspace, situation, author, record, &withdrawal).await?;
     let created = record_in(
         &mut tx,
         workspace,
@@ -286,10 +303,6 @@ pub async fn correct(
         &input.replacement,
     )
     .await?;
-    let withdrawal = WithdrawalInput {
-        available_on: input.replacement.available_on,
-        rationale: input.rationale,
-    };
     let withdrew = withdraw_in(
         &mut tx,
         workspace,

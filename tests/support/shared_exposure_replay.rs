@@ -1,4 +1,4 @@
-use super::{Setup, StatusCode, Uuid, Value, case_row, invoke, json, request, setup_with_focus};
+use super::{Setup, StatusCode, Uuid, Value, authz, case_row, invoke, json, request, setup_with_focus};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
@@ -846,6 +846,20 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         Some(correction.clone()),
     )
     .await;
+    let correction_uri = format!(
+        "/v1/workspaces/{}/situations/{}/{original_path}/correct", case.workspace, case.situation
+    );
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let other = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let (status, _) = invoke(
+        case.router.clone(), request("POST", &correction_uri, &other, Some(correction.clone())),
+    ).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let before_correction = case
         .case_request(&format!("{original_path}?known_through=2026-11-25"), None)
         .await;
