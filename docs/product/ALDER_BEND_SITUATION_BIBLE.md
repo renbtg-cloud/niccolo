@@ -385,3 +385,5 @@ O autor pode registrar a retirada de uma ligação com `POST .../artifact-relati
 Uma derivação retirada aparece na comparação com a justificativa e deixa de ligar os dois trechos a partir do corte indicado. A mesma seleção em um corte anterior ainda mostra a origem possível.
 
 A lista por representação inclui as derivações ativas. Com `known_through`, ela usa as retiradas disponíveis no corte pedido.
+
+`POST .../artifact-relationships/{relationship}/correct` grava a retirada e o substituto em uma operação. Envie `replacement_relationship_id`, `replacement` e `withdrawal`. Se duas correções disputarem a mesma ligação, apenas a que for aceita registra o substituto.

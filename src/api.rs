@@ -541,6 +541,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(withdraw_artifact_relationship),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifact-relationships/{relationship}/correct",
+            post(correct_artifact_relationship),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/focus",
             post(set_situation_focus),
         )
@@ -1259,14 +1263,21 @@ async fn record_artifact_relationship(
 }
 
 async fn get_artifact_relationship(
-    State(state):State<AppState>,
-    Path((workspace,situation,relationship)):Path<(Uuid,Uuid,Uuid)>,
-    headers:HeaderMap,
-    Query(query):Query<artifacts::relationship_history::Lookup>,
-) -> Result<Response,ApiError> {
-    guard(&state,&headers,workspace,Capability::Read).await?;
-    let result=artifacts::relationship_history::get(&state.pool,workspace,situation,relationship,query).await?;
-    Ok(no_store(json!(result),StatusCode::OK))
+    State(state): State<AppState>,
+    Path((workspace, situation, relationship)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<artifacts::relationship_history::Lookup>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result = artifacts::relationship_history::get(
+        &state.pool,
+        workspace,
+        situation,
+        relationship,
+        query,
+    )
+    .await?;
+    Ok(no_store(json!(result), StatusCode::OK))
 }
 
 async fn withdraw_artifact_relationship(
@@ -1292,6 +1303,54 @@ async fn withdraw_artifact_relationship(
     };
     Ok(no_store(
         json!({"relationship_id":relationship,"replayed":!created}),
+        status,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RelationshipCorrection {
+    replacement_relationship_id: Uuid,
+    replacement: ArtifactRelationshipRequest,
+    withdrawal: artifacts::relationship_history::WithdrawalInput,
+}
+
+async fn correct_artifact_relationship(
+    State(state): State<AppState>,
+    Path((workspace, situation, relationship)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<RelationshipCorrection>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let replacement_id = input.replacement_relationship_id;
+    let replacement = input.replacement;
+    let created = artifacts::relationship_history::correct(
+        &state.pool,
+        workspace,
+        situation,
+        relationship,
+        ArtifactRelationshipInput {
+            relationship_id: replacement_id,
+            subject_artifact_id: replacement.subject_artifact_id,
+            object_artifact_id: replacement.object_artifact_id,
+            relationship_type: replacement.relationship_type,
+            qualification: replacement.qualification,
+            recorded_by: author,
+        },
+        artifacts::ArtifactRelationshipScope {
+            subject_representation_id: replacement.subject_representation_id,
+            object_representation_id: replacement.object_representation_id,
+        },
+        input.withdrawal,
+    )
+    .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(no_store(
+        json!({"relationship_id":relationship,"replacement_relationship_id":replacement_id,"replayed":!created}),
         status,
     ))
 }

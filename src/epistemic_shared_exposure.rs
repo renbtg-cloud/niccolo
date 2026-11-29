@@ -180,8 +180,8 @@ async fn chosen_relationships(
         .into_iter()
         .map(decode_relationship)
         .collect::<Result<Vec<_>, _>>()?;
-    let withdrawals: Vec<(Uuid, String, String, Uuid)> = sqlx::query_as(
-        "SELECT relationship_id,to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
+    let withdrawals: Vec<(Uuid, String, String, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT relationship_id,to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by,replacement_relationship_id
          FROM niccolo.artifact_relationship_withdrawals
          WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
            AND available_on <= $4::text::date",
@@ -194,16 +194,19 @@ async fn chosen_relationships(
     .await?;
     let mut by_id: BTreeMap<_, _> = withdrawals
         .into_iter()
-        .map(|(id, available_on, rationale, recorded_by)| {
-            (
-                id,
-                crate::artifacts::relationship_history::Withdrawal {
-                    available_on,
-                    rationale,
-                    recorded_by,
-                },
-            )
-        })
+        .map(
+            |(id, available_on, rationale, recorded_by, replacement_relationship_id)| {
+                (
+                    id,
+                    crate::artifacts::relationship_history::Withdrawal {
+                        available_on,
+                        rationale,
+                        recorded_by,
+                        replacement_relationship_id,
+                    },
+                )
+            },
+        )
         .collect();
     for record in &mut records {
         record.withdrawal = by_id.remove(&record.relationship_id);

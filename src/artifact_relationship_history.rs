@@ -102,6 +102,8 @@ pub struct Withdrawal {
     pub available_on: String,
     pub rationale: String,
     pub recorded_by: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement_relationship_id: Option<Uuid>,
 }
 
 async fn load_withdrawal(
@@ -110,8 +112,8 @@ async fn load_withdrawal(
     situation: Uuid,
     relationship: Uuid,
 ) -> Result<Option<Withdrawal>, ArtifactError> {
-    let row: Option<(String, String, Uuid)> = sqlx::query_as(
-        "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
+    let row: Option<(String, String, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by,replacement_relationship_id
          FROM niccolo.artifact_relationship_withdrawals
          WHERE (workspace_id,situation_id,relationship_id)=($1,$2,$3)",
     )
@@ -120,13 +122,14 @@ async fn load_withdrawal(
     .bind(relationship)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(
-        row.map(|(available_on, rationale, recorded_by)| Withdrawal {
+    Ok(row.map(
+        |(available_on, rationale, recorded_by, replacement_relationship_id)| Withdrawal {
             available_on,
             rationale,
             recorded_by,
-        }),
-    )
+            replacement_relationship_id,
+        },
+    ))
 }
 
 pub async fn withdraw(
@@ -138,7 +141,16 @@ pub async fn withdraw(
     input: WithdrawalInput,
 ) -> Result<bool, ArtifactError> {
     let mut tx = scoped(pool, workspace, false).await?;
-    let created = withdraw_in(&mut tx, workspace, situation, relationship, author, &input).await?;
+    let created = withdraw_in(
+        &mut tx,
+        workspace,
+        situation,
+        relationship,
+        author,
+        &input,
+        None,
+    )
+    .await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -150,6 +162,7 @@ async fn withdraw_in(
     relationship: Uuid,
     author: Uuid,
     input: &WithdrawalInput,
+    replacement: Option<Uuid>,
 ) -> Result<bool, ArtifactError> {
     let rationale = input.rationale.trim();
     if !calendar_date(&input.available_on)
@@ -161,8 +174,8 @@ async fn withdraw_in(
     }
     let inserted = sqlx::query(
         "INSERT INTO niccolo.artifact_relationship_withdrawals
-          (workspace_id,situation_id,relationship_id,available_on,rationale,recorded_by)
-         SELECT $1,$2,$3,$4::text::date,$5,$6
+          (workspace_id,situation_id,relationship_id,available_on,rationale,recorded_by,replacement_relationship_id)
+         SELECT $1,$2,$3,$4::text::date,$5,$6,$7
          WHERE EXISTS(SELECT 1 FROM niccolo.situation_artifact_relationships
            WHERE (workspace_id,situation_id,relationship_id,recorded_by_principal_id)=($1,$2,$3,$6))
          ON CONFLICT DO NOTHING",
@@ -172,7 +185,7 @@ async fn withdraw_in(
     .bind(relationship)
     .bind(&input.available_on)
     .bind(rationale)
-    .bind(author)
+    .bind(author).bind(replacement)
     .execute(&mut **tx)
     .await?
     .rows_affected()
@@ -182,9 +195,57 @@ async fn withdraw_in(
             .await?
             .filter(|entry| entry.recorded_by == author)
             .ok_or(ArtifactError::Invisible)?;
-        if prior.available_on != input.available_on || prior.rationale != rationale {
+        if prior.available_on != input.available_on
+            || prior.rationale != rationale
+            || prior.replacement_relationship_id != replacement
+        {
             return Err(ArtifactError::Conflict);
         }
     }
     Ok(inserted)
+}
+
+pub async fn correct(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    relationship: Uuid,
+    replacement: super::ArtifactRelationshipInput,
+    scope: super::ArtifactRelationshipScope,
+    withdrawal: WithdrawalInput,
+) -> Result<bool, ArtifactError> {
+    let author = replacement.recorded_by;
+    let replacement_id = replacement.relationship_id;
+    if relationship == replacement_id || replacement_id.is_nil() {
+        return Err(ArtifactError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, false).await?;
+    let created =
+        super::record_scoped_relationship_in(&mut tx, workspace, situation, &replacement, scope)
+            .await?;
+    let withdrew = withdraw_in(
+        &mut tx,
+        workspace,
+        situation,
+        relationship,
+        author,
+        &withdrawal,
+        Some(replacement_id),
+    )
+    .await?;
+    if withdrew != created {
+        return Err(ArtifactError::Conflict);
+    }
+    if created {
+        super::checkpoint(
+            &mut tx,
+            workspace,
+            situation,
+            author,
+            "ARTIFACT_RELATIONSHIP_ADDED",
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(created)
 }

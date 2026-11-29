@@ -87,6 +87,73 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     assert_eq!(current["withdrawal"]["recorded_by"], current["recorded_by"]);
     assert_eq!(current["withdrawal"]["available_on"], "2026-11-26");
     assert_eq!(current["subject_artifact_id"], json!(derived));
+    let alternate = Uuid::new_v4();
+    case.case_request(
+        &format!("artifacts/{alternate}"),
+        Some(json!({
+            "artifact_type":"IMAGE","label":"Original station notice",
+        })),
+    )
+    .await;
+    let second_original = Uuid::new_v4();
+    let second_item = format!("artifact-relationships/{second_original}");
+    case.case_request(
+        &second_item,
+        Some(json!({
+            "subject_artifact_id":derived,"object_artifact_id":original,
+            "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM",
+        })),
+    )
+    .await;
+    let correction_path = format!(
+        "/v1/workspaces/{}/situations/{}/{second_item}/correct",
+        case.workspace, case.situation
+    );
+    let replacement = Uuid::new_v4();
+    let pending = |id| {
+        json!({
+            "replacement_relationship_id":id,
+            "replacement":{"subject_artifact_id":derived,"object_artifact_id":alternate,
+               "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM","qualification":"The attached archive issue identifies its source."},
+            "withdrawal":{"available_on":"2026-11-27","rationale":"The previous attribution identified a different edition."},
+        })
+    };
+    let correct = |token: &str, id| {
+        invoke(
+            case.router.clone(),
+            request("POST", &correction_path, token, Some(pending(id))),
+        )
+    };
+    assert_eq!(correct(&other, replacement).await.0, StatusCode::NOT_FOUND);
+    let (status, reply) = correct(&case.token, replacement).await;
+    assert_eq!(status, StatusCode::CREATED, "{reply}");
+    assert_eq!(correct(&case.token, replacement).await.0, StatusCode::OK);
+    let rejected = Uuid::new_v4();
+    assert_eq!(correct(&case.token, rejected).await.0, StatusCode::CONFLICT);
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/artifact-relationships/{rejected}",
+        case.workspace, case.situation
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &path, &case.token, None)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let retired = case
+        .case_request(&format!("{second_item}?known_through=2026-11-27"), None)
+        .await;
+    assert_eq!(
+        retired["withdrawal"]["replacement_relationship_id"],
+        json!(replacement)
+    );
+    let corrected = case
+        .case_request(&format!("artifact-relationships/{replacement}"), None)
+        .await;
+    assert_eq!(corrected["object_artifact_id"], json!(alternate));
     assert_eq!(
         send(
             &case.token,

@@ -959,10 +959,22 @@ pub async fn record_scoped_relationship(
     input: &ArtifactRelationshipInput,
     scope: ArtifactRelationshipScope,
 ) -> Result<bool, ArtifactError> {
+    let mut tx = scoped(pool, workspace, false).await?;
+    let inserted = record_scoped_relationship_in(&mut tx, workspace, situation, input, scope).await?;
+    if inserted {
+        checkpoint(&mut tx,workspace,situation,input.recorded_by,"ARTIFACT_RELATIONSHIP_ADDED").await?;
+    }
+    tx.commit().await?;
+    Ok(!inserted)
+}
+
+async fn record_scoped_relationship_in(
+    tx: &mut Transaction<'_, Postgres>, workspace: Uuid, situation: Uuid,
+    input: &ArtifactRelationshipInput, scope: ArtifactRelationshipScope,
+) -> Result<bool, ArtifactError> {
     if !valid_relationship(input) {
         return Err(ArtifactError::Invalid);
     }
-    let mut tx = scoped(pool, workspace, false).await?;
     let inserted = sqlx::query(
         "INSERT INTO niccolo.situation_artifact_relationships
          (workspace_id,situation_id,relationship_id,subject_artifact_id,
@@ -981,7 +993,7 @@ pub async fn record_scoped_relationship(
     .bind(&input.relationship_type)
     .bind(&input.qualification)
     .bind(input.recorded_by)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(|error| match &error {
         sqlx::Error::Database(database)
@@ -1010,7 +1022,7 @@ pub async fn record_scoped_relationship(
         .bind(workspace)
         .bind(situation)
         .bind(input.relationship_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         if stored
             != Some((
@@ -1026,18 +1038,7 @@ pub async fn record_scoped_relationship(
             return Err(ArtifactError::Conflict);
         }
     }
-    if inserted {
-        checkpoint(
-            &mut tx,
-            workspace,
-            situation,
-            input.recorded_by,
-            "ARTIFACT_RELATIONSHIP_ADDED",
-        )
-        .await?;
-    }
-    tx.commit().await?;
-    Ok(!inserted)
+    Ok(inserted)
 }
 
 #[cfg(test)]
