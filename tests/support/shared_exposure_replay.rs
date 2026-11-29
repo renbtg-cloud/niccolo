@@ -545,6 +545,20 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         StatusCode::BAD_REQUEST
     );
     let nina_exposure = reviews[1]["exposure_record_id"].as_str().unwrap();
+    let affected = case
+        .case_request(
+            &format!("{snapshots}?exposure_record_id={nina_exposure}"),
+            None,
+        )
+        .await;
+    assert_eq!(affected["records"].as_array().unwrap().len(), 2);
+    let unrelated = case
+        .case_request(
+            &format!("{snapshots}?exposure_record_id={}", Uuid::new_v4()),
+            None,
+        )
+        .await;
+    assert_eq!(unrelated["records"], json!([]));
     let exposure_item = format!("epistemic/public-prominence/{nina_exposure}");
     let withdrawal =
         json!({"available_on":"2026-11-25","rationale":"The selected message was never opened."});
