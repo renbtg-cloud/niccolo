@@ -1263,6 +1263,13 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(current["replaces_report_id"], json!(original));
     assert_eq!(current["earlier"], interview);
     assert_eq!(current["later"], viewing);
+    let active = case.case_request(&format!("{PATH}?known_through=2026-11-26&state=active"), None).await;
+    assert_eq!(active["records"].as_array().unwrap().len(), 2);
+    assert!(active["records"].as_array().unwrap().iter().all(|report| report.get("withdrawal").is_none()));
+    let withdrawn_page = case.case_request(&format!("{PATH}?known_through=2026-11-26&state=withdrawn"), None).await;
+    assert_eq!(withdrawn_page["records"], json!([withdrawn]));
+    let old_withdrawals = case.case_request(&format!("{PATH}?known_through=2026-11-25&state=withdrawn"), None).await;
+    assert_eq!(old_withdrawals["records"], json!([]));
     let chronology_endpoint = uri(&case, "epistemic/chronology/compare");
     let chronology = |date, ids: &[Uuid]| {
         invoke(
