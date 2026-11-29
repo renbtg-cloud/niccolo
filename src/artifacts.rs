@@ -507,6 +507,16 @@ pub async fn list_for_situation(
     situation: Uuid,
 ) -> Result<Vec<ArtifactView>, ArtifactError> {
     let mut tx = scoped(pool, workspace, true).await?;
+    let artifacts = list_for_situation_in(&mut tx, workspace, situation).await?;
+    tx.commit().await?;
+    Ok(artifacts)
+}
+
+async fn list_for_situation_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+) -> Result<Vec<ArtifactView>, ArtifactError> {
     let rows: Vec<ArtifactRow> = sqlx::query_as(
         "SELECT a.artifact_id,a.artifact_type,a.label,a.declared_mime_type,
                 a.declared_byte_length,a.declared_sha256,a.recorded_by_principal_id,
@@ -518,12 +528,11 @@ pub async fn list_for_situation(
     )
     .bind(workspace)
     .bind(situation)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     if rows.len() > 1000 {
         return Err(ArtifactError::Limit);
     }
-    tx.commit().await?;
     Ok(rows
         .into_iter()
         .map(
@@ -557,8 +566,8 @@ pub async fn situation_view(
     workspace: Uuid,
     situation: Uuid,
 ) -> Result<SituationArtifactView, ArtifactError> {
-    let artifacts = list_for_situation(pool, workspace, situation).await?;
     let mut tx = scoped(pool, workspace, true).await?;
+    let artifacts = list_for_situation_in(&mut tx, workspace, situation).await?;
     let storage_rows: Vec<StorageReferenceRow> = sqlx::query_as(
         "SELECT r.artifact_id,r.storage_reference_id,r.storage_type,r.locator,r.provider,
                 r.environment_label,r.resolver_profile,r.notes,
