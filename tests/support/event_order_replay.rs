@@ -1317,6 +1317,14 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(status, StatusCode::OK, "{withdrawn_only}");
     assert_eq!(withdrawn_only["order"], "UNDETERMINED");
     assert_eq!(withdrawn_only["selected_withdrawals"], json!([withdrawn]));
+    let probe = case.case_request("epistemic/chronology/next-check", Some(json!({
+        "left":viewing,"right":interview,"known_through":"2026-11-26","report_ids":[original]
+    }))).await;
+    assert_eq!(probe["follow_up"]["kind"], "CHECK_REPLACEMENT_REPORTS");
+    assert_eq!(probe["follow_up"]["replacements"], json!([{
+        "withdrawn_report_id":original,"replacement_report_id":chosen,
+    }]));
+    assert_eq!(probe["comparison"], withdrawn_only);
     let (status, corrected) = chronology("2026-11-26", &[original, chosen]).await;
     assert_eq!(status, StatusCode::OK, "{corrected}");
     assert_eq!(corrected["order"], "RIGHT_BEFORE_LEFT");

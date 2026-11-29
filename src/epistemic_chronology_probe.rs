@@ -15,10 +15,19 @@ pub enum Probe {
         unavailable_report_ids: Vec<Uuid>,
         withdrawn_report_ids: Vec<Uuid>,
     },
+    CheckReplacementReports {
+        replacements: Vec<Replacement>,
+    },
     FindSourceForOrder {
         left: DetailSource,
         right: DetailSource,
     },
+}
+
+#[derive(Serialize)]
+pub struct Replacement {
+    withdrawn_report_id: Uuid,
+    replacement_report_id: Uuid,
 }
 
 #[derive(Serialize)]
@@ -33,12 +42,26 @@ pub async fn examine(
     situation: Uuid,
     input: chronology::Input,
 ) -> Result<ResultView, WorkbenchError> {
+    let selected = input.report_ids.clone();
     let comparison = chronology::compare(pool, workspace, situation, input).await?;
+    let replacements: Vec<_> = comparison
+        .selected_withdrawals
+        .iter()
+        .filter_map(|report| {
+            let replacement_report_id = report.withdrawal.as_ref()?.replacement_report_id?;
+            (!selected.contains(&replacement_report_id)).then_some(Replacement {
+                withdrawn_report_id: report.report_id,
+                replacement_report_id,
+            })
+        })
+        .collect();
     let follow_up = if let Some(step) = comparison.conflicted_steps.first() {
         Some(Probe::VerifyOpposingOrders {
             source_report_id: step.report_id,
             opposing_report_ids: step.opposing_report_ids.clone(),
         })
+    } else if comparison.order == chronology::Order::Undetermined && !replacements.is_empty() {
+        Some(Probe::CheckReplacementReports { replacements })
     } else if comparison.unavailable_report_ids.len() > comparison.withdrawn_report_ids.len() {
         Some(Probe::CheckSelectedReports {
             unavailable_report_ids: comparison.unavailable_report_ids.clone(),
