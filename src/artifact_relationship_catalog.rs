@@ -1,6 +1,6 @@
 //! Discovery of relationship assertions attached to an artifact in a Situation.
-use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, one_line, scoped};
 use super::relationship_history::Withdrawal;
+use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, one_line, scoped};
 use crate::epistemic_workbench::public_prominence::calendar_date;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, Row};
@@ -62,8 +62,14 @@ pub async fn list(
 ) -> Result<Page, ArtifactError> {
     let limit = query.limit.unwrap_or(25);
     if !(1..=100).contains(&limit)
-        || query.known_through.as_deref().is_some_and(|day| !calendar_date(day))
-        || query.relationship_type.as_deref().is_some_and(|kind| !one_line(kind, 128))
+        || query
+            .known_through
+            .as_deref()
+            .is_some_and(|day| !calendar_date(day))
+        || query
+            .relationship_type
+            .as_deref()
+            .is_some_and(|kind| !one_line(kind, 128))
     {
         return Err(ArtifactError::Invalid);
     }
@@ -171,9 +177,14 @@ pub async fn list(
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
     let next_after = if records.len() > usize::from(limit) {
         records.pop();
-        records.last().map(|record| record.relationship.relationship_id)
+        records
+            .last()
+            .map(|record| record.relationship.relationship_id)
     } else {
         None
     };
-    Ok(Page { records, next_after })
+    Ok(Page {
+        records,
+        next_after,
+    })
 }

@@ -12,7 +12,11 @@ pub(crate) enum Stream {
 impl Stream {
     fn columns(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Self::EventOrder => ("event_order_withdrawals", "report_id", "replacement_report_id"),
+            Self::EventOrder => (
+                "event_order_withdrawals",
+                "report_id",
+                "replacement_report_id",
+            ),
             Self::PublicProminence => (
                 "public_prominence_withdrawals",
                 "record_id",
