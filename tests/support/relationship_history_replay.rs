@@ -757,6 +757,9 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     assert_eq!(withdrawn["records"].as_array().unwrap().len(), 1);
     assert_eq!(withdrawn["records"][0]["relationship_id"], json!(first));
     assert_eq!(withdrawn["records"][0]["active"], false);
+    assert_eq!(withdrawn["records"][0]["withdrawal"]["available_on"], "2026-11-29");
+    assert_eq!(withdrawn["records"][0]["withdrawal"]["rationale"], "The source was misidentified.");
+    assert!(current["records"][0].get("withdrawal").is_none());
     let historical = case.case_request(
         &format!("{catalog}?state=withdrawn&known_through=2026-11-28"), None,
     ).await;

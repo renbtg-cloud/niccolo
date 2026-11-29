@@ -1,5 +1,6 @@
 //! Discovery of relationship assertions attached to an artifact in a Situation.
 use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, one_line, scoped};
+use super::relationship_history::Withdrawal;
 use crate::epistemic_workbench::public_prominence::calendar_date;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, Row};
@@ -38,6 +39,8 @@ struct Record {
     #[serde(flatten)]
     relationship: ArtifactRelationshipView,
     active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    withdrawal: Option<Withdrawal>,
 }
 
 #[derive(Serialize)]
@@ -94,7 +97,10 @@ pub async fn list(
         "SELECT r.relationship_id,r.subject_artifact_id,r.object_artifact_id,
                 r.subject_representation_id,r.object_representation_id,r.relationship_type,
                 r.qualification,r.recorded_by_principal_id,r.recorded_at::text,
-                w.relationship_id IS NULL AS active
+                w.relationship_id IS NULL AS active,
+                to_char(w.available_on,'YYYY-MM-DD') AS withdrawn_on,
+                w.rationale AS withdrawal_rationale,w.recorded_by AS withdrawal_recorder,
+                w.replacement_relationship_id
          FROM niccolo.situation_artifact_relationships r
          LEFT JOIN niccolo.artifact_relationship_withdrawals w
            ON (w.workspace_id,w.situation_id,w.relationship_id) =
@@ -144,6 +150,15 @@ pub async fn list(
             Ok(Record {
                 relationship: RelationshipRow::from_row(&row)?.into(),
                 active: row.try_get("active")?,
+                withdrawal: match row.try_get::<Option<String>, _>("withdrawn_on")? {
+                    Some(available_on) => Some(Withdrawal {
+                        available_on,
+                        rationale: row.try_get("withdrawal_rationale")?,
+                        recorded_by: row.try_get("withdrawal_recorder")?,
+                        replacement_relationship_id: row.try_get("replacement_relationship_id")?,
+                    }),
+                    None => None,
+                },
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()?;
