@@ -1401,10 +1401,13 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         ))
     );
 
+    let replacement = Uuid::new_v4();
     case.case_request(
-        &format!("{PATH}/{step2}/withdraw"),
+        &format!("{PATH}/{step2}/correct"),
         Some(json!({
-            "available_on":"2026-11-27", "rationale":"The source referred to a later visit.",
+            "replacement_report_id":replacement,
+            "replacement":{"earlier":interview,"later":arrival,"source":arrival,"available_on":"2026-11-27"},
+            "rationale":"The source referred to a later visit.",
         })),
     )
     .await;
@@ -1452,6 +1455,8 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     assert_eq!(rechecked["saved"], *stored);
     assert_eq!(rechecked["current"], changed);
     assert_eq!(rechecked["newly_withdrawn_report_ids"], json!([step2]));
+    let replacement_pair = json!([{"withdrawn_report_id":step2,"replacement_report_id":replacement}]);
+    assert_eq!(rechecked["newly_recorded_report_replacements"], replacement_pair);
     assert_eq!(rechecked["newly_available_report_ids"], json!([]));
     assert_eq!(rechecked["order_changed"], true);
     assert_eq!(rechecked["returned_paths_changed"], true);
@@ -1495,6 +1500,7 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         json!([step2])
     );
     assert_eq!(revised["selected_reports_newly_withdrawn"], json!([step2]));
+    assert_eq!(revised["selected_report_replacements"], replacement_pair);
     assert_eq!(revised["selected_reports_no_longer_withdrawn"], json!([]));
     let reverse_difference = diff(current_id, snapshot).await.1;
     assert_eq!(reverse_difference["selected_reports_no_longer_withdrawn"], json!([step2]));

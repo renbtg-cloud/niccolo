@@ -68,6 +68,7 @@ pub struct Difference {
     pub selected_reports_no_longer_available: Vec<Uuid>,
     pub selected_reports_newly_withdrawn: Vec<Uuid>,
     pub selected_reports_no_longer_withdrawn: Vec<Uuid>,
+    pub selected_report_replacements: Vec<ReportReplacement>,
     pub order_changed: bool,
     pub returned_paths_changed: bool,
 }
@@ -79,8 +80,26 @@ pub struct Recheck {
     pub current_result_sha256: String,
     pub newly_available_report_ids: Vec<Uuid>,
     pub newly_withdrawn_report_ids: Vec<Uuid>,
+    pub newly_recorded_report_replacements: Vec<ReportReplacement>,
     pub order_changed: bool,
     pub returned_paths_changed: bool,
+}
+
+#[derive(Serialize)]
+pub struct ReportReplacement {
+    withdrawn_report_id: Uuid,
+    replacement_report_id: Uuid,
+}
+
+#[derive(Deserialize)]
+struct SelectedWithdrawal {
+    report_id: Uuid,
+    withdrawal: RecordedWithdrawal,
+}
+
+#[derive(Deserialize)]
+struct RecordedWithdrawal {
+    replacement_report_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -98,9 +117,24 @@ struct ResultBasis {
     unavailable_report_ids: BTreeSet<Uuid>,
     #[serde(default)]
     withdrawn_report_ids: BTreeSet<Uuid>,
+    #[serde(default)]
+    selected_withdrawals: Vec<SelectedWithdrawal>,
 }
 
 impl ResultBasis {
+    fn replacements_for(&self, newly_withdrawn: &[Uuid]) -> Vec<ReportReplacement> {
+        self.selected_withdrawals
+            .iter()
+            .filter_map(|report| {
+                let replacement_report_id = report.withdrawal.replacement_report_id?;
+                newly_withdrawn.contains(&report.report_id).then_some(ReportReplacement {
+                    withdrawn_report_id: report.report_id,
+                    replacement_report_id,
+                })
+            })
+            .collect()
+    }
+
     fn paths_changed_from(&self, prior: &Self) -> bool {
         let path_matches = |left: &[PathStep], right: &[PathStep]| {
             left.iter()
@@ -292,12 +326,16 @@ pub async fn difference(
         .intersection(&later_selection)
         .copied()
         .collect();
-    let difference_for_retained = |from: &BTreeSet<Uuid>, to: &BTreeSet<Uuid>| {
+    let difference_for_retained = |from: &BTreeSet<Uuid>, to: &BTreeSet<Uuid>| -> Vec<Uuid> {
         from.difference(to)
             .filter(|id| retained.contains(id))
             .copied()
             .collect()
     };
+    let selected_reports_newly_withdrawn = difference_for_retained(
+        &current_result.withdrawn_report_ids,
+        &prior_result.withdrawn_report_ids,
+    );
     Ok(Difference {
         report_selection_added: later_selection
             .difference(&earlier_selection)
@@ -315,10 +353,8 @@ pub async fn difference(
             &current_result.unavailable_report_ids,
             &prior_result.unavailable_report_ids,
         ),
-        selected_reports_newly_withdrawn: difference_for_retained(
-            &current_result.withdrawn_report_ids,
-            &prior_result.withdrawn_report_ids,
-        ),
+        selected_report_replacements: current_result.replacements_for(&selected_reports_newly_withdrawn),
+        selected_reports_newly_withdrawn,
         selected_reports_no_longer_withdrawn: difference_for_retained(
             &prior_result.withdrawn_report_ids,
             &current_result.withdrawn_report_ids,
@@ -354,6 +390,11 @@ pub async fn recheck(
     let current = serde_json::to_value(replay).map_err(json_error)?;
     let prior: ResultBasis = serde_json::from_value(saved.result.clone()).map_err(json_error)?;
     let now: ResultBasis = serde_json::from_value(current.clone()).map_err(json_error)?;
+    let newly_withdrawn_report_ids: Vec<_> = now
+        .withdrawn_report_ids
+        .difference(&prior.withdrawn_report_ids)
+        .copied()
+        .collect();
     Ok(Recheck {
         saved,
         current_result_sha256: result_sha256(&current)?,
@@ -363,11 +404,8 @@ pub async fn recheck(
             .difference(&now.unavailable_report_ids)
             .copied()
             .collect(),
-        newly_withdrawn_report_ids: now
-            .withdrawn_report_ids
-            .difference(&prior.withdrawn_report_ids)
-            .copied()
-            .collect(),
+        newly_recorded_report_replacements: now.replacements_for(&newly_withdrawn_report_ids),
+        newly_withdrawn_report_ids,
         order_changed: now.order != prior.order,
         returned_paths_changed: now.paths_changed_from(&prior),
     })
