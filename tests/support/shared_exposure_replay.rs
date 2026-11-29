@@ -307,6 +307,34 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         omissions["omissions"][1]["changes"]["origins_removed"],
         cutoffs["changes"]["origins_added"]
     );
+    let next_path = format!("{path}/next-checks");
+    let next = |selection: &[Value]| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &next_path,
+                &case.token,
+                Some(json!({
+                    "conclusion_object_id":driver,"reviews":selection,"artifact_relationship_ids":[origin_link],
+                })),
+            ),
+        )
+    };
+    let (status, checks) = next(&reviews).await;
+    assert_eq!(status, StatusCode::OK, "{checks}");
+    assert_eq!(
+        checks["checks"],
+        json!([{
+            "kind":"CHECK_INDEPENDENT_BASIS","source_representation_id":paper_rep,"witness_actor_ids":[mara,nina],
+        }])
+    );
+    assert_eq!(
+        next(&earlier).await.1["checks"],
+        json!([{
+            "kind":"LOCATE_EXPOSURE_REPORT_AT_CUTOFF","witness_actor_id":nina,
+        }])
+    );
     let workbench = case.case_request("epistemic/workbench", None).await;
     let claim = case_row(
         &workbench,

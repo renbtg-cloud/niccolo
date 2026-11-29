@@ -31,9 +31,9 @@ pub struct Input {
     chronology_report_ids: Vec<Uuid>,
 }
 
-#[derive(PartialEq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-enum Disposition {
+pub(super) enum Disposition {
     ReviewCandidate,
     ExposureAfterTestimony,
     OrderUncertain,
@@ -50,7 +50,7 @@ struct AffectedRoute {
 
 #[derive(Serialize)]
 pub struct Review {
-    witness_actor_id: Uuid,
+    pub(super) witness_actor_id: Uuid,
     testimony_detail: DetailSource,
     testimony_from: Option<String>,
     testimony_through: Option<String>,
@@ -66,7 +66,7 @@ pub struct Review {
     withdrawn_order_reports: Vec<exposure_order::WithdrawnReport>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reconsiderable_suspensions: Vec<route_use::ReconsiderableSuspension>,
-    disposition: Disposition,
+    pub(super) disposition: Disposition,
     needs_finer_timing: bool,
     detail_needs_review: bool,
     affected_routes: Vec<AffectedRoute>,

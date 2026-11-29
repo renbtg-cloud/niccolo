@@ -19,9 +19,9 @@ pub struct Input {
 #[derive(Serialize)]
 pub struct Comparison {
     conclusion_object_id: Uuid,
-    reviews: Vec<detail_exposure::Review>,
+    pub(super) reviews: Vec<detail_exposure::Review>,
     selected_artifact_relationships: Vec<SelectedRelationship>,
-    possible_shared_origins: Vec<PossibleOrigin>,
+    pub(super) possible_shared_origins: Vec<PossibleOrigin>,
     other_active_supporting_routes: Vec<GroundingRouteRef>,
 }
 
@@ -37,15 +37,15 @@ struct SelectedRelationship {
 }
 
 #[derive(Serialize)]
-struct PossibleOrigin {
+pub(super) struct PossibleOrigin {
     subject_actor_id: Uuid,
-    source_representation_id: Uuid,
-    participants: Vec<Participant>,
+    pub(super) source_representation_id: Uuid,
+    pub(super) participants: Vec<Participant>,
 }
 
 #[derive(Serialize)]
-struct Participant {
-    witness_actor_id: Uuid,
+pub(super) struct Participant {
+    pub(super) witness_actor_id: Uuid,
     testimony_detail: detail_exposure::DetailSource,
     encountered_representation_id: Uuid,
     derivation_relationship_ids: Vec<Uuid>,

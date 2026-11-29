@@ -5,6 +5,69 @@ use sqlx::PgPool;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
+#[derive(Serialize)]
+pub struct NextChecks {
+    checks: Vec<Check>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+enum Check {
+    VerifyCompetingOrders {
+        witness_actor_id: Uuid,
+    },
+    EstablishOrderOfExposure {
+        witness_actor_id: Uuid,
+    },
+    LocateExposureReportAtCutoff {
+        witness_actor_id: Uuid,
+    },
+    CheckIndependentBasis {
+        source_representation_id: Uuid,
+        witness_actor_ids: Vec<Uuid>,
+    },
+}
+
+pub async fn next_checks(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: shared_exposure::Input,
+) -> Result<NextChecks, WorkbenchError> {
+    use super::detail_exposure::Disposition;
+    let comparison = shared_exposure::review(pool, workspace, situation, input).await?;
+    let mut checks: Vec<_> = comparison
+        .reviews
+        .iter()
+        .filter_map(|review| {
+            let witness_actor_id = review.witness_actor_id;
+            match review.disposition {
+                Disposition::OrderConflict => {
+                    Some(Check::VerifyCompetingOrders { witness_actor_id })
+                }
+                Disposition::OrderUncertain => {
+                    Some(Check::EstablishOrderOfExposure { witness_actor_id })
+                }
+                Disposition::ExposureNotAvailableAtCutoff => {
+                    Some(Check::LocateExposureReportAtCutoff { witness_actor_id })
+                }
+                Disposition::ReviewCandidate | Disposition::ExposureAfterTestimony => None,
+            }
+        })
+        .collect();
+    checks.extend(comparison.possible_shared_origins.iter().map(|origin| {
+        Check::CheckIndependentBasis {
+            source_representation_id: origin.source_representation_id,
+            witness_actor_ids: origin
+                .participants
+                .iter()
+                .map(|participant| participant.witness_actor_id)
+                .collect(),
+        }
+    }));
+    Ok(NextChecks { checks })
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Omissions {

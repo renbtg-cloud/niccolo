@@ -358,6 +358,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(review_shared_exposure),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/next-checks",
+            post(next_shared_exposure_checks),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/compare-alternatives",
             post(compare_shared_exposure_alternatives),
         )
@@ -4339,6 +4343,18 @@ async fn compare_shared_exposure_alternatives(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let result =
         shared_exposure_queries::alternatives(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(result), StatusCode::OK))
+}
+
+async fn next_shared_exposure_checks(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<shared_exposure::Input>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result =
+        shared_exposure_queries::next_checks(&state.pool, workspace, situation, input).await?;
     Ok(no_store(json!(result), StatusCode::OK))
 }
 

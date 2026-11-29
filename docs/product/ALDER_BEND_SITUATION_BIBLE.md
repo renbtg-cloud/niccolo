@@ -117,6 +117,8 @@ A resposta de `shared-origins` inclui `X-Niccolo-Result-Sha256`. Ao gravar, o cl
 
 `POST .../shared-origins/compare-omissions` testa o efeito de retirar uma ligação por vez entre até quatro ligações selecionadas. Cada omissão usa a mesma leitura de base e vale apenas para a consulta.
 
+`POST .../shared-origins/next-checks` aponta checagens para as testemunhas cujo relato falta ou cuja ordem está em disputa. Para uma origem possivelmente compartilhada, sugere buscar uma base independente para a identificação.
+
 O [replay autenticado](../../tests/parser_free_artifacts_http_integration.rs#L545) registra os dados em `POST /v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}`. Cada registro referencia uma proposição da Situation e uma representação de fonte já vinculada à proposição. Registra separadamente o aspecto (`NAME`, `FACE` ou `PUBLIC_ROLE`), o tipo de relato (por exemplo, `RECOGNITION_REPORTED` ou `EXPOSURE_REPORTED`), o público e seu recorte, o intervalo inclusivo (`effective_from`, `effective_through`) e a data declarada em que a informação chegou à investigação (`available_on`).
 
 `GET` no mesmo caminho, sem `/{record}`, exige `subject_actor_id`, `audience_actor_id` e `known_through`. `on` seleciona o dia investigado. Omitir `on` seleciona exposições com data desconhecida. `cue` filtra pelo aspecto de reconhecimento. As datas são dias de calendário ISO. `NO_RECORDED_REPORTS` indica ausência de registros nesse recorte. A resposta inclui as referências às fontes e sinaliza quando o limite de 100 registros foi atingido. O filtro de disponibilidade usa a data declarada de chegada à investigação.
