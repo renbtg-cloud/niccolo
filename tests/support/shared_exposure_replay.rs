@@ -501,6 +501,16 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert!(cycle_checks["checks"].as_array().unwrap().contains(&json!({
         "kind":"CHECK_CIRCULAR_DERIVATION", "relationship_ids":cycle,
     })));
+    let cyclic_omission = invoke(
+        case.router.clone(),
+        request("POST", &omission_path, &case.token, Some(json!({
+            "comparison":{"conclusion_object_id":driver,"reviews":reviews,
+                "artifact_relationship_ids":[origin_link,backward_link]},
+            "omit_relationship_ids":[backward_link]
+        }))),
+    ).await;
+    assert_eq!(cyclic_omission.0, StatusCode::OK, "{}", cyclic_omission.1);
+    assert_eq!(cyclic_omission.1["omissions"][0]["changes"]["circular_relationships_removed"], json!(cycle));
     let pre_correction_id = Uuid::new_v4();
     let replacement_id = Uuid::new_v4();
     let relation_input = json!({

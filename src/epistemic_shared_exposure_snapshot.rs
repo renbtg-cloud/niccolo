@@ -118,6 +118,10 @@ pub struct Changes {
     witness_review_changes: Vec<WitnessReviewChange>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     relationship_status_changes: Vec<RelationshipChange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    circular_relationships_added: Vec<Uuid>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    circular_relationships_removed: Vec<Uuid>,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -278,6 +282,14 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
             })
         })
         .collect();
+    let circular_ids = |result: &Value| -> Result<BTreeSet<Uuid>, WorkbenchError> {
+        result.get("circular_artifact_relationship_ids")
+            .map(|ids| serde_json::from_value(ids.clone()).map_err(json_error))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    };
+    let prior_circular = circular_ids(prior)?;
+    let current_circular = circular_ids(current)?;
     Ok(Changes {
         origins_added,
         origins_removed,
@@ -286,6 +298,8 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
         other_active_routes_removed: old_routes.difference(&new_routes).copied().collect(),
         witness_review_changes,
         relationship_status_changes,
+        circular_relationships_added: current_circular.difference(&prior_circular).copied().collect(),
+        circular_relationships_removed: prior_circular.difference(&current_circular).copied().collect(),
     })
 }
 
