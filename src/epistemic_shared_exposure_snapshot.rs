@@ -122,6 +122,8 @@ pub struct Changes {
     circular_relationships_added: Vec<Uuid>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     circular_relationships_removed: Vec<Uuid>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    recorded_derivation_replacements: Vec<DerivationReplacement>,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize)]
@@ -139,17 +141,31 @@ struct RelationshipChange {
     current: Option<RelationshipStatus>,
 }
 
+#[derive(Deserialize)]
+struct SelectedRelationship {
+    relationship_id: Uuid,
+    withdrawal: Option<RecordedWithdrawal>,
+}
+
+#[derive(Deserialize)]
+struct RecordedWithdrawal {
+    replacement_relationship_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct DerivationReplacement {
+    withdrawn_relationship_id: Uuid,
+    replacement_relationship_id: Uuid,
+}
+
+fn selected_relationships(result: &Value) -> Result<Vec<SelectedRelationship>, WorkbenchError> {
+    serde_json::from_value(result["selected_artifact_relationships"].clone()).map_err(json_error)
+}
+
 fn relationship_statuses(
     result: &Value,
 ) -> Result<BTreeMap<Uuid, RelationshipStatus>, WorkbenchError> {
-    #[derive(Deserialize)]
-    struct Selected {
-        relationship_id: Uuid,
-        withdrawal: Option<Value>,
-    }
-    let links: Vec<Selected> =
-        serde_json::from_value(result["selected_artifact_relationships"].clone())
-            .map_err(json_error)?;
+    let links = selected_relationships(result)?;
     let mut statuses: BTreeMap<_, _> = links
         .into_iter()
         .map(|link| {
@@ -289,6 +305,16 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
             })
         })
         .collect();
+    let recorded_derivation_replacements = selected_relationships(current)?
+        .into_iter()
+        .filter(|link| old_links.get(&link.relationship_id) != Some(&RelationshipStatus::Withdrawn))
+        .filter_map(|link| {
+            Some(DerivationReplacement {
+                withdrawn_relationship_id: link.relationship_id,
+                replacement_relationship_id: link.withdrawal?.replacement_relationship_id?,
+            })
+        })
+        .collect();
     let circular_ids = |result: &Value| -> Result<BTreeSet<Uuid>, WorkbenchError> {
         result.get("circular_artifact_relationship_ids")
             .map(|ids| serde_json::from_value(ids.clone()).map_err(json_error))
@@ -305,6 +331,7 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
         other_active_routes_removed: old_routes.difference(&new_routes).copied().collect(),
         witness_review_changes,
         relationship_status_changes,
+        recorded_derivation_replacements,
         circular_relationships_added: current_circular.difference(&prior_circular).copied().collect(),
         circular_relationships_removed: prior_circular.difference(&current_circular).copied().collect(),
     })

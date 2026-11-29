@@ -564,6 +564,22 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(corrected_relationship["available_on"], "2026-11-25");
     assert_eq!(corrected_relationship["replaces_relationship_id"], json!(pre_correction_id));
     assert!(!ids(&at_correction).contains(&json!(pre_correction_id)));
+    let mut before_reviews = reviews.clone();
+    for review in &mut before_reviews {
+        review["known_through"] = json!("2026-11-24");
+    }
+    let (status, correction_delta) = invoke(
+        case.router.clone(),
+        request("POST", &cutoff_path, &case.token, Some(json!({
+            "comparison":{"conclusion_object_id":driver,"reviews":before_reviews,
+                "artifact_relationship_ids":[pre_correction_id]},
+            "later_known_through":"2026-11-25"
+        }))),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{correction_delta}");
+    assert_eq!(correction_delta["changes"]["recorded_derivation_replacements"], json!([{
+        "withdrawn_relationship_id":pre_correction_id,"replacement_relationship_id":replacement_id
+    }]));
     let dated = Uuid::new_v4();
     let mut dated_input = relation_input.clone();
     dated_input["available_on"] = json!("2026-11-26");
