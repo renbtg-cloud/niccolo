@@ -155,6 +155,23 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         .await;
     assert_eq!(corrected["object_artifact_id"], json!(alternate));
     assert_eq!(
+        corrected["replaces_relationship_id"],
+        json!(second_original)
+    );
+    let before_replacement = format!(
+        "/v1/workspaces/{}/situations/{}/artifact-relationships/{replacement}?known_through=2026-11-26",
+        case.workspace, case.situation
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &before_replacement, &reader, None)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
         send(
             &case.token,
             json!({"available_on":"2026-11-26","rationale":"Changed rationale."})

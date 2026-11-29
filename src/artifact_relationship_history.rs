@@ -25,6 +25,8 @@ pub struct History {
     active: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     withdrawal: Option<Withdrawal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaces_relationship_id: Option<Uuid>,
 }
 
 pub async fn get(
@@ -74,6 +76,28 @@ pub async fn get(
                 .as_ref()
                 .is_none_or(|cutoff| entry.available_on <= *cutoff)
         });
+    let predecessor: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT relationship_id,to_char(available_on,'YYYY-MM-DD')
+         FROM niccolo.artifact_relationship_withdrawals
+         WHERE (workspace_id,situation_id,replacement_relationship_id)=($1,$2,$3)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(relationship)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let replaces_relationship_id = if let Some((id, available_on)) = predecessor {
+        if query
+            .known_through
+            .as_ref()
+            .is_some_and(|cutoff| available_on > *cutoff)
+        {
+            return Err(ArtifactError::Invisible);
+        }
+        Some(id)
+    } else {
+        None
+    };
     tx.commit().await?;
     Ok(History {
         relationship_id,
@@ -87,6 +111,7 @@ pub async fn get(
         recorded_at,
         active: withdrawal.is_none(),
         withdrawal,
+        replaces_relationship_id,
     })
 }
 
