@@ -22,6 +22,9 @@ enum Check {
     LocateExposureReportAtCutoff {
         witness_actor_id: Uuid,
     },
+    CheckReplacementExposure {
+        witness_actor_id: Uuid,
+    },
     CheckIndependentBasis {
         source_representation_id: Uuid,
         witness_actor_ids: Vec<Uuid>,
@@ -50,6 +53,9 @@ pub async fn next_checks(
                 }
                 Disposition::ExposureNotAvailableAtCutoff => {
                     Some(Check::LocateExposureReportAtCutoff { witness_actor_id })
+                }
+                Disposition::ExposureWithdrawnAtCutoff => {
+                    Some(Check::CheckReplacementExposure { witness_actor_id })
                 }
                 Disposition::ReviewCandidate | Disposition::ExposureAfterTestimony => None,
             }

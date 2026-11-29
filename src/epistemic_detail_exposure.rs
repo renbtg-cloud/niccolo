@@ -39,6 +39,7 @@ pub(super) enum Disposition {
     OrderUncertain,
     OrderConflict,
     ExposureNotAvailableAtCutoff,
+    ExposureWithdrawnAtCutoff,
 }
 
 #[derive(Serialize)]
@@ -57,6 +58,8 @@ pub struct Review {
     known_through: String,
     candidate_source: Option<DetailSource>,
     exposure: Option<public_prominence::Record>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exposure_withdrawal: Option<public_prominence::Withdrawal>,
     date_order: Option<Direction>,
     order_reports: Vec<exposure_order::Report>,
     order_reports_truncated: bool,
@@ -191,7 +194,20 @@ pub(super) async fn review_in(
     {
         return Err(WorkbenchError::Invalid);
     }
-    let chronology = if available && !input.chronology_report_ids.is_empty() {
+    let exposure_withdrawal = if available {
+        public_prominence::withdrawal_in(
+            tx,
+            workspace,
+            situation,
+            input.exposure_record_id,
+            Some(&input.known_through),
+        )
+        .await?
+    } else {
+        None
+    };
+    let usable_exposure = available && exposure_withdrawal.is_none();
+    let chronology = if usable_exposure && !input.chronology_report_ids.is_empty() {
         Some(
             chronology::compare_in(
                 tx,
@@ -212,7 +228,7 @@ pub(super) async fn review_in(
     } else {
         None
     };
-    let (date_order, order_reports, disposition) = if available {
+    let (date_order, order_reports, disposition) = if usable_exposure {
         let exposure_dates = (
             exposure.input.effective_from.as_deref(),
             exposure.input.effective_through.as_deref(),
@@ -268,7 +284,11 @@ pub(super) async fn review_in(
         (
             None,
             exposure_order::ReviewReports::default(),
-            Disposition::ExposureNotAvailableAtCutoff,
+            if available {
+                Disposition::ExposureWithdrawnAtCutoff
+            } else {
+                Disposition::ExposureNotAvailableAtCutoff
+            },
         )
     };
 
@@ -338,6 +358,7 @@ pub(super) async fn review_in(
         known_through: input.known_through.clone(),
         candidate_source: available.then(|| input.candidate_source.clone()),
         exposure: available.then_some(exposure),
+        exposure_withdrawal,
         date_order,
         order_reports: order_reports.active,
         order_reports_truncated: order_reports.truncated,

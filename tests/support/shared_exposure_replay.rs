@@ -588,4 +588,27 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         withdrawn["withdrawal"]["recorded_by"],
         withdrawn["recorded_by"]
     );
+    let review_after_withdrawal = case
+        .case_request(
+            &format!("{snapshot_suffix}/recheck?known_through=2026-11-25"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        review_after_withdrawal["current"]["reviews"][1]["disposition"],
+        "EXPOSURE_WITHDRAWN_AT_CUTOFF"
+    );
+    assert_eq!(
+        review_after_withdrawal["current"]["reviews"][1]["exposure_withdrawal"],
+        withdrawn["withdrawal"]
+    );
+    assert_eq!(
+        review_after_withdrawal["current"]["reviews"][1]["affected_routes"],
+        json!([])
+    );
+    assert_eq!(review_after_withdrawal["saved"], saved);
+    assert_eq!(
+        review_after_withdrawal["current"]["other_active_supporting_routes"],
+        after["other_active_supporting_routes"]
+    );
 }
