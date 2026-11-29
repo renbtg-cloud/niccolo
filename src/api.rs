@@ -369,6 +369,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(compare_shared_exposure_snapshots),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots/{snapshot}/recheck",
+            get(recheck_shared_exposure_snapshot),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/order-reports",
             get(list_exposure_order_reports),
         )
@@ -4334,6 +4338,19 @@ async fn compare_shared_exposure_snapshots(
         snapshot,
     )
     .await?;
+    Ok(no_store(json!(result), StatusCode::OK))
+}
+
+async fn recheck_shared_exposure_snapshot(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<shared_exposure_snapshot::RecheckQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result =
+        shared_exposure_snapshot::recheck(&state.pool, workspace, situation, snapshot, query)
+            .await?;
     Ok(no_store(json!(result), StatusCode::OK))
 }
 

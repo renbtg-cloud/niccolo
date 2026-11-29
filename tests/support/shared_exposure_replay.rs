@@ -421,4 +421,30 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         json!([route_ref(portrait_routes[1])])
     );
     assert_eq!(delta["changes"]["other_active_routes_removed"], json!([]));
+    let rechecked = case
+        .case_request(&format!("{snapshot_suffix}/recheck"), None)
+        .await;
+    assert_eq!(rechecked["saved"], saved);
+    assert_eq!(rechecked["current"], after);
+    assert_eq!(rechecked["changes"], delta["changes"]);
+    let later = case
+        .case_request(
+            &format!("{snapshot_suffix}/recheck?known_through=2026-11-26"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        later["current"]["reviews"][1]["known_through"],
+        "2026-11-26"
+    );
+    let backwards = format!("{snapshot_path}/recheck?known_through=2026-11-23");
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &backwards, &case.token, None)
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
 }

@@ -109,6 +109,8 @@ A resposta de `shared-origins` inclui `X-Niccolo-Result-Sha256`. Ao gravar, o cl
 
 `GET .../snapshots/{snapshot}/difference?prior_snapshot_id={prior}` lista as origens acrescentadas, removidas ou modificadas e as mudanças nas demais rotas de apoio ativas da mesma alegação.
 
+`GET .../snapshots/{snapshot}/recheck` aplica a seleção gravada ao dossiê atual. Use `known_through` para avançar o corte. A resposta inclui a cópia gravada e a diferença para a leitura atual.
+
 O [replay autenticado](../../tests/parser_free_artifacts_http_integration.rs#L545) registra os dados em `POST /v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}`. Cada registro referencia uma proposição da Situation e uma representação de fonte já vinculada à proposição. Registra separadamente o aspecto (`NAME`, `FACE` ou `PUBLIC_ROLE`), o tipo de relato (por exemplo, `RECOGNITION_REPORTED` ou `EXPOSURE_REPORTED`), o público e seu recorte, o intervalo inclusivo (`effective_from`, `effective_through`) e a data declarada em que a informação chegou à investigação (`available_on`).
 
 `GET` no mesmo caminho, sem `/{record}`, exige `subject_actor_id`, `audience_actor_id` e `known_through`. `on` seleciona o dia investigado. Omitir `on` seleciona exposições com data desconhecida. `cue` filtra pelo aspecto de reconhecimento. As datas são dias de calendário ISO. `NO_RECORDED_REPORTS` indica ausência de registros nesse recorte. A resposta inclui as referências às fontes e sinaliza quando o limite de 100 registros foi atingido. O filtro de disponibilidade usa a data declarada de chegada à investigação.

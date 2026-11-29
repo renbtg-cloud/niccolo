@@ -11,7 +11,7 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields)]
 pub struct Input {
     conclusion_object_id: Uuid,
-    reviews: Vec<detail_exposure::Input>,
+    pub(super) reviews: Vec<detail_exposure::Input>,
     #[serde(default)]
     artifact_relationship_ids: Vec<Uuid>,
 }

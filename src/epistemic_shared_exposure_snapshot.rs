@@ -50,6 +50,56 @@ pub struct DifferenceQuery {
     pub prior_snapshot_id: Uuid,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecheckQuery {
+    known_through: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Recheck {
+    saved: Snapshot,
+    current: Value,
+    current_result_sha256: String,
+    changes: Changes,
+}
+
+pub async fn recheck(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    snapshot: Uuid,
+    query: RecheckQuery,
+) -> Result<Recheck, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let saved = load(&mut tx, workspace, situation, snapshot)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    let mut input: shared_exposure::Input =
+        serde_json::from_value(saved.input.clone()).map_err(json_error)?;
+    if let Some(known_through) = query.known_through {
+        if input
+            .reviews
+            .iter()
+            .any(|review| review.known_through > known_through)
+        {
+            return Err(WorkbenchError::Invalid);
+        }
+        for review in &mut input.reviews {
+            review.known_through.clone_from(&known_through);
+        }
+    }
+    let comparison = shared_exposure::review_in(&mut tx, workspace, situation, &input).await?;
+    tx.commit().await?;
+    let current = serde_json::to_value(comparison).map_err(json_error)?;
+    Ok(Recheck {
+        changes: changes(&saved.result, &current)?,
+        saved,
+        current_result_sha256: result_sha256(&current)?,
+        current,
+    })
+}
+
 #[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 struct Origin {
     subject_actor_id: Uuid,
