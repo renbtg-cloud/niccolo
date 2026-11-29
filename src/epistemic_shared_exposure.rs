@@ -110,6 +110,7 @@ pub async fn relationships(
         WHERE workspace_id=$1 AND situation_id=$2 AND {SCOPED_DERIVATION}
           AND $3 IN (subject_representation_id,object_representation_id)
           AND ($4::uuid IS NULL OR relationship_id > $4)
+          AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
           AND NOT EXISTS (
             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
             WHERE (w.workspace_id,w.situation_id,w.relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
@@ -223,9 +224,15 @@ async fn chosen_relationships(
         record.withdrawal = by_id.remove(&record.relationship_id);
     }
     let unavailable: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT replacement_relationship_id FROM niccolo.artifact_relationship_withdrawals
+        "SELECT replacement_relationship_id AS relationship_id
+         FROM niccolo.artifact_relationship_withdrawals
          WHERE workspace_id=$1 AND situation_id=$2 AND replacement_relationship_id=ANY($3::uuid[])
-           AND available_on > $4::text::date ORDER BY replacement_relationship_id",
+           AND available_on > $4::text::date
+         UNION
+         SELECT relationship_id FROM niccolo.situation_artifact_relationships
+         WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
+           AND available_on > $4::text::date
+         ORDER BY relationship_id",
     )
     .bind(workspace)
     .bind(situation)

@@ -29,6 +29,8 @@ pub struct History {
     replaces_relationship_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     introduced_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    available_on: Option<String>,
 }
 
 pub async fn get(
@@ -78,28 +80,28 @@ pub async fn get(
                 .as_ref()
                 .is_none_or(|cutoff| entry.available_on <= *cutoff)
         });
-    let predecessor: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT relationship_id,to_char(available_on,'YYYY-MM-DD')
-         FROM niccolo.artifact_relationship_withdrawals
-         WHERE (workspace_id,situation_id,replacement_relationship_id)=($1,$2,$3)",
+    let (replaces_relationship_id, available_on): (Option<Uuid>, Option<String>) = sqlx::query_as(
+        "SELECT w.relationship_id,to_char(COALESCE(w.available_on,r.available_on),'YYYY-MM-DD')
+         FROM niccolo.situation_artifact_relationships r
+         LEFT JOIN niccolo.artifact_relationship_withdrawals w
+           ON (w.workspace_id,w.situation_id,w.replacement_relationship_id)=
+              (r.workspace_id,r.situation_id,r.relationship_id)
+         WHERE (r.workspace_id,r.situation_id,r.relationship_id)=($1,$2,$3)",
     )
     .bind(workspace)
     .bind(situation)
     .bind(relationship)
-    .fetch_optional(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
-    let (replaces_relationship_id, introduced_on) = if let Some((id, available_on)) = predecessor {
-        if query
-            .known_through
-            .as_ref()
-            .is_some_and(|cutoff| available_on > *cutoff)
-        {
-            return Err(ArtifactError::Invisible);
-        }
-        (Some(id), Some(available_on))
-    } else {
-        (None, None)
-    };
+    if query
+        .known_through
+        .as_ref()
+        .zip(available_on.as_ref())
+        .is_some_and(|(cutoff, day)| day > cutoff)
+    {
+        return Err(ArtifactError::Invisible);
+    }
+    let introduced_on = replaces_relationship_id.and(available_on.clone());
     tx.commit().await?;
     Ok(History {
         relationship_id,
@@ -115,6 +117,7 @@ pub async fn get(
         withdrawal,
         replaces_relationship_id,
         introduced_on,
+        available_on,
     })
 }
 
@@ -123,6 +126,12 @@ pub async fn get(
 pub struct WithdrawalInput {
     available_on: String,
     rationale: String,
+}
+
+impl WithdrawalInput {
+    pub(crate) fn available_on(&self) -> &str {
+        &self.available_on
+    }
 }
 
 #[derive(Serialize)]
@@ -211,7 +220,7 @@ async fn validate_withdrawal(
         return Err(ArtifactError::Invalid);
     }
     let introduced: Option<String> = sqlx::query_scalar(
-        "SELECT to_char(w.available_on,'YYYY-MM-DD')
+        "SELECT to_char(COALESCE(w.available_on,r.available_on),'YYYY-MM-DD')
          FROM niccolo.situation_artifact_relationships r
          LEFT JOIN niccolo.artifact_relationship_withdrawals w
            ON (w.workspace_id,w.situation_id,w.replacement_relationship_id)=
@@ -298,7 +307,7 @@ pub async fn correct(
     let mut tx = scoped(pool, workspace, false).await?;
     validate_withdrawal(&mut tx, workspace, situation, relationship, author, &withdrawal).await?;
     let created =
-        super::record_scoped_relationship_in(&mut tx, workspace, situation, &replacement, scope)
+        super::record_scoped_relationship_in(&mut tx, workspace, situation, &replacement, scope, None)
             .await?;
     if !created {
         verify_withdrawal_replay(
@@ -379,6 +388,7 @@ pub async fn lineage(
     let visible: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifact_relationships r
          WHERE (r.workspace_id,r.situation_id,r.relationship_id)=($1,$2,$3)
+           AND ($4::text IS NULL OR r.available_on IS NULL OR r.available_on <= $4::text::date)
            AND NOT EXISTS(
              SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
              WHERE (w.workspace_id,w.situation_id,w.replacement_relationship_id)=($1,$2,$3)

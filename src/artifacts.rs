@@ -271,7 +271,9 @@ type StoredRepresentation = (
     Option<String>,
     Uuid,
 );
-type StoredRelationship = (Uuid, Uuid, Option<Uuid>, Option<Uuid>, String, Option<String>, Uuid);
+type StoredRelationship = (
+    Uuid, Uuid, Option<Uuid>, Option<Uuid>, String, Option<String>, Uuid, Option<String>,
+);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepresentationInput {
@@ -972,8 +974,20 @@ pub async fn record_scoped_relationship(
     input: &ArtifactRelationshipInput,
     scope: ArtifactRelationshipScope,
 ) -> Result<bool, ArtifactError> {
+    record_dated_relationship(pool, workspace, situation, input, scope, None).await
+}
+
+pub(crate) async fn record_dated_relationship(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: &ArtifactRelationshipInput,
+    scope: ArtifactRelationshipScope,
+    available_on: Option<&str>,
+) -> Result<bool, ArtifactError> {
     let mut tx = scoped(pool, workspace, false).await?;
-    let inserted = record_scoped_relationship_in(&mut tx, workspace, situation, input, scope).await?;
+    let inserted = record_scoped_relationship_in(&mut tx, workspace, situation, input, scope, available_on)
+        .await?;
     if inserted {
         checkpoint(&mut tx,workspace,situation,input.recorded_by,"ARTIFACT_RELATIONSHIP_ADDED").await?;
     }
@@ -983,9 +997,13 @@ pub async fn record_scoped_relationship(
 
 async fn record_scoped_relationship_in(
     tx: &mut Transaction<'_, Postgres>, workspace: Uuid, situation: Uuid,
-    input: &ArtifactRelationshipInput, scope: ArtifactRelationshipScope,
+    input: &ArtifactRelationshipInput,
+    scope: ArtifactRelationshipScope,
+    available_on: Option<&str>,
 ) -> Result<bool, ArtifactError> {
-    if !valid_relationship(input) {
+    if !valid_relationship(input)
+        || available_on.is_some_and(|day| !crate::epistemic_workbench::public_prominence::calendar_date(day))
+    {
         return Err(ArtifactError::Invalid);
     }
     let endpoints: i64 = sqlx::query_scalar(
@@ -1005,8 +1023,8 @@ async fn record_scoped_relationship_in(
         "INSERT INTO niccolo.situation_artifact_relationships
          (workspace_id,situation_id,relationship_id,subject_artifact_id,
           object_artifact_id,subject_representation_id,object_representation_id,
-          relationship_type,qualification,recorded_by_principal_id)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+          relationship_type,qualification,recorded_by_principal_id,available_on)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text::date)
          ON CONFLICT(workspace_id,situation_id,relationship_id) DO NOTHING",
     )
     .bind(workspace)
@@ -1019,6 +1037,7 @@ async fn record_scoped_relationship_in(
     .bind(&input.relationship_type)
     .bind(&input.qualification)
     .bind(input.recorded_by)
+    .bind(available_on)
     .execute(&mut **tx)
     .await
     .map_err(|error| match &error {
@@ -1041,7 +1060,7 @@ async fn record_scoped_relationship_in(
         let stored: Option<StoredRelationship> = sqlx::query_as(
             "SELECT subject_artifact_id,object_artifact_id,
                     subject_representation_id,object_representation_id,relationship_type,
-                    qualification,recorded_by_principal_id
+                    qualification,recorded_by_principal_id,to_char(available_on,'YYYY-MM-DD')
              FROM niccolo.situation_artifact_relationships
              WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=$3",
         )
@@ -1059,6 +1078,7 @@ async fn record_scoped_relationship_in(
                 input.relationship_type.clone(),
                 input.qualification.clone(),
                 input.recorded_by,
+                available_on.map(str::to_owned),
             ))
         {
             return Err(ArtifactError::Conflict);

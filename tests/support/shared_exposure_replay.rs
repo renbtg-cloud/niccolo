@@ -538,6 +538,27 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert!(!ids(&before_correction).contains(&json!(replacement_id)));
     assert!(ids(&at_correction).contains(&json!(replacement_id)));
     assert!(!ids(&at_correction).contains(&json!(pre_correction_id)));
+    let dated = Uuid::new_v4();
+    let mut dated_input = relation_input.clone();
+    dated_input["available_on"] = json!("2026-11-26");
+    case.case_request(&format!("artifact-relationships/{dated}"), Some(dated_input)).await;
+    let (status, before_assertion) = compare(&reviews, &[dated]).await;
+    assert_eq!(status, StatusCode::OK, "{before_assertion}");
+    assert_eq!(before_assertion["unavailable_artifact_relationship_ids"], json!([dated]));
+    assert_eq!(before_assertion["selected_artifact_relationships"], json!([]));
+    let (status, at_assertion) = compare(&later_inputs, &[dated]).await;
+    assert_eq!(status, StatusCode::OK, "{at_assertion}");
+    assert_eq!(at_assertion["selected_artifact_relationships"][0]["relationship_id"], json!(dated));
+    let before_assertion_discovery = case.case_request(
+        &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),
+        None,
+    ).await;
+    assert!(!ids(&before_assertion_discovery).contains(&json!(dated)));
+    let at_assertion_discovery = case.case_request(
+        &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-26"),
+        None,
+    ).await;
+    assert!(ids(&at_assertion_discovery).contains(&json!(dated)));
     let snapshot_path = format!("{path}/snapshots/{saved_id}");
     let snapshot_suffix = format!("{review_path}/shared-origins/snapshots/{saved_id}");
     let archive_input = json!({"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]});

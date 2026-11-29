@@ -674,3 +674,34 @@ async fn correction_history_truncates_only_when_another_visible_transition_exist
     assert_eq!(from_tail["predecessors_truncated"], true);
     assert_eq!(from_tail["successors_truncated"], false);
 }
+
+#[tokio::test]
+async fn dated_assertion_enters_relationship_history_at_its_declared_cutoff() {
+    let (case, _, mut input) = recording_relationship().await;
+    let relationship = Uuid::new_v4();
+    let item = format!("artifact-relationships/{relationship}");
+    let base = format!("/v1/workspaces/{}/situations/{}/{item}", case.workspace, case.situation);
+    let send = |method, uri: String, body| {
+        invoke(case.router.clone(), request(method, &uri, &case.token, body))
+    };
+    input["available_on"] = json!("2026-11-26");
+    assert_eq!(send("POST", base.clone(), Some(input.clone())).await.0, StatusCode::CREATED);
+    assert_eq!(send("POST", base.clone(), Some(input.clone())).await.0, StatusCode::OK);
+    input["available_on"] = json!("2026-11-25");
+    assert_eq!(send("POST", base.clone(), Some(input)).await.0, StatusCode::CONFLICT);
+
+    for suffix in ["", "/correction-history"] {
+        assert_eq!(
+            send("GET", format!("{base}{suffix}?known_through=2026-11-25"), None).await.0,
+            StatusCode::NOT_FOUND,
+        );
+    }
+    let visible = case.case_request(&format!("{item}?known_through=2026-11-26"), None).await;
+    assert_eq!(visible["available_on"], "2026-11-26");
+    assert!(visible.get("introduced_on").is_none());
+    assert_eq!(visible["active"], true);
+    let (status, _) = send("POST", format!("{base}/withdraw"), Some(json!({
+        "available_on":"2026-11-25", "rationale":"This event precedes the assertion."
+    }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

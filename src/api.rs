@@ -1096,6 +1096,7 @@ struct ArtifactRelationshipRequest {
     object_representation_id: Option<Uuid>,
     relationship_type: String,
     qualification: Option<String>,
+    available_on: Option<String>,
 }
 
 async fn record_situation_artifact(
@@ -1238,7 +1239,7 @@ async fn record_artifact_relationship(
     Json(request): Json<ArtifactRelationshipRequest>,
 ) -> Result<Response, ApiError> {
     let recorder = guard(&state, &headers, workspace, Capability::Write).await?;
-    let replayed = artifacts::record_scoped_relationship(
+    let replayed = artifacts::record_dated_relationship(
         &state.pool,
         workspace,
         situation,
@@ -1254,6 +1255,7 @@ async fn record_artifact_relationship(
             subject_representation_id: request.subject_representation_id,
             object_representation_id: request.object_representation_id,
         },
+        request.available_on.as_deref(),
     )
     .await?;
     Ok(no_store(
@@ -1350,6 +1352,13 @@ async fn correct_artifact_relationship(
     let author = guard(&state, &headers, workspace, Capability::Write).await?;
     let replacement_id = input.replacement_relationship_id;
     let replacement = input.replacement;
+    if replacement
+        .available_on
+        .as_ref()
+        .is_some_and(|day| day != input.withdrawal.available_on())
+    {
+        return Err(ArtifactError::Invalid.into());
+    }
     let created = artifacts::relationship_history::correct(
         &state.pool,
         workspace,
