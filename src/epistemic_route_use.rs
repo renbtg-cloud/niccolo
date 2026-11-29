@@ -258,6 +258,40 @@ pub async fn record_artifact_dependence(
     .await
 }
 
+async fn withdrawn_dependence_basis(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    route: &GroundingRouteRef,
+    review_input: &Value,
+) -> Result<Option<Value>, WorkbenchError> {
+    let row: Option<(Uuid,String)> = sqlx::query_as(
+        "SELECT latest.event_id, jsonb_agg(jsonb_build_object(
+           'relationship_id',w.relationship_id,'available_on',to_char(w.available_on,'YYYY-MM-DD'),
+           'rationale',w.rationale,'recorded_by',w.recorded_by,
+           'replacement_relationship_id',w.replacement_relationship_id) ORDER BY w.relationship_id)::text
+         FROM (
+           SELECT event_id, disposition, basis FROM niccolo.epistemic_route_use_decisions
+           WHERE workspace_id=$1 AND situation_id=$2 AND argument_id=$3 AND grounding_set_id=$4
+           ORDER BY event_no DESC LIMIT 1
+         ) latest
+         JOIN niccolo.artifact_relationship_withdrawals w ON w.workspace_id=$1 AND w.situation_id=$2
+           AND w.relationship_id IN (
+             (latest.basis->'input'->>'relationship_id')::uuid,
+             (latest.basis->'input'->>'via_relationship_id')::uuid
+           )
+         WHERE latest.disposition='SUSPEND' AND latest.basis->'input'=$5::text::jsonb
+         GROUP BY latest.event_id",
+    ).bind(workspace).bind(situation).bind(route.argument_id).bind(route.grounding_set_id)
+      .bind(review_input.to_string()).fetch_optional(&mut **tx).await?;
+    row.map(|(event_id, withdrawals)| {
+        let withdrawals: Value = serde_json::from_str(&withdrawals)
+            .map_err(|error| sqlx::Error::Decode(error.into()))?;
+        Ok(json!({"prior_suspension_event_id":event_id,"withdrawn_relationships":withdrawals}))
+    })
+    .transpose()
+}
+
 async fn record_choice(
     pool: &PgPool,
     workspace: Uuid,
@@ -329,7 +363,7 @@ async fn record_choice(
                     *via_relationship_id,
                 )
                 .await?;
-                let (conclusion, review) = reviews
+                let matching = reviews
                     .reviews
                     .into_iter()
                     .flat_map(|(conclusion, reviews)| {
@@ -338,9 +372,22 @@ async fn record_choice(
                     .find(|(_, review)| {
                         review.routes_to_review.contains(&choice.route)
                             || review.suspended_routes.contains(&choice.route)
-                    })
-                    .ok_or(WorkbenchError::Invalid)?;
-                json!({"conclusion_object_id":conclusion, "review":review})
+                    });
+                match matching {
+                    Some((conclusion, review)) => {
+                        json!({"conclusion_object_id":conclusion, "review":review})
+                    }
+                    None if choice.disposition == Disposition::Use => withdrawn_dependence_basis(
+                        &mut tx,
+                        workspace,
+                        situation,
+                        &choice.route,
+                        &review_input,
+                    )
+                    .await?
+                    .ok_or(WorkbenchError::Invalid)?,
+                    None => return Err(WorkbenchError::Invalid),
+                }
             }
         };
         let mut basis = json!({"input": review_input, "result": result});

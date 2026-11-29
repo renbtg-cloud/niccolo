@@ -399,3 +399,5 @@ A retirada ou correção cria uma revisão imutável da Situation. A análise an
 O diagnóstico atual de dependência usa as relações ativas. Os diagnósticos refeitos com uma análise congelada continuam usando as ligações daquela revisão.
 
 A lista de materiais da Situation apresenta as ligações ativas. A retirada mantém a ligação acessível pelo identificador no histórico.
+
+Se a suspensão vigente dependia da ligação retirada, o investigador pode voltar a usar a rota registrando `USE`. A decisão guarda a suspensão anterior e a retirada que mudou sua base.

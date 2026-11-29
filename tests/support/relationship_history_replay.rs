@@ -309,3 +309,105 @@ async fn withdrawn_shared_provenance_does_not_contribute_to_current_reasoning() 
             .any(|route| route["grounding_set_id"] == json!(first_route))
     );
 }
+
+#[tokio::test]
+async fn human_can_reconsider_a_route_after_its_derivation_basis_is_withdrawn() {
+    let case = setup_with_focus("What independently supports the arrival time?").await;
+    let interview = case
+        .case_node(
+            "PROPOSITION",
+            "Claire reported arriving at 21:20.",
+            "Attributed interview.",
+        )
+        .await;
+    let interview_rep = case
+        .case_source(
+            interview,
+            "Claire's interview",
+            "Claire",
+            "I arrived at 21:20.",
+        )
+        .await;
+    let report = case
+        .case_node(
+            "PROPOSITION",
+            "Owen's note gives 21:20.",
+            "Attributed report.",
+        )
+        .await;
+    let report_rep = case
+        .case_source(report, "Owen's note", "Owen", "Arrival: 21:20.")
+        .await;
+    let claim = case
+        .case_node(
+            "HYPOTHESIS",
+            "Claire arrived at 21:20.",
+            "Timing under review.",
+        )
+        .await;
+    let argument = case
+        .case_argument(claim, "Compare the interview and note.")
+        .await;
+    case.case_ground(argument, &[interview], "Claire's account.")
+        .await;
+    let route = case.case_ground(argument, &[report], "Owen's note.").await;
+    let artifacts = case.case_request("artifacts", None).await;
+    let artifact_of = |representation| {
+        super::case_row(
+            &artifacts,
+            "representations",
+            "representation_id",
+            representation,
+        )["artifact_id"]
+            .clone()
+    };
+    let link = Uuid::new_v4();
+    case.case_request(&format!("artifact-relationships/{link}"),Some(json!({
+        "subject_artifact_id":artifact_of(report_rep),"subject_representation_id":report_rep,
+        "object_artifact_id":artifact_of(interview_rep),"object_representation_id":interview_rep,
+        "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM",
+    }))).await;
+    let suspension = Uuid::new_v4();
+    let decisions = "epistemic/artifact-dependence-review/route-use";
+    let body = |disposition| {
+        json!({
+            "argument_id":argument,"grounding_set_id":route,"disposition":disposition,
+            "rationale":"Review the cited basis for using the route.","relationship_id":link,
+        })
+    };
+    case.case_request(&format!("{decisions}/{suspension}"), Some(body("SUSPEND")))
+        .await;
+    case.case_request(&format!("artifact-relationships/{link}/withdraw"),Some(json!({
+        "available_on":"2026-11-27","rationale":"The archive established a separate collection.",
+    }))).await;
+    let before = case.case_request("epistemic/workbench", None).await;
+    let routes = &super::case_row(
+        &before,
+        "reasoning_diagnostics",
+        "conclusion_object_id",
+        claim,
+    )["non_suspended_supporting_routes"];
+    assert_eq!(routes.as_array().unwrap().len(), 1);
+    let restored = case
+        .case_request(
+            &format!("{decisions}/{}", Uuid::new_v4()),
+            Some(body("USE")),
+        )
+        .await;
+    assert_eq!(
+        restored["decision"]["basis"]["result"]["prior_suspension_event_id"],
+        json!(suspension)
+    );
+    assert_eq!(
+        restored["decision"]["basis"]["result"]["withdrawn_relationships"][0]["relationship_id"],
+        json!(link)
+    );
+    let after = case.case_request("epistemic/workbench", None).await;
+    let routes = &super::case_row(
+        &after,
+        "reasoning_diagnostics",
+        "conclusion_object_id",
+        claim,
+    )["non_suspended_supporting_routes"];
+    assert_eq!(routes.as_array().unwrap().len(), 2);
+}
