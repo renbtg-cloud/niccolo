@@ -556,8 +556,7 @@ async fn human_can_reconsider_a_route_after_its_derivation_basis_is_withdrawn() 
     assert_eq!(routes.as_array().unwrap().len(), 2);
 }
 
-#[tokio::test]
-async fn simultaneous_identical_corrections_create_one_replacement() {
+async fn recording_relationship() -> (super::Setup, Uuid, serde_json::Value) {
     let case = setup_with_focus("Which recording did the reports rely on?").await;
     let subject = Uuid::new_v4();
     let object = Uuid::new_v4();
@@ -575,6 +574,12 @@ async fn simultaneous_identical_corrections_create_one_replacement() {
     });
     case.case_request(&format!("artifact-relationships/{original}"), Some(link.clone()))
         .await;
+    (case, original, link)
+}
+
+#[tokio::test]
+async fn simultaneous_identical_corrections_create_one_replacement() {
+    let (case, original, link) = recording_relationship().await;
     let replacement = Uuid::new_v4();
     let correction = json!({
         "replacement_relationship_id": replacement,
@@ -597,4 +602,42 @@ async fn simultaneous_identical_corrections_create_one_replacement() {
     ).await;
     assert_eq!(history["successors"].as_array().unwrap().len(), 1);
     assert_eq!(history["successors"][0]["next_relationship_id"], json!(replacement));
+}
+
+#[tokio::test]
+async fn simultaneous_competing_corrections_leave_no_orphan_replacement() {
+    let (case, original, link) = recording_relationship().await;
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/artifact-relationships/{original}/correct",
+        case.workspace, case.situation
+    );
+    let send = |id| {
+        let correction = json!({
+            "replacement_relationship_id": id,
+            "replacement": link,
+            "withdrawal": {"available_on":"2026-11-29","rationale":"A correction of the earlier link."}
+        });
+        invoke(
+            case.router.clone(),
+            request("POST", &path, &case.token, Some(correction)),
+        )
+    };
+    let first_id = Uuid::new_v4();
+    let second_id = Uuid::new_v4();
+    let (first, second) = tokio::join!(send(first_id), send(second_id));
+    let (winner, loser) = match (first.0, second.0) {
+        (StatusCode::CREATED, StatusCode::CONFLICT) => (first_id, second_id),
+        (StatusCode::CONFLICT, StatusCode::CREATED) => (second_id, first_id),
+        _ => panic!("unexpected correction responses: {first:?} {second:?}"),
+    };
+    let original_view = case
+        .case_request(&format!("artifact-relationships/{original}"), None)
+        .await;
+    assert_eq!(original_view["withdrawal"]["replacement_relationship_id"], json!(winner));
+    let loser_path = format!(
+        "/v1/workspaces/{}/situations/{}/artifact-relationships/{loser}",
+        case.workspace, case.situation
+    );
+    let (status, _) = invoke(case.router.clone(), request("GET", &loser_path, &case.token, None)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
