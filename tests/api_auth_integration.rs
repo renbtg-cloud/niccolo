@@ -5,7 +5,10 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
-use niccolo_evidence::{api, authz::{self, Capability}};
+use niccolo_evidence::{
+    api,
+    authz::{self, Capability},
+};
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use tower::ServiceExt;
@@ -589,10 +592,24 @@ async fn list_sources_is_paginated_and_tenant_scoped() {
         .await
         .unwrap();
     for idx in 0..6 {
-        historical_sources::seed(&admin, w, Uuid::new_v4(), &format!("fixture://source-{idx}"), CHAT_FRAGMENTS).await;
+        historical_sources::seed(
+            &admin,
+            w,
+            Uuid::new_v4(),
+            &format!("fixture://source-{idx}"),
+            CHAT_FRAGMENTS,
+        )
+        .await;
     }
     let foreign_id = Uuid::new_v4();
-    historical_sources::seed(&admin, foreign, foreign_id, "fixture://private", CHAT_FRAGMENTS).await;
+    historical_sources::seed(
+        &admin,
+        foreign,
+        foreign_id,
+        "fixture://private",
+        CHAT_FRAGMENTS,
+    )
+    .await;
     let mut cursor: Option<String> = None;
     let mut seen = std::collections::BTreeSet::new();
     for page_no in 0..3 {
@@ -685,7 +702,14 @@ async fn rotation_is_atomic_and_preserves_expiration() {
 async fn source_speaker_labels_are_visible_without_becoming_identities() {
     let (admin, _, w, _, token, router) = setup().await;
     let document = Uuid::new_v4();
-    historical_sources::seed(&admin, w, document, "fixture://identity-review", CHAT_FRAGMENTS).await;
+    historical_sources::seed(
+        &admin,
+        w,
+        document,
+        "fixture://identity-review",
+        CHAT_FRAGMENTS,
+    )
+    .await;
 
     let path = format!("{}/speakers", source(w, document));
     let (status, view) = invoke(
@@ -768,11 +792,7 @@ async fn presentation_package_requires_authorization_and_published_analysis() {
     let path = format!(
         "/v1/workspaces/{workspace}/situations/{situation}/analysis-snapshots/{analysis}/presentation-package"
     );
-    let (anonymous, _) = invoke(
-        router.clone(),
-        request("GET", &path, None, None, None, b""),
-    )
-    .await;
+    let (anonymous, _) = invoke(router.clone(), request("GET", &path, None, None, None, b"")).await;
     assert_eq!(anonymous, StatusCode::UNAUTHORIZED);
     let (not_published, _) = invoke(
         router.clone(),
@@ -796,7 +816,6 @@ async fn presentation_package_requires_authorization_and_published_analysis() {
     .await;
     assert_eq!(forbidden, StatusCode::FORBIDDEN);
 }
-
 
 #[tokio::test]
 async fn operation_budget_status_is_private_and_missing_operations_stay_hidden() {

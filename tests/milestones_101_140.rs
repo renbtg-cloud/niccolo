@@ -952,7 +952,10 @@ async fn v161_v165_source_request_acceptance_never_fetches_automatically() {
     .await
     .unwrap_err();
     assert_eq!(
-        invalid.as_database_error().and_then(|error| error.code()).as_deref(),
+        invalid
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
         Some("23514")
     );
     let proposal = SourceRequestInput {
@@ -962,16 +965,16 @@ async fn v161_v165_source_request_acceptance_never_fetches_automatically() {
         rationale: "resolve provenance gap".into(),
         proposed_by: s.principal,
     };
-    assert!(!human_handoff::propose_source_request(
-        &app,
-        scope(s),
-        &proposal,
-    )
-    .await
-    .unwrap());
-    assert!(human_handoff::propose_source_request(&app, scope(s), &proposal)
-        .await
-        .unwrap());
+    assert!(
+        !human_handoff::propose_source_request(&app, scope(s), &proposal,)
+            .await
+            .unwrap()
+    );
+    assert!(
+        human_handoff::propose_source_request(&app, scope(s), &proposal)
+            .await
+            .unwrap()
+    );
     assert!(matches!(
         human_handoff::propose_source_request(
             &app,
@@ -1081,19 +1084,21 @@ async fn v161_v165_source_request_acceptance_never_fetches_automatically() {
         Err(human_handoff::HandoffError::StateConflict)
     ));
     let completed_id = Uuid::new_v4();
-    assert!(!human_handoff::append_source_request_event(
-        &app,
-        scope(s),
-        id,
-        &SourceRequestEvent {
-            event_id: completed_id,
-            kind: "COMPLETED".into(),
-            note: "human reports that the acquisition step is complete".into(),
-            recorded_by: s.principal,
-        },
-    )
-    .await
-    .unwrap());
+    assert!(
+        !human_handoff::append_source_request_event(
+            &app,
+            scope(s),
+            id,
+            &SourceRequestEvent {
+                event_id: completed_id,
+                kind: "COMPLETED".into(),
+                note: "human reports that the acquisition step is complete".into(),
+                recorded_by: s.principal,
+            },
+        )
+        .await
+        .unwrap()
+    );
     let r = human_handoff::source_requests(&app, scope(s))
         .await
         .unwrap();
@@ -1197,7 +1202,9 @@ async fn source_request_event_concurrency_replays_one_attributed_decision() {
         }
     }
     assert_eq!((created, replayed), (1, 23));
-    let requests = human_handoff::source_requests(&app, scope(s)).await.unwrap();
+    let requests = human_handoff::source_requests(&app, scope(s))
+        .await
+        .unwrap();
     assert_eq!(requests[0].state, "ACCEPTED");
     assert_eq!(requests[0].events.len(), 1);
     assert_eq!(requests[0].events[0].event_id, event.event_id);
@@ -1238,7 +1245,13 @@ async fn competing_source_request_decisions_commit_only_one_state() {
     for task in tasks {
         results.push(task.await.unwrap());
     }
-    assert_eq!(results.iter().filter(|result| matches!(result, Ok(false))).count(), 1);
+    assert_eq!(
+        results
+            .iter()
+            .filter(|result| matches!(result, Ok(false)))
+            .count(),
+        1
+    );
     assert_eq!(
         results
             .iter()
@@ -1246,8 +1259,13 @@ async fn competing_source_request_decisions_commit_only_one_state() {
             .count(),
         1
     );
-    let requests = human_handoff::source_requests(&app, scope(s)).await.unwrap();
-    assert!(matches!(requests[0].state.as_str(), "ACCEPTED" | "DEFERRED"));
+    let requests = human_handoff::source_requests(&app, scope(s))
+        .await
+        .unwrap();
+    assert!(matches!(
+        requests[0].state.as_str(),
+        "ACCEPTED" | "DEFERRED"
+    ));
     assert_eq!(requests[0].events.len(), 1);
 }
 

@@ -233,7 +233,10 @@ pub fn validate_restricted_mvp_authorship(
 ) -> Result<(), ArtifactError> {
     if !artifact.assumptions.is_empty()
         || !artifact.alternatives.is_empty()
-        || artifact.claims.iter().any(|claim| claim.kind == "POSSIBILITY")
+        || artifact
+            .claims
+            .iter()
+            .any(|claim| claim.kind == "POSSIBILITY")
     {
         return Err(ArtifactError::HumanAuthorshipRequired);
     }
@@ -281,7 +284,10 @@ pub async fn apply(
         let basis = analysis_workbench_support::read_in(&mut tx, scope)
             .await?
             .ok_or(ArtifactError::WorkbenchSupportUnavailable)?;
-        if !workbench_support_links.iter().all(|link| basis.allows(link)) {
+        if !workbench_support_links
+            .iter()
+            .all(|link| basis.allows(link))
+        {
             return Err(ArtifactError::WorkbenchSupportUnavailable);
         }
     }
@@ -289,12 +295,13 @@ pub async fn apply(
     let inserted=sqlx::query("INSERT INTO niccolo.situation_analysis_outputs(workspace_id,situation_id,analysis_id,answer_text,coverage_note,published_by_principal_id,workbench_support_links) VALUES($1,$2,$3,$4,$5,$6,$7::text::jsonb) ON CONFLICT DO NOTHING")
   .bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(artifact.answer_text.trim()).bind(artifact.coverage_note.trim()).bind(actor).bind(&links_json).execute(&mut *tx).await?.rows_affected()==1;
     let stored:Option<(String,String,Uuid,bool)>=sqlx::query_as("SELECT answer_text,coverage_note,published_by_principal_id,workbench_support_links=$4::text::jsonb FROM niccolo.situation_analysis_outputs WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(&links_json).fetch_optional(&mut *tx).await?;
-    if stored != Some((
-        artifact.answer_text.trim().into(),
-        artifact.coverage_note.trim().into(),
-        actor,
-        true,
-    ))
+    if stored
+        != Some((
+            artifact.answer_text.trim().into(),
+            artifact.coverage_note.trim().into(),
+            actor,
+            true,
+        ))
     {
         return Err(ArtifactError::Conflict);
     }

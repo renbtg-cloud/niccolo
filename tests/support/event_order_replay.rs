@@ -599,9 +599,12 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
     assert_eq!(early_page["records"].as_array().unwrap().len(), 1);
     assert_eq!(early_page["records"][0]["report_id"], json!(first));
     for (role, report) in [("earlier", first), ("later", reverse)] {
-        let result = case.case_request(
-            &format!("{PATH}?known_through=2026-11-26&{filter}&event_role={role}"), None,
-        ).await;
+        let result = case
+            .case_request(
+                &format!("{PATH}?known_through=2026-11-26&{filter}&event_role={role}"),
+                None,
+            )
+            .await;
         assert_eq!(result["records"].as_array().unwrap().len(), 1);
         assert_eq!(result["records"][0]["report_id"], json!(report));
     }
@@ -1226,7 +1229,9 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     };
     let separate = order_report(&case, &interview, &viewing, &source, "2026-11-26").await;
     assert_eq!(send(correction(separate)).await.0, StatusCode::CONFLICT);
-    let untouched = case.case_request(&format!("{PATH}/{original}?known_through=2026-11-26"), None).await;
+    let untouched = case
+        .case_request(&format!("{PATH}/{original}?known_through=2026-11-26"), None)
+        .await;
     assert!(untouched.get("withdrawal").is_none());
     let (left, right) = tokio::join!(send(correction(first)), send(correction(second)));
     let (winner, rejected) = if left.0 == StatusCode::CREATED {
@@ -1249,8 +1254,10 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
         .await
         .unwrap();
     let (status, _) = invoke(
-        case.router.clone(), request("POST", &endpoint, &other, Some(correction(chosen))),
-    ).await;
+        case.router.clone(),
+        request("POST", &endpoint, &other, Some(correction(chosen))),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(send(correction(chosen)).await.0, StatusCode::OK);
     let old = case
@@ -1270,35 +1277,82 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(current["replaces_report_id"], json!(original));
     assert_eq!(current["earlier"], interview);
     assert_eq!(current["later"], viewing);
-    let active = case.case_request(&format!("{PATH}?known_through=2026-11-26&state=active"), None).await;
+    let active = case
+        .case_request(
+            &format!("{PATH}?known_through=2026-11-26&state=active"),
+            None,
+        )
+        .await;
     assert_eq!(active["records"].as_array().unwrap().len(), 2);
-    assert!(active["records"].as_array().unwrap().iter().all(|report| report.get("withdrawal").is_none()));
-    let withdrawn_page = case.case_request(&format!("{PATH}?known_through=2026-11-26&state=withdrawn"), None).await;
+    assert!(
+        active["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|report| report.get("withdrawal").is_none())
+    );
+    let withdrawn_page = case
+        .case_request(
+            &format!("{PATH}?known_through=2026-11-26&state=withdrawn"),
+            None,
+        )
+        .await;
     assert_eq!(withdrawn_page["records"], json!([withdrawn]));
-    let old_withdrawals = case.case_request(&format!("{PATH}?known_through=2026-11-25&state=withdrawn"), None).await;
+    let old_withdrawals = case
+        .case_request(
+            &format!("{PATH}?known_through=2026-11-25&state=withdrawn"),
+            None,
+        )
+        .await;
     assert_eq!(old_withdrawals["records"], json!([]));
-    let strict = case.case_request(&format!("{PATH}?known_through=2026-11-26&report_kind=strict_order"), None).await;
+    let strict = case
+        .case_request(
+            &format!("{PATH}?known_through=2026-11-26&report_kind=strict_order"),
+            None,
+        )
+        .await;
     assert_eq!(strict, page);
-    let identities = case.case_request(&format!("{PATH}?known_through=2026-11-26&report_kind=same_event"), None).await;
+    let identities = case
+        .case_request(
+            &format!("{PATH}?known_through=2026-11-26&report_kind=same_event"),
+            None,
+        )
+        .await;
     assert_eq!(identities["records"], json!([]));
-    let chain = case.case_request(
-        &format!("{PATH}/{original}/correction-history?known_through=2026-11-26"), None,
-    ).await;
+    let chain = case
+        .case_request(
+            &format!("{PATH}/{original}/correction-history?known_through=2026-11-26"),
+            None,
+        )
+        .await;
     assert_eq!(chain["successors"][0]["next_version_id"], json!(chosen));
     assert_eq!(chain["successors"][0]["available_on"], "2026-11-26");
     assert_eq!(chain["predecessors"], json!([]));
-    let previous = case.case_request(
-        &format!("{PATH}/{chosen}/correction-history?known_through=2026-11-26"), None,
-    ).await;
+    let previous = case
+        .case_request(
+            &format!("{PATH}/{chosen}/correction-history?known_through=2026-11-26"),
+            None,
+        )
+        .await;
     assert_eq!(previous["predecessors"], chain["successors"]);
-    let before = case.case_request(
-        &format!("{PATH}/{original}/correction-history?known_through=2026-11-25"), None,
-    ).await;
+    let before = case
+        .case_request(
+            &format!("{PATH}/{original}/correction-history?known_through=2026-11-25"),
+            None,
+        )
+        .await;
     assert_eq!(before["successors"], json!([]));
-    let early_replacement = uri(&case,
-        &format!("{PATH}/{chosen}/correction-history?known_through=2026-11-25"));
+    let early_replacement = uri(
+        &case,
+        &format!("{PATH}/{chosen}/correction-history?known_through=2026-11-25"),
+    );
     assert_eq!(
-        invoke(case.router.clone(), request("GET", &early_replacement, &case.token, None)).await.0,
+        invoke(
+            case.router.clone(),
+            request("GET", &early_replacement, &case.token, None)
+        )
+        .await
+        .0,
         StatusCode::NOT_FOUND,
     );
     let chronology_endpoint = uri(&case, "epistemic/chronology/compare");
@@ -1331,9 +1385,12 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     )).await;
     assert_eq!(status, StatusCode::OK, "{probe}");
     assert_eq!(probe["follow_up"]["kind"], "CHECK_REPLACEMENT_REPORTS");
-    assert_eq!(probe["follow_up"]["replacements"], json!([{
-        "withdrawn_report_id":original,"replacement_report_id":chosen,
-    }]));
+    assert_eq!(
+        probe["follow_up"]["replacements"],
+        json!([{
+            "withdrawn_report_id":original,"replacement_report_id":chosen,
+        }])
+    );
     assert_eq!(probe["comparison"], withdrawn_only);
     let (status, corrected) = chronology("2026-11-26", &[original, chosen]).await;
     assert_eq!(status, StatusCode::OK, "{corrected}");
@@ -1346,16 +1403,26 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
         *current
     );
     let terminal_reason = "The source withdrew the corrected sequence.";
-    case.case_request(&format!("{PATH}/{chosen}/withdraw"), Some(json!({
-        "available_on":"2026-11-27","rationale":terminal_reason,
-    }))).await;
+    case.case_request(
+        &format!("{PATH}/{chosen}/withdraw"),
+        Some(json!({
+            "available_on":"2026-11-27","rationale":terminal_reason,
+        })),
+    )
+    .await;
     let chain_path = format!("{PATH}/{original}/correction-history");
-    let history_before = case.case_request(&format!("{chain_path}?known_through=2026-11-26"), None).await;
+    let history_before = case
+        .case_request(&format!("{chain_path}?known_through=2026-11-26"), None)
+        .await;
     assert!(history_before.get("terminal_withdrawal").is_none());
-    let terminal = case.case_request(&format!("{chain_path}?known_through=2026-11-27"), None).await;
+    let terminal = case
+        .case_request(&format!("{chain_path}?known_through=2026-11-27"), None)
+        .await;
     assert_eq!(terminal["terminal_withdrawal"]["report_id"], json!(chosen));
-    assert_eq!(terminal["terminal_withdrawal"]["rationale"], terminal_reason);
-
+    assert_eq!(
+        terminal["terminal_withdrawal"]["rationale"],
+        terminal_reason
+    );
 }
 
 #[tokio::test]
@@ -1476,8 +1543,12 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     assert_eq!(rechecked["saved"], *stored);
     assert_eq!(rechecked["current"], changed);
     assert_eq!(rechecked["newly_withdrawn_report_ids"], json!([step2]));
-    let replacement_pair = json!([{"withdrawn_report_id":step2,"replacement_report_id":replacement}]);
-    assert_eq!(rechecked["newly_recorded_report_replacements"], replacement_pair);
+    let replacement_pair =
+        json!([{"withdrawn_report_id":step2,"replacement_report_id":replacement}]);
+    assert_eq!(
+        rechecked["newly_recorded_report_replacements"],
+        replacement_pair
+    );
     assert_eq!(rechecked["newly_available_report_ids"], json!([]));
     assert_eq!(rechecked["order_changed"], true);
     assert_eq!(rechecked["returned_paths_changed"], true);
@@ -1524,7 +1595,10 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     assert_eq!(revised["selected_report_replacements"], replacement_pair);
     assert_eq!(revised["selected_reports_no_longer_withdrawn"], json!([]));
     let reverse_difference = diff(current_id, snapshot).await.1;
-    assert_eq!(reverse_difference["selected_reports_no_longer_withdrawn"], json!([step2]));
+    assert_eq!(
+        reverse_difference["selected_reports_no_longer_withdrawn"],
+        json!([step2])
+    );
     assert_eq!(revised["report_selection_removed"], json!([]));
     let reduced_id = Uuid::new_v4();
     let mut reduced = input.clone();
@@ -1540,7 +1614,10 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         reduced_diff["selected_reports_no_longer_available"],
         json!([])
     );
-    assert_eq!(reduced_diff["selected_reports_no_longer_withdrawn"], json!([]));
+    assert_eq!(
+        reduced_diff["selected_reports_no_longer_withdrawn"],
+        json!([])
+    );
     assert_eq!(reduced_diff["order_changed"], false);
     assert_eq!(
         diff(Uuid::new_v4(), reduced_id).await.0,
@@ -1589,13 +1666,30 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         .await;
     assert_eq!(used["records"].as_array().unwrap().len(), 1);
     assert_eq!(used["records"][0], *entry);
-    let considered = case.case_request(&format!("{snapshots}?selected_report_id={step2}"), None).await;
-    let selected_in: std::collections::BTreeSet<_> = considered["records"].as_array().unwrap().iter()
-        .map(|row| row["snapshot_id"].as_str().unwrap().parse::<Uuid>().unwrap()).collect();
+    let considered = case
+        .case_request(&format!("{snapshots}?selected_report_id={step2}"), None)
+        .await;
+    let selected_in: std::collections::BTreeSet<_> = considered["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            row["snapshot_id"]
+                .as_str()
+                .unwrap()
+                .parse::<Uuid>()
+                .unwrap()
+        })
+        .collect();
     assert_eq!(selected_in, [snapshot, current_id].into_iter().collect());
-    let withdrawn_snapshots = case.case_request(&format!("{snapshots}?withdrawn_report_id={step2}"), None).await;
+    let withdrawn_snapshots = case
+        .case_request(&format!("{snapshots}?withdrawn_report_id={step2}"), None)
+        .await;
     assert_eq!(withdrawn_snapshots["records"].as_array().unwrap().len(), 1);
-    assert_eq!(withdrawn_snapshots["records"][0]["snapshot_id"], json!(current_id));
+    assert_eq!(
+        withdrawn_snapshots["records"][0]["snapshot_id"],
+        json!(current_id)
+    );
     let used_for_event = case.case_request(&format!(
         "{snapshots}?basis_report_id={step2}&event_object_id={object}&event_representation_id={passage}"
     ), None).await;
@@ -1603,8 +1697,11 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     let early_id = Uuid::new_v4();
     let mut early_input = input.clone();
     early_input["known_through"] = json!("2026-11-24");
-    case.case_request(&format!("{snapshots}/{early_id}"), Some(early_input)).await;
-    let unavailable = case.case_request(&format!("{snapshots}?unavailable_report_id={step2}"), None).await;
+    case.case_request(&format!("{snapshots}/{early_id}"), Some(early_input))
+        .await;
+    let unavailable = case
+        .case_request(&format!("{snapshots}?unavailable_report_id={step2}"), None)
+        .await;
     assert_eq!(unavailable["records"].as_array().unwrap().len(), 1);
     assert_eq!(unavailable["records"][0]["snapshot_id"], json!(early_id));
     let wrong_passage = interview["representation_id"].as_str().unwrap();

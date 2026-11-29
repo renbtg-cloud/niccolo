@@ -1291,10 +1291,9 @@ async fn list_artifact_relationships(
     Query(query): Query<artifacts::relationship_catalog::Query>,
 ) -> Result<Response, ApiError> {
     guard(&state, &headers, workspace, Capability::Read).await?;
-    let page = artifacts::relationship_catalog::list(
-        &state.pool, workspace, situation, artifact, query,
-    )
-    .await?;
+    let page =
+        artifacts::relationship_catalog::list(&state.pool, workspace, situation, artifact, query)
+            .await?;
     Ok(no_store(json!(page), StatusCode::OK))
 }
 
@@ -4216,7 +4215,8 @@ async fn get_public_prominence_lineage(
     Query(query): Query<public_prominence::RecordQuery>,
 ) -> Result<Response, ApiError> {
     guard(&state, &headers, workspace, Capability::Read).await?;
-    let lineage = public_prominence::lineage(&state.pool, workspace, situation, record, query).await?;
+    let lineage =
+        public_prominence::lineage(&state.pool, workspace, situation, record, query).await?;
     Ok(no_store(json!(lineage), StatusCode::OK))
 }
 

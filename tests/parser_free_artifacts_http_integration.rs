@@ -477,11 +477,21 @@ async fn alder_bend_distinguishes_prominence_from_driver_identification() {
     assert_eq!(impacts[0]["conclusion_object_id"], json!(driver));
     assert_eq!(impacts[0]["prior_object_id"], json!(leon));
     assert_eq!(impacts[0]["revision_object_id"], json!(correction));
-    let revised_driver = case_row(&after, "reasoning_diagnostics", "conclusion_object_id", driver);
+    let revised_driver = case_row(
+        &after,
+        "reasoning_diagnostics",
+        "conclusion_object_id",
+        driver,
+    );
     let route = case_row(revised_driver, "routes", "grounding_set_id", leon_route);
     assert_eq!(route["reassessment"]["unreviewed"], 1);
     for conclusion in [vale, pine] {
-        let passage = case_row(&after, "reasoning_diagnostics", "conclusion_object_id", conclusion);
+        let passage = case_row(
+            &after,
+            "reasoning_diagnostics",
+            "conclusion_object_id",
+            conclusion,
+        );
         assert_eq!(passage["has_supporting_routes"], true);
         for route in passage["routes"].as_array().unwrap() {
             assert_eq!(route["reassessment"]["impacted"], 0);
@@ -1060,10 +1070,19 @@ async fn alder_analysis(
 ) -> (StatusCode, Uuid, Value) {
     let operation = Uuid::new_v4();
     let uri = format!("{base}/bff/intents/{operation}/sync");
-    let (status, reply) = invoke(case.router.clone(), request("POST", &uri, &case.token, Some(json!({
-        "analysis_id":analysis, "intent":"UNDERSTAND", "goal":goal,
-        "reanalysis_of":prior, "step_budget":32, "context":{}
-    })))).await;
+    let (status, reply) = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &uri,
+            &case.token,
+            Some(json!({
+                "analysis_id":analysis, "intent":"UNDERSTAND", "goal":goal,
+                "reanalysis_of":prior, "step_budget":32, "context":{}
+            })),
+        ),
+    )
+    .await;
     (status, operation, reply)
 }
 
@@ -1720,7 +1739,8 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
             suspended_by: suspend_id,
         }),
     );
-    let (status, _, initial) = alder_analysis(&case, &base, first_analysis, None, ALDER_SUPPORT_GOAL).await;
+    let (status, _, initial) =
+        alder_analysis(&case, &base, first_analysis, None, ALDER_SUPPORT_GOAL).await;
     assert_eq!(status, StatusCode::OK, "{initial}");
     assert_eq!(initial["operation"]["state"], "SUCCEEDED", "{initial}");
     let first_output = format!("analysis-snapshots/{first_analysis}/output");
@@ -1819,8 +1839,14 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
     assert_eq!(status, StatusCode::OK, "{freeze}");
     assert_eq!(freeze["state"], "SUCCEEDED", "{freeze}");
     assert_eq!(freeze["result"]["new_analysis_id"], json!(second_analysis));
-    let (status, _, revised) =
-        alder_analysis(&case, &base, second_analysis, Some(first_analysis), ALDER_SUPPORT_GOAL).await;
+    let (status, _, revised) = alder_analysis(
+        &case,
+        &base,
+        second_analysis,
+        Some(first_analysis),
+        ALDER_SUPPORT_GOAL,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{revised}");
     assert_eq!(revised["operation"]["state"], "SUCCEEDED", "{revised}");
     assert_eq!(revised["analysis_replayed"], true);
@@ -1844,8 +1870,14 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
         json!(suspend_id)
     );
 
-    let (status, invalid_operation, invalid) =
-        alder_analysis(&case, &base, invalid_analysis, Some(first_analysis), ALDER_SUPPORT_GOAL).await;
+    let (status, invalid_operation, invalid) = alder_analysis(
+        &case,
+        &base,
+        invalid_analysis,
+        Some(first_analysis),
+        ALDER_SUPPORT_GOAL,
+    )
+    .await;
     assert!(
         status.is_server_error() || invalid["operation"]["state"] == "FAILED",
         "{status}: {invalid}"
@@ -2834,7 +2866,10 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
 
     let revised = cross_case_freeze(&case, Some(earlier)).await;
     let dashboard_path = format!("analysis-snapshots/{revised}/bff/dashboard");
-    assert_eq!(case.case_request(&dashboard_path, None).await["reanalysis"]["recommended"], false);
+    assert_eq!(
+        case.case_request(&dashboard_path, None).await["reanalysis"]["recommended"],
+        false
+    );
     let revised_basis = cross_case_packet(&case, revised).await.frozen_input;
     let replayed_basis = cross_case_packet(&case, earlier).await.frozen_input;
     assert_eq!(
@@ -2910,7 +2945,10 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
     assert_eq!(advice["input_revision"], advice["current_revision"]);
     assert_eq!(advice["human_approval_required"], true);
     assert_eq!(advice["recommendation_starts_analysis"], false);
-    assert_eq!(advice["reasons"], json!(["Use changed for 1 frozen Workbench route(s)"]));
+    assert_eq!(
+        advice["reasons"],
+        json!(["Use changed for 1 frozen Workbench route(s)"])
+    );
     let (status, repeated) = invoke(
         case.router.clone(),
         request("POST", &uri, &case.token, Some(body.clone())),
@@ -3040,8 +3078,16 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
     let restored = case
         .case_request(&format!("{route_use}/{restored_id}"), Some(restore))
         .await;
-    assert_eq!(case.case_request(&dashboard_path, None).await["reanalysis"]["recommended"], false);
-    let after_restore = case.case_request(&format!("analysis-snapshots/{accepted}/bff/dashboard"), None).await;
+    assert_eq!(
+        case.case_request(&dashboard_path, None).await["reanalysis"]["recommended"],
+        false
+    );
+    let after_restore = case
+        .case_request(
+            &format!("analysis-snapshots/{accepted}/bff/dashboard"),
+            None,
+        )
+        .await;
     assert_eq!(after_restore["reanalysis"]["recommended"], true);
     let final_snapshot = case.case_request(path, None).await;
     let final_sighting = case_row(
@@ -3882,7 +3928,10 @@ async fn alder_bend_flags_distinct_copies_of_an_uncited_source_passage() {
     );
     assert_eq!(prior["shared_artifact_origins"], json!([]));
     let previous_dashboard = format!("analysis-snapshots/{previous}/bff/dashboard");
-    assert_eq!(case.case_request(&previous_dashboard, None).await["reanalysis"]["recommended"], false);
+    assert_eq!(
+        case.case_request(&previous_dashboard, None).await["reanalysis"]["recommended"],
+        false
+    );
 
     case.case_request(
         &format!("artifact-relationships/{audit_relation}"),
@@ -3945,10 +3994,17 @@ async fn alder_bend_flags_distinct_copies_of_an_uncited_source_passage() {
     assert_eq!(advice["recommended"], true);
     assert_eq!(advice["human_approval_required"], true);
     assert_eq!(advice["recommendation_starts_analysis"], false);
-    assert_eq!(advice["reasons"], json!(["Common origins newly recorded for frozen Workbench support (1)"]));
+    assert_eq!(
+        advice["reasons"],
+        json!(["Common origins newly recorded for frozen Workbench support (1)"])
+    );
 
     let revised = cross_case_freeze(&case, Some(previous)).await;
-    assert_eq!(case.case_request(&format!("analysis-snapshots/{revised}/bff/dashboard"), None).await["reanalysis"]["recommended"], false);
+    assert_eq!(
+        case.case_request(&format!("analysis-snapshots/{revised}/bff/dashboard"), None)
+            .await["reanalysis"]["recommended"],
+        false
+    );
     let archived_input = cross_case_packet(&case, previous).await.frozen_input;
     let reconsidered_input = cross_case_packet(&case, revised).await.frozen_input;
     let archived = archived_input.artifact_relationships;
@@ -4003,7 +4059,10 @@ async fn alder_bend_flags_distinct_copies_of_an_uncited_source_passage() {
     assert_eq!(input["source_fragment_count_total"], 0);
     assert_eq!(input["artifact_representation_count_total"], 4);
     assert_eq!(input["artifact_representation_count_included"], 4);
-    assert_eq!(input["artifact_representation_bytes_included"], json!(reconsidered_input.artifact_representation_bytes_included));
+    assert_eq!(
+        input["artifact_representation_bytes_included"],
+        json!(reconsidered_input.artifact_representation_bytes_included)
+    );
     assert_eq!(input["artifact_packet_truncated"], false);
     let difference = case
         .case_request(
@@ -4284,11 +4343,17 @@ async fn http_flow_records_human_material_without_accepting_or_reading_artifact_
     let object_path = format!("{epistemic}/objects/{object}");
     let (status, _) = invoke(
         setup.router.clone(),
-        request("POST", &object_path, &setup.token, Some(json!({
-            "kind":"PROPOSITION", "text":"A description suggests that João left the room.",
-            "rationale":"Record the attributed statement."
-        }))),
-    ).await;
+        request(
+            "POST",
+            &object_path,
+            &setup.token,
+            Some(json!({
+                "kind":"PROPOSITION", "text":"A description suggests that João left the room.",
+                "rationale":"Record the attributed statement."
+            })),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
 
     let link = format!("{object_path}/artifact-provenance/{representation}");
@@ -4296,25 +4361,38 @@ async fn http_flow_records_human_material_without_accepting_or_reading_artifact_
     for (uri, note, expected) in [
         (link.clone(), rationale, StatusCode::CREATED),
         (link.clone(), rationale, StatusCode::OK),
-        (link, "A different attribution rationale", StatusCode::CONFLICT),
-        (format!("{object_path}/artifact-provenance/{}", Uuid::new_v4()), rationale, StatusCode::NOT_FOUND),
+        (
+            link,
+            "A different attribution rationale",
+            StatusCode::CONFLICT,
+        ),
+        (
+            format!("{object_path}/artifact-provenance/{}", Uuid::new_v4()),
+            rationale,
+            StatusCode::NOT_FOUND,
+        ),
     ] {
         let (status, _) = invoke(
             setup.router.clone(),
             request("POST", &uri, &setup.token, Some(json!({"rationale":note}))),
-        ).await;
+        )
+        .await;
         assert_eq!(status, expected);
     }
     let (status, workbench) = invoke(
         setup.router.clone(),
         request("GET", &format!("{epistemic}/workbench"), &setup.token, None),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     let provenance = workbench["artifact_provenance"].as_array().unwrap();
     assert_eq!(provenance.len(), 1);
     assert_eq!(provenance[0]["object_id"], object.to_string());
     assert_eq!(provenance[0]["artifact_id"], video.to_string());
-    assert_eq!(provenance[0]["representation_id"], representation.to_string());
+    assert_eq!(
+        provenance[0]["representation_id"],
+        representation.to_string()
+    );
     assert_eq!(provenance[0]["scope_locator"], "00:13:20-00:13:45");
     assert_eq!(provenance[0]["qualification"], "human report");
     assert_eq!(provenance[0]["rationale"], rationale);
@@ -4511,7 +4589,11 @@ async fn mvp_runtime_has_no_upload_attachment_download_or_parser_routes() {
             .body(Body::from("%PDF bytes that the MVP must never accept"))
             .unwrap();
         let (status, _) = invoke(setup.router.clone(), request).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "retired route remained: {uri}");
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "retired route remained: {uri}"
+        );
     }
 }
 
@@ -4775,7 +4857,7 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
 
 #[path = "support/event_order_replay.rs"]
 mod event_order_replay;
-#[path = "support/shared_exposure_replay.rs"]
-mod shared_exposure_replay;
 #[path = "support/relationship_history_replay.rs"]
 mod relationship_history_replay;
+#[path = "support/shared_exposure_replay.rs"]
+mod shared_exposure_replay;

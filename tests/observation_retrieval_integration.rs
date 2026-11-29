@@ -97,14 +97,29 @@ async fn searches_all_frozen_fragments_not_only_first_256() {
     let situation_path = format!("/v1/workspaces/{}/situations/{}", h.workspace, h.situation);
     let (status, _) = invoke(
         h.router.clone(),
-        json_request("POST", &situation_path, &h.token, Some(json!({"focus":"Find late evidence"}))),
-    ).await;
+        json_request(
+            "POST",
+            &situation_path,
+            &h.token,
+            Some(json!({"focus":"Find late evidence"})),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
 
     let content = (0..300)
         .map(|i| {
-            let message = if i == 299 { "ULTIMAMENSAGEMUNICA" } else { "ordinary context" };
-            format!("01/01/2026, 10:{:02} - Ana: {} ordinal {}\n", i % 60, message, i)
+            let message = if i == 299 {
+                "ULTIMAMENSAGEMUNICA"
+            } else {
+                "ordinary context"
+            };
+            format!(
+                "01/01/2026, 10:{:02} - Ana: {} ordinal {}\n",
+                i % 60,
+                message,
+                i
+            )
         })
         .collect::<String>();
     let before = attach_historical_source(&h, "long-conversation.txt", "Ana", &content).await;
@@ -114,17 +129,21 @@ async fn searches_all_frozen_fragments_not_only_first_256() {
     let (status, _) = invoke(
         h.router.clone(),
         json_request(
-            "POST", &analysis_path, &h.token,
+            "POST",
+            &analysis_path,
+            &h.token,
             Some(json!({"goal":"Find the hidden late message","reanalysis_of":null})),
         ),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
 
     let search_path = format!("{analysis_path}/observations/search?q=ULTIMAMENSAGEMUNICA&limit=10");
     let (status, page) = invoke(
         h.router.clone(),
         json_request("GET", &search_path, &h.token, None),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page["searched_entire_frozen_revision"], true);
     assert_eq!(page["results_establish_truth"], false);
@@ -145,19 +164,25 @@ async fn searches_all_frozen_fragments_not_only_first_256() {
     let (status, again) = invoke(
         h.router.clone(),
         json_request("GET", &search_path, &h.token, None),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page, again);
 
     let after = attach_historical_source(
-        &h, "later.txt", "Beto", "01/01/2026, 11:01 - Beto: DEPOISCONGELAMENTO\n",
-    ).await;
+        &h,
+        "later.txt",
+        "Beto",
+        "01/01/2026, 11:01 - Beto: DEPOISCONGELAMENTO\n",
+    )
+    .await;
     assert_ne!(before, after);
     let after_path = format!("{analysis_path}/observations/search?q=DEPOISCONGELAMENTO");
     let (status, frozen_result) = invoke(
         h.router.clone(),
         json_request("GET", &after_path, &h.token, None),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(frozen_result["results"].as_array().unwrap().len(), 0);
 
@@ -167,19 +192,29 @@ async fn searches_all_frozen_fragments_not_only_first_256() {
     let (status, _) = invoke(
         h.router.clone(),
         json_request(
-            "POST", &second_path, &h.token,
+            "POST",
+            &second_path,
+            &h.token,
             Some(json!({"goal":"Use the updated scope","reanalysis_of":analysis})),
         ),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
     let (status, updated_result) = invoke(
         h.router.clone(),
         json_request(
-            "GET", &format!("{second_path}/observations/search?q=DEPOISCONGELAMENTO"), &h.token, None,
+            "GET",
+            &format!("{second_path}/observations/search?q=DEPOISCONGELAMENTO"),
+            &h.token,
+            None,
         ),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(updated_result["results"][0]["document_id"], after.to_string());
+    assert_eq!(
+        updated_result["results"][0]["document_id"],
+        after.to_string()
+    );
 }
 
 #[tokio::test]
@@ -188,41 +223,67 @@ async fn search_rejects_invalid_requests_and_does_not_leak_analyses() {
     let situation_path = format!("/v1/workspaces/{}/situations/{}", h.workspace, h.situation);
     let (status, _) = invoke(
         h.router.clone(),
-        json_request("POST", &situation_path, &h.token, Some(json!({"focus":"Access isolation"}))),
-    ).await;
+        json_request(
+            "POST",
+            &situation_path,
+            &h.token,
+            Some(json!({"focus":"Access isolation"})),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
     let analysis = Uuid::new_v4();
     let path = format!("{situation_path}/analysis-snapshots/{analysis}");
     let (status, _) = invoke(
         h.router.clone(),
         json_request(
-            "POST", &path, &h.token,
+            "POST",
+            &path,
+            &h.token,
             Some(json!({"goal":"Authorized retrieval","reanalysis_of":null})),
         ),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
 
     for bad in ["q=---", "q=foo&limit=26", "q=foo&limit=0", "q=foo%0Abar"] {
         let (status, _) = invoke(
             h.router.clone(),
-            json_request("GET", &format!("{path}/observations/search?{bad}"), &h.token, None),
-        ).await;
+            json_request(
+                "GET",
+                &format!("{path}/observations/search?{bad}"),
+                &h.token,
+                None,
+            ),
+        )
+        .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     }
     let (status, _) = invoke(
         h.router.clone(),
         json_request(
             "GET",
-            &format!("{situation_path}/analysis-snapshots/{}/observations/search?q=foo", Uuid::new_v4()),
-            &h.token, None,
+            &format!(
+                "{situation_path}/analysis-snapshots/{}/observations/search?q=foo",
+                Uuid::new_v4()
+            ),
+            &h.token,
+            None,
         ),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     let other = setup().await;
     let (status, _) = invoke(
         h.router.clone(),
-        json_request("GET", &format!("{path}/observations/search?q=foo"), &other.token, None),
-    ).await;
+        json_request(
+            "GET",
+            &format!("{path}/observations/search?q=foo"),
+            &other.token,
+            None,
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }

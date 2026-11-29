@@ -264,7 +264,16 @@ async fn withdraw_in(
     .rows_affected()
         == 1;
     if !inserted {
-        verify_withdrawal_replay(tx, workspace, situation, relationship, author, input, replacement).await?;
+        verify_withdrawal_replay(
+            tx,
+            workspace,
+            situation,
+            relationship,
+            author,
+            input,
+            replacement,
+        )
+        .await?;
     }
     Ok(inserted)
 }
@@ -306,13 +315,33 @@ pub async fn correct(
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, false).await?;
-    validate_withdrawal(&mut tx, workspace, situation, relationship, author, &withdrawal).await?;
-    let created =
-        super::record_scoped_relationship_in(&mut tx, workspace, situation, &replacement, scope, None)
-            .await?;
+    validate_withdrawal(
+        &mut tx,
+        workspace,
+        situation,
+        relationship,
+        author,
+        &withdrawal,
+    )
+    .await?;
+    let created = super::record_scoped_relationship_in(
+        &mut tx,
+        workspace,
+        situation,
+        &replacement,
+        scope,
+        None,
+    )
+    .await?;
     if !created {
         verify_withdrawal_replay(
-            &mut tx, workspace, situation, relationship, author, &withdrawal, Some(replacement_id),
+            &mut tx,
+            workspace,
+            situation,
+            relationship,
+            author,
+            &withdrawal,
+            Some(replacement_id),
         )
         .await?;
         tx.commit().await?;
@@ -446,7 +475,11 @@ pub async fn lineage(
     tx.commit().await?;
     Ok(Lineage {
         relationship_id: relationship,
-        predecessors: paths.predecessors.into_iter().map(Transition::from).collect(),
+        predecessors: paths
+            .predecessors
+            .into_iter()
+            .map(Transition::from)
+            .collect(),
         successors: paths.successors.into_iter().map(Transition::from).collect(),
         truncated: paths.predecessors_truncated || paths.successors_truncated,
         predecessors_truncated: paths.predecessors_truncated,

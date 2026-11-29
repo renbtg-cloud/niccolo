@@ -221,9 +221,11 @@ pub async fn append_followup_plan(
     steps: &[StepInput],
     completed_revision: i64,
 ) -> Result<bool, ControllerError> {
-    Ok(create_plan_checked(pool, scope, actor, steps, Some(completed_revision))
-        .await?
-        .is_some())
+    Ok(
+        create_plan_checked(pool, scope, actor, steps, Some(completed_revision))
+            .await?
+            .is_some(),
+    )
 }
 
 async fn create_plan_checked(
@@ -244,15 +246,17 @@ async fn create_plan_checked(
     }
     let rev = match view_plan(&mut tx, scope, &state, budget).await {
         Ok(view) => {
-            if completed_revision.is_some_and(|revision| {
-                view.plan_revision != revision || !view.complete
-            }) {
+            if completed_revision
+                .is_some_and(|revision| view.plan_revision != revision || !view.complete)
+            {
                 return Ok(None);
             }
             if view.steps.iter().any(|step| step.state == "STARTED") {
                 return Err(ControllerError::StateConflict);
             }
-            view.plan_revision.checked_add(1).ok_or(ControllerError::Invalid)?
+            view.plan_revision
+                .checked_add(1)
+                .ok_or(ControllerError::Invalid)?
         }
         Err(ControllerError::Invisible) if completed_revision.is_none() => 1,
         Err(error) => return Err(error),
@@ -397,15 +401,17 @@ async fn view_plan(
     .await?;
     let steps: Vec<StepView> = rows
         .into_iter()
-        .map(|(step_id, ordinal, kind, label, requires_human, state, depends_on)| StepView {
-            step_id,
-            ordinal,
-            kind,
-            label,
-            requires_human,
-            depends_on,
-            state: state.unwrap_or_else(|| "PENDING".into()),
-        })
+        .map(
+            |(step_id, ordinal, kind, label, requires_human, state, depends_on)| StepView {
+                step_id,
+                ordinal,
+                kind,
+                label,
+                requires_human,
+                depends_on,
+                state: state.unwrap_or_else(|| "PENDING".into()),
+            },
+        )
         .collect();
     let state: BTreeMap<Uuid, &str> = steps
         .iter()
@@ -415,17 +421,14 @@ async fn view_plan(
         .iter()
         .filter(|s| {
             s.state == "PENDING"
-                && s.depends_on.iter().all(|d| {
-                    matches!(
-                        state.get(d).copied(),
-                        Some("SUCCEEDED" | "SKIPPED")
-                    )
-                })
+                && s.depends_on
+                    .iter()
+                    .all(|d| matches!(state.get(d).copied(), Some("SUCCEEDED" | "SKIPPED")))
         })
         .map(|s| s.step_id)
         .collect::<Vec<_>>();
-    let waiting_for_human =
-        steps.iter().any(|s| s.state == "WAITING_FOR_HUMAN") || operation_state == "WAITING_FOR_HUMAN";
+    let waiting_for_human = steps.iter().any(|s| s.state == "WAITING_FOR_HUMAN")
+        || operation_state == "WAITING_FOR_HUMAN";
     let complete = steps
         .iter()
         .all(|s| matches!(s.state.as_str(), "SUCCEEDED" | "SKIPPED"));
@@ -487,7 +490,8 @@ async fn start_step_checked(
     expected_revision: Option<i64>,
 ) -> Result<ControllerView, ControllerError> {
     let mut tx = scoped(pool, scope.workspace, false).await?;
-    let (operation_state, step_budget, version) = read_operation_state(&mut tx, scope, true).await?;
+    let (operation_state, step_budget, version) =
+        read_operation_state(&mut tx, scope, true).await?;
     let before = view_plan(&mut tx, scope, &operation_state, step_budget).await?;
     check_step_start(&before, step, expected_revision)?;
     if operation_state == "QUEUED" {
@@ -518,7 +522,8 @@ pub async fn finish_step(
         return Err(ControllerError::Invalid);
     }
     let mut tx = scoped(pool, scope.workspace, false).await?;
-    let (operation_state, step_budget, version) = read_operation_state(&mut tx, scope, true).await?;
+    let (operation_state, step_budget, version) =
+        read_operation_state(&mut tx, scope, true).await?;
     let before = view_plan(&mut tx, scope, &operation_state, step_budget).await?;
     let s = before
         .steps
@@ -610,7 +615,9 @@ async fn recorded_human_resolution(
     let Some((saved_step, saved_actor, saved_decision, saved_text, state, revision)) = row else {
         return Ok(None);
     };
-    if saved_step != step || saved_actor != actor || saved_decision != decision
+    if saved_step != step
+        || saved_actor != actor
+        || saved_decision != decision
         || saved_text != response_text.trim()
     {
         return Err(ControllerError::StateConflict);
@@ -641,7 +648,13 @@ pub async fn resolve_human_boundary(
         // A replay does not need to regenerate the proposed plan.
         let mut tx = scoped(pool, scope.workspace, true).await?;
         let recorded = recorded_human_resolution(
-            &mut tx, scope, step, response_id, actor, decision, response_text,
+            &mut tx,
+            scope,
+            step,
+            response_id,
+            actor,
+            decision,
+            response_text,
         )
         .await?;
         tx.commit().await?;
@@ -653,7 +666,11 @@ pub async fn resolve_human_boundary(
         let input = bff_operations::input(pool, scope).await?;
         let intent = crate::agentic_policy::intent_from_operation_input(&input);
         let steps = crate::agentic_policy::plan_for_intent(
-            pool, scope.workspace, scope.situation, analysis, intent,
+            pool,
+            scope.workspace,
+            scope.situation,
+            analysis,
+            intent,
         )
         .await
         .map_err(|_| ControllerError::Invalid)?;
@@ -665,7 +682,13 @@ pub async fn resolve_human_boundary(
     let mut tx = scoped(pool, scope.workspace, false).await?;
     let (state, budget, version) = read_operation_state(&mut tx, scope, true).await?;
     if let Some(recorded) = recorded_human_resolution(
-        &mut tx, scope, step, response_id, actor, decision, response_text,
+        &mut tx,
+        scope,
+        step,
+        response_id,
+        actor,
+        decision,
+        response_text,
     )
     .await?
     {
@@ -687,11 +710,18 @@ pub async fn resolve_human_boundary(
         return Err(ControllerError::StateConflict);
     }
     let plan_revision = if replacement.is_some() {
-        before.plan_revision.checked_add(1).ok_or(ControllerError::Invalid)?
+        before
+            .plan_revision
+            .checked_add(1)
+            .ok_or(ControllerError::Invalid)?
     } else {
         before.plan_revision
     };
-    let operation_state = if decision == "STOP" { "CANCELLED" } else { "RUNNING" };
+    let operation_state = if decision == "STOP" {
+        "CANCELLED"
+    } else {
+        "RUNNING"
+    };
     let inserted = sqlx::query(
         "INSERT INTO niccolo.agentic_human_responses
              (workspace_id,situation_id,operation_id,plan_revision,step_id,response_id,
@@ -737,7 +767,11 @@ pub async fn resolve_human_boundary(
     }
     if decision == "STOP" {
         bff_operations::cancel_in(
-            &mut tx, scope, version, actor, "human stopped agentic continuation",
+            &mut tx,
+            scope,
+            version,
+            actor,
+            "human stopped agentic continuation",
         )
         .await?;
     } else {
@@ -851,7 +885,10 @@ mod human_boundary_input_tests {
         assert!(human_boundary_input_valid("STOP", "  "));
         assert!(!human_boundary_input_valid("CONTINUE", ""));
         assert!(!human_boundary_input_valid("REPLAN", "  "));
-        assert!(human_boundary_input_valid("CONTINUE", "Please include another source"));
+        assert!(human_boundary_input_valid(
+            "CONTINUE",
+            "Please include another source"
+        ));
         assert!(!human_boundary_input_valid("UNKNOWN", "yes"));
         assert!(!human_boundary_input_valid("STOP", &"x".repeat(4097)));
         for decision in ["CONTINUE", "STOP", "REPLAN"] {

@@ -128,10 +128,12 @@ impl ResultBasis {
             .iter()
             .filter_map(|report| {
                 let replacement_report_id = report.withdrawal.replacement_report_id?;
-                newly_withdrawn.contains(&report.report_id).then_some(ReportReplacement {
-                    withdrawn_report_id: report.report_id,
-                    replacement_report_id,
-                })
+                newly_withdrawn
+                    .contains(&report.report_id)
+                    .then_some(ReportReplacement {
+                        withdrawn_report_id: report.report_id,
+                        replacement_report_id,
+                    })
             })
             .collect()
     }
@@ -359,7 +361,8 @@ pub async fn difference(
             &current_result.unavailable_report_ids,
             &prior_result.unavailable_report_ids,
         ),
-        selected_report_replacements: current_result.replacements_for(&selected_reports_newly_withdrawn),
+        selected_report_replacements: current_result
+            .replacements_for(&selected_reports_newly_withdrawn),
         selected_reports_newly_withdrawn,
         selected_reports_no_longer_withdrawn: difference_for_retained(
             &prior_result.withdrawn_report_ids,

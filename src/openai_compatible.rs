@@ -3,7 +3,10 @@
 //! The core stays provider-neutral. The runtime path uses the native TLS
 //! adapter from model_adapter. The curl adapter remains only as a compatibility
 //! implementation and test oracle while the native path is validated.
-use crate::model_adapter::{ModelError, ModelFuture, ModelRequest, OpenAiCompatibleModel, ReasoningModel, MAX_HTTP_RESPONSE_BYTES, parse_openai_envelope};
+use crate::model_adapter::{
+    MAX_HTTP_RESPONSE_BYTES, ModelError, ModelFuture, ModelRequest, OpenAiCompatibleModel,
+    ReasoningModel, parse_openai_envelope,
+};
 use serde_json::{Value, json};
 use std::{
     fs::{self, OpenOptions},
@@ -157,7 +160,6 @@ impl CurlOpenAiCompatibleModel {
         }
         body
     }
-
 }
 
 fn private_temp(prefix: &str, bytes: &[u8]) -> Result<PathBuf, ModelError> {
@@ -192,7 +194,10 @@ fn bounded_curl_output(mut command: Command) -> Result<(ExitStatus, Vec<u8>), Mo
     let mut output = Vec::new();
     // The write-out suffix consists of a newline and three HTTP status digits.
     let max_output = MAX_HTTP_RESPONSE_BYTES + 4;
-    let read = child.stdout.take().expect("stdout requested as a pipe")
+    let read = child
+        .stdout
+        .take()
+        .expect("stdout requested as a pipe")
         .take(max_output + 1)
         .read_to_end(&mut output);
     if read.is_err() || output.len() as u64 > max_output {
@@ -203,7 +208,8 @@ fn bounded_curl_output(mut command: Command) -> Result<(ExitStatus, Vec<u8>), Mo
             Ok(_) => return Err(ModelError::ResponseTooLarge),
         }
     }
-    let status = child.wait()
+    let status = child
+        .wait()
         .map_err(|error| ModelError::Provider(format!("curl wait failed: {error}")))?;
     Ok((status, output))
 }
@@ -245,24 +251,24 @@ impl ReasoningModel for CurlOpenAiCompatibleModel {
             let output = tokio::task::spawn_blocking(move || {
                 let mut command = Command::new(curl);
                 command.args([
-                        "--disable",
-                        "--globoff",
-                        "--silent",
-                        "--fail",
-                        "--write-out",
-                        "\n%{http_code}",
-                        "--max-time",
-                        &max_time,
-                        "--connect-timeout",
-                        &connect_time,
-                        "--request",
-                        "POST",
-                        "--header",
-                        &header_arg,
-                        "--data-binary",
-                        &body_arg,
-                        &endpoint,
-                    ]);
+                    "--disable",
+                    "--globoff",
+                    "--silent",
+                    "--fail",
+                    "--write-out",
+                    "\n%{http_code}",
+                    "--max-time",
+                    &max_time,
+                    "--connect-timeout",
+                    &connect_time,
+                    "--request",
+                    "POST",
+                    "--header",
+                    &header_arg,
+                    "--data-binary",
+                    &body_arg,
+                    &endpoint,
+                ]);
                 let result = bounded_curl_output(command);
                 remove_private(&body_path);
                 remove_private(&header_path);
@@ -271,10 +277,14 @@ impl ReasoningModel for CurlOpenAiCompatibleModel {
             .await
             .map_err(|e| ModelError::Provider(format!("curl task failed: {e}")))??;
             let (exit, output) = output;
-            let (body, status) = output.iter().rposition(|byte| *byte == b'\n')
+            let (body, status) = output
+                .iter()
+                .rposition(|byte| *byte == b'\n')
                 .map(|index| (&output[..index], &output[index + 1..]))
                 .unwrap_or((&[], &[]));
-            let status = std::str::from_utf8(status).ok().and_then(|s| s.parse::<u16>().ok());
+            let status = std::str::from_utf8(status)
+                .ok()
+                .and_then(|s| s.parse::<u16>().ok());
             if let Some(code) = status.filter(|code| (300..=599).contains(code)) {
                 return Err(ModelError::HttpStatus(code));
             }
@@ -328,7 +338,11 @@ mod tests {
         let config = config("https://provider.invalid/v1".into());
         let native = config.native_model().unwrap();
         let curl = CurlOpenAiCompatibleModel::new(config.clone()).unwrap();
-        for debug in [format!("{config:?}"), format!("{native:?}"), format!("{curl:?}")] {
+        for debug in [
+            format!("{config:?}"),
+            format!("{native:?}"),
+            format!("{curl:?}"),
+        ] {
             assert!(!debug.contains("secret-test-key"));
             assert!(!debug.contains("provider.invalid"));
             assert!(debug.contains("mock-model"));
@@ -385,7 +399,12 @@ mod tests {
             "choices":[{"message":{"content":"{\"purpose\":\"SYNTHESIZE\",\"status\":\"ok\",\"niccolo_artifact\":{\"answer_text\":\"A\",\"coverage_note\":\"B\",\"claims\":[]}}"}}],
             "usage":{"prompt_tokens":17,"completion_tokens":11}
         });
-        let response = parse_openai_envelope(envelope.to_string().as_bytes(), "mock-compatible", "mock-model").unwrap();
+        let response = parse_openai_envelope(
+            envelope.to_string().as_bytes(),
+            "mock-compatible",
+            "mock-model",
+        )
+        .unwrap();
         assert_eq!(response.prompt_tokens, Some(17));
         assert_eq!(response.completion_tokens, Some(11));
         assert_eq!(response.effective_model.as_deref(), Some("effective-model"));
@@ -474,7 +493,9 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
-            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut request_bytes = [0; 8192];
             assert!(socket.read(&mut request_bytes).unwrap() > 0);
             let body = vec![b'x'; (MAX_HTTP_RESPONSE_BYTES + 128) as usize];
@@ -482,7 +503,8 @@ mod tests {
                 socket,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
-            ).unwrap();
+            )
+            .unwrap();
             let _ = socket.write_all(&body);
         });
         let model = CurlOpenAiCompatibleModel::new(config(format!("http://{address}/v1"))).unwrap();
@@ -497,7 +519,9 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
-            socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut request_bytes = [0; 8192];
             assert!(socket.read(&mut request_bytes).unwrap() > 0);
             let body = "private evidence echoed by upstream";
@@ -514,5 +538,4 @@ mod tests {
         server.join().unwrap();
         assert_eq!(error.to_string(), "model invocation failed: HTTP 429");
     }
-
 }

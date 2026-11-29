@@ -1,4 +1,6 @@
-use super::{Setup, StatusCode, Uuid, Value, authz, case_row, invoke, json, request, setup_with_focus};
+use super::{
+    Setup, StatusCode, Uuid, Value, authz, case_row, invoke, json, request, setup_with_focus,
+};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
@@ -330,7 +332,10 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(witness_changes.len(), 1);
     assert_eq!(witness_changes[0]["witness_actor_id"], json!(nina));
     assert!(witness_changes[0]["prior"].get("exposure").is_none());
-    assert_eq!(witness_changes[0]["current"]["exposure"]["record_id"], reviews[1]["exposure_record_id"]);
+    assert_eq!(
+        witness_changes[0]["current"]["exposure"]["record_id"],
+        reviews[1]["exposure_record_id"]
+    );
     assert_eq!(
         witness_changes[0]["prior"]["disposition"],
         "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF"
@@ -494,25 +499,40 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     );
     let (status, cycle_checks) = invoke(
         case.router.clone(),
-        request("POST", &next_path, &case.token, Some(json!({
-            "conclusion_object_id": driver, "reviews": reviews,
-            "artifact_relationship_ids": [origin_link, backward_link]
-        }))),
-    ).await;
+        request(
+            "POST",
+            &next_path,
+            &case.token,
+            Some(json!({
+                "conclusion_object_id": driver, "reviews": reviews,
+                "artifact_relationship_ids": [origin_link, backward_link]
+            })),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{cycle_checks}");
     assert!(cycle_checks["checks"].as_array().unwrap().contains(&json!({
         "kind":"CHECK_CIRCULAR_DERIVATION", "relationship_ids":cycle,
     })));
     let cyclic_omission = invoke(
         case.router.clone(),
-        request("POST", &omission_path, &case.token, Some(json!({
-            "comparison":{"conclusion_object_id":driver,"reviews":reviews,
-                "artifact_relationship_ids":[origin_link,backward_link]},
-            "omit_relationship_ids":[backward_link]
-        }))),
-    ).await;
+        request(
+            "POST",
+            &omission_path,
+            &case.token,
+            Some(json!({
+                "comparison":{"conclusion_object_id":driver,"reviews":reviews,
+                    "artifact_relationship_ids":[origin_link,backward_link]},
+                "omit_relationship_ids":[backward_link]
+            })),
+        ),
+    )
+    .await;
     assert_eq!(cyclic_omission.0, StatusCode::OK, "{}", cyclic_omission.1);
-    assert_eq!(cyclic_omission.1["omissions"][0]["changes"]["circular_relationships_removed"], json!(cycle));
+    assert_eq!(
+        cyclic_omission.1["omissions"][0]["changes"]["circular_relationships_removed"],
+        json!(cycle)
+    );
     let pre_correction_id = Uuid::new_v4();
     let replacement_id = Uuid::new_v4();
     let relation_input = json!({
@@ -560,9 +580,13 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert!(ids(&before_correction).contains(&json!(pre_correction_id)));
     assert!(!ids(&before_correction).contains(&json!(replacement_id)));
     assert!(ids(&at_correction).contains(&json!(replacement_id)));
-    let corrected_relationship = case_row(&at_correction, "records", "relationship_id", replacement_id);
+    let corrected_relationship =
+        case_row(&at_correction, "records", "relationship_id", replacement_id);
     assert_eq!(corrected_relationship["available_on"], "2026-11-25");
-    assert_eq!(corrected_relationship["replaces_relationship_id"], json!(pre_correction_id));
+    assert_eq!(
+        corrected_relationship["replaces_relationship_id"],
+        json!(pre_correction_id)
+    );
     assert!(!ids(&at_correction).contains(&json!(pre_correction_id)));
     let mut before_reviews = reviews.clone();
     for review in &mut before_reviews {
@@ -570,37 +594,66 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     }
     let (status, correction_delta) = invoke(
         case.router.clone(),
-        request("POST", &cutoff_path, &case.token, Some(json!({
-            "comparison":{"conclusion_object_id":driver,"reviews":before_reviews,
-                "artifact_relationship_ids":[pre_correction_id]},
-            "later_known_through":"2026-11-25"
-        }))),
-    ).await;
+        request(
+            "POST",
+            &cutoff_path,
+            &case.token,
+            Some(json!({
+                "comparison":{"conclusion_object_id":driver,"reviews":before_reviews,
+                    "artifact_relationship_ids":[pre_correction_id]},
+                "later_known_through":"2026-11-25"
+            })),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{correction_delta}");
-    assert_eq!(correction_delta["changes"]["recorded_derivation_replacements"], json!([{
-        "withdrawn_relationship_id":pre_correction_id,"replacement_relationship_id":replacement_id
-    }]));
+    assert_eq!(
+        correction_delta["changes"]["recorded_derivation_replacements"],
+        json!([{
+            "withdrawn_relationship_id":pre_correction_id,"replacement_relationship_id":replacement_id
+        }])
+    );
     let dated = Uuid::new_v4();
     let mut dated_input = relation_input.clone();
     dated_input["available_on"] = json!("2026-11-26");
-    case.case_request(&format!("artifact-relationships/{dated}"), Some(dated_input)).await;
+    case.case_request(
+        &format!("artifact-relationships/{dated}"),
+        Some(dated_input),
+    )
+    .await;
     let (status, before_assertion) = compare(&reviews, &[dated]).await;
     assert_eq!(status, StatusCode::OK, "{before_assertion}");
-    assert_eq!(before_assertion["unavailable_artifact_relationship_ids"], json!([dated]));
-    assert_eq!(before_assertion["selected_artifact_relationships"], json!([]));
+    assert_eq!(
+        before_assertion["unavailable_artifact_relationship_ids"],
+        json!([dated])
+    );
+    assert_eq!(
+        before_assertion["selected_artifact_relationships"],
+        json!([])
+    );
     let (status, at_assertion) = compare(&later_inputs, &[dated]).await;
     assert_eq!(status, StatusCode::OK, "{at_assertion}");
-    assert_eq!(at_assertion["selected_artifact_relationships"][0]["relationship_id"], json!(dated));
-    assert_eq!(at_assertion["selected_artifact_relationships"][0]["available_on"], "2026-11-26");
-    let before_assertion_discovery = case.case_request(
-        &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),
-        None,
-    ).await;
+    assert_eq!(
+        at_assertion["selected_artifact_relationships"][0]["relationship_id"],
+        json!(dated)
+    );
+    assert_eq!(
+        at_assertion["selected_artifact_relationships"][0]["available_on"],
+        "2026-11-26"
+    );
+    let before_assertion_discovery = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),
+            None,
+        )
+        .await;
     assert!(!ids(&before_assertion_discovery).contains(&json!(dated)));
-    let at_assertion_discovery = case.case_request(
-        &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-26"),
-        None,
-    ).await;
+    let at_assertion_discovery = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-26"),
+            None,
+        )
+        .await;
     assert!(ids(&at_assertion_discovery).contains(&json!(dated)));
     let snapshot_path = format!("{path}/snapshots/{saved_id}");
     let snapshot_suffix = format!("{review_path}/shared-origins/snapshots/{saved_id}");
@@ -885,21 +938,34 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     replacement["encountered_source"] = json!({"object_id":paper,"representation_id":paper_rep});
     let correction = json!({"replacement_record_id":corrected_id,"rationale":"The witness named the newspaper rather than the forwarded copy.","replacement":replacement});
     let correction_uri = format!(
-        "/v1/workspaces/{}/situations/{}/{original_path}/correct", case.workspace, case.situation
+        "/v1/workspaces/{}/situations/{}/{original_path}/correct",
+        case.workspace, case.situation
     );
     let unrelated_record = Uuid::new_v4();
-    case.case_request(&format!("epistemic/public-prominence/{unrelated_record}"), Some(replacement.clone())).await;
+    case.case_request(
+        &format!("epistemic/public-prominence/{unrelated_record}"),
+        Some(replacement.clone()),
+    )
+    .await;
     let mut attempted_reuse = correction.clone();
     attempted_reuse["replacement_record_id"] = json!(unrelated_record);
     let (status, _) = invoke(
-        case.router.clone(), request("POST", &correction_uri, &case.token, Some(attempted_reuse)),
-    ).await;
+        case.router.clone(),
+        request("POST", &correction_uri, &case.token, Some(attempted_reuse)),
+    )
+    .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let untouched = case.case_request(&format!("{original_path}?known_through=2026-11-26"), None).await;
+    let untouched = case
+        .case_request(&format!("{original_path}?known_through=2026-11-26"), None)
+        .await;
     assert!(untouched.get("withdrawal").is_none());
-    case.case_request(&format!("epistemic/public-prominence/{unrelated_record}/withdraw"), Some(json!({
-        "available_on":"2026-11-26", "rationale":"The separate duplicate report was withdrawn."
-    }))).await;
+    case.case_request(
+        &format!("epistemic/public-prominence/{unrelated_record}/withdraw"),
+        Some(json!({
+            "available_on":"2026-11-26", "rationale":"The separate duplicate report was withdrawn."
+        })),
+    )
+    .await;
     case.case_request(
         &format!("{original_path}/correct"),
         Some(correction.clone()),
@@ -913,8 +979,10 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .await
         .unwrap();
     let (status, _) = invoke(
-        case.router.clone(), request("POST", &correction_uri, &other, Some(correction.clone())),
-    ).await;
+        case.router.clone(),
+        request("POST", &correction_uri, &other, Some(correction.clone())),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let before_correction = case
         .case_request(&format!("{original_path}?known_through=2026-11-25"), None)
@@ -933,20 +1001,38 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .await;
     assert_eq!(new["replaces_record_id"], json!(original_id));
     assert_eq!(new["encountered_source"], replacement["encountered_source"]);
-    let history = case.case_request(
-        &format!("{corrected_path}/correction-history?known_through=2026-11-26"), None,
-    ).await;
-    assert_eq!(history["predecessors"][0]["prior_version_id"], json!(original_id));
-    assert_eq!(history["predecessors"][0]["rationale"], correction["rationale"]);
+    let history = case
+        .case_request(
+            &format!("{corrected_path}/correction-history?known_through=2026-11-26"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        history["predecessors"][0]["prior_version_id"],
+        json!(original_id)
+    );
+    assert_eq!(
+        history["predecessors"][0]["rationale"],
+        correction["rationale"]
+    );
     assert_eq!(history["successors"], json!([]));
-    let before = case.case_request(
-        &format!("{original_path}/correction-history?known_through=2026-11-25"), None,
-    ).await;
+    let before = case
+        .case_request(
+            &format!("{original_path}/correction-history?known_through=2026-11-25"),
+            None,
+        )
+        .await;
     assert_eq!(before["successors"], json!([]));
-    let terminal = case.case_request(
-        &format!("{exposure_item}/correction-history?known_through=2026-11-25"), None,
-    ).await;
-    assert_eq!(terminal["terminal_withdrawal"]["rationale"], withdrawal["rationale"]);
+    let terminal = case
+        .case_request(
+            &format!("{exposure_item}/correction-history?known_through=2026-11-25"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        terminal["terminal_withdrawal"]["rationale"],
+        withdrawal["rationale"]
+    );
     let mut selected_old_exposure = later_inputs.clone();
     selected_old_exposure[1]["exposure_record_id"] = json!(original_id);
     let (status, suggestions) = next(&selected_old_exposure).await;

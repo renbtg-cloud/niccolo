@@ -1,10 +1,10 @@
 #![cfg(feature = "pg-integration")]
 
 use niccolo_evidence::{
-    analysis_structure::AnalysisScope,
-    actors, adversarial_dossier, analysis_snapshot, authz, collection_provenance, decision_points,
-    decision_readiness, hypothesis_portfolio, integrity_scope, investigation_policy,
-    reasoning_packet, reasoning_updates, source_scope, temporal_state,
+    actors, adversarial_dossier, analysis_snapshot, analysis_structure::AnalysisScope, authz,
+    collection_provenance, decision_points, decision_readiness, hypothesis_portfolio,
+    integrity_scope, investigation_policy, reasoning_packet, reasoning_updates, source_scope,
+    temporal_state,
 };
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -44,11 +44,13 @@ async fn seed(admin: &PgPool) -> Seed {
         .execute(admin)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO niccolo.workspaces(workspace_id,label) VALUES($1,'law-firm-capabilities')")
-        .bind(s.workspace)
-        .execute(admin)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO niccolo.workspaces(workspace_id,label) VALUES($1,'law-firm-capabilities')",
+    )
+    .bind(s.workspace)
+    .execute(admin)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO niccolo.situations(workspace_id,situation_id,focus,created_by_principal_id,current_revision) VALUES($1,$2,'Investigate competing explanations',$3,1)")
         .bind(s.workspace)
         .bind(s.situation)
@@ -75,7 +77,6 @@ async fn seed(admin: &PgPool) -> Seed {
         .unwrap();
     s
 }
-
 
 async fn attach_source_with_speaker(
     admin: &PgPool,
@@ -274,7 +275,8 @@ async fn hypothesis_portfolio_keeps_predictions_relations_and_human_steering() {
                 rationale: "Observed outputs favor one actor.".into(),
                 predictions: vec![reasoning_updates::UpdateHypothesisPrediction {
                     prediction_id: prediction,
-                    expected_observation: "Changing configuration changes the output pattern.".into(),
+                    expected_observation: "Changing configuration changes the output pattern."
+                        .into(),
                     direction: "SUPPORT".into(),
                     rationale: "A configuration-sensitive shift supports this explanation.".into(),
                 }],
@@ -313,9 +315,12 @@ async fn hypothesis_portfolio_keeps_predictions_relations_and_human_steering() {
             .unwrap();
         assert_eq!(first.latest_status, "LIVE");
         assert_eq!(first.predictions[0].prediction_id, prediction);
-        assert!(first.relations.iter().any(|x| {
-            x.other_interpretation_id == h2 && x.relation == "CAN_COEXIST"
-        }));
+        assert!(
+            first
+                .relations
+                .iter()
+                .any(|x| { x.other_interpretation_id == h2 && x.relation == "CAN_COEXIST" })
+        );
         assert!(!before.forced_single_winner);
         assert!(!before.portfolio_establishes_truth);
 
@@ -390,7 +395,9 @@ async fn temporal_state_keeps_formal_authority_separate_from_practical_influence
                 qualification: "INFERRED".into(),
                 evidence_id: None,
                 contribution_id: None,
-                rationale: "Multiple threads show proposals later adopted; influence remains inferential.".into(),
+                rationale:
+                    "Multiple threads show proposals later adopted; influence remains inferential."
+                        .into(),
             },
         )
         .await
@@ -398,15 +405,21 @@ async fn temporal_state_keeps_formal_authority_separate_from_practical_influence
 
         let state = temporal_state::list(&app, scope).await.unwrap();
         assert!(state.iter().any(|x| x.assertion_type == "FORMAL_AUTHORITY"));
-        assert!(state.iter().any(|x| x.assertion_type == "PRACTICAL_INFLUENCE"));
+        assert!(
+            state
+                .iter()
+                .any(|x| x.assertion_type == "PRACTICAL_INFLUENCE")
+        );
         assert!(state.iter().all(|x| !x.assertion_establishes_truth));
 
         let packet = reasoning_packet::build(&app, scope).await.unwrap();
         assert_eq!(packet.temporal_assertions.len(), 2);
-        assert!(packet
-            .temporal_assertions
-            .iter()
-            .any(|x| x.qualification == "INFERRED"));
+        assert!(
+            packet
+                .temporal_assertions
+                .iter()
+                .any(|x| x.qualification == "INFERRED")
+        );
     })
     .await;
 }
@@ -431,7 +444,8 @@ async fn source_scope_keeps_uncollected_unavailable_and_unknown_distinct() {
                 source_family: "Personal mobile messages".into(),
                 collection_status: "EXPECTED_NOT_REQUESTED".into(),
                 scope_description: "Messages potentially relevant to the review.".into(),
-                reason: "Collector declared that personal mobile messages were never collected.".into(),
+                reason: "Collector declared that personal mobile messages were never collected."
+                    .into(),
                 collector_label: Some("Elias".into()),
                 date_scope: Some("2026-01-01..2026-05-31".into()),
                 assertion_kind: "HUMAN_ASSERTION".into(),
@@ -545,7 +559,10 @@ async fn collection_provenance_preserves_roles_without_creating_trust() {
 
         let packet = reasoning_packet::build(&app, scope).await.unwrap();
         assert_eq!(packet.collection_events.len(), 1);
-        assert_eq!(packet.collection_events[0].output_evidence_id, Some(evidence));
+        assert_eq!(
+            packet.collection_events[0].output_evidence_id,
+            Some(evidence)
+        );
     })
     .await;
 }
@@ -594,7 +611,9 @@ async fn decision_readiness_can_stop_bounded_investigation_without_omniscience()
                 option_id: Uuid::new_v4(),
                 ordinal: 2,
                 text: "Apply the bounded consequence supported by the current record".into(),
-                tradeoff_note: Some("Must be revisited if material counterevidence appears.".into()),
+                tradeoff_note: Some(
+                    "Must be revisited if material counterevidence appears.".into(),
+                ),
             },
             s.principal,
         )
@@ -612,11 +631,13 @@ async fn decision_readiness_can_stop_bounded_investigation_without_omniscience()
                 decision_id: decision,
                 subject_label: "Kessler".into(),
                 readiness: "READY".into(),
-                rationale: "The current record is sufficient for this bounded human decision.".into(),
+                rationale: "The current record is sufficient for this bounded human decision."
+                    .into(),
                 unresolved_unknowns: "Personal mobile messages remain uncollected.".into(),
                 reversal_conditions: vec![decision_readiness::ReversalConditionInput {
                     condition_id: reversal,
-                    condition_text: "A contemporaneous message showing contrary authorization.".into(),
+                    condition_text: "A contemporaneous message showing contrary authorization."
+                        .into(),
                     impact: "MAY_REVERSE".into(),
                     acquisition_note: Some("Reanalyse before acting if recovered.".into()),
                 }],
@@ -768,7 +789,6 @@ async fn old_niccolo_can_be_a_frozen_observable_actor_without_introspection() {
     .await;
 }
 
-
 #[tokio::test]
 async fn adversarial_dossier_packages_review_state_without_claiming_verdict() {
     let (admin, app) = pools().await;
@@ -789,7 +809,8 @@ async fn adversarial_dossier_packages_review_state_without_claiming_verdict() {
                 scope_id: Uuid::new_v4(),
                 source_family: "Personal mobile messages".into(),
                 collection_status: "EXPECTED_NOT_REQUESTED".into(),
-                scope_description: "Potentially relevant messages were outside the collected set.".into(),
+                scope_description: "Potentially relevant messages were outside the collected set."
+                    .into(),
                 reason: "The operator reports that this family was not requested.".into(),
                 collector_label: Some("Elias".into()),
                 date_scope: Some("2026-01-01..2026-05-31".into()),
@@ -819,7 +840,9 @@ async fn adversarial_dossier_packages_review_state_without_claiming_verdict() {
                 option_id: Uuid::new_v4(),
                 ordinal: 1,
                 text: "Take no adverse action now".into(),
-                tradeoff_note: Some("Preserves the status quo while material uncertainty remains.".into()),
+                tradeoff_note: Some(
+                    "Preserves the status quo while material uncertainty remains.".into(),
+                ),
             },
             s.principal,
         )
@@ -834,7 +857,8 @@ async fn adversarial_dossier_packages_review_state_without_claiming_verdict() {
                 decision_id: decision,
                 subject_label: "Kessler".into(),
                 readiness: "READY".into(),
-                rationale: "The present record supports a bounded human decision, not omniscience.".into(),
+                rationale: "The present record supports a bounded human decision, not omniscience."
+                    .into(),
                 unresolved_unknowns: "Personal mobile messages remain uncollected.".into(),
                 reversal_conditions: vec![decision_readiness::ReversalConditionInput {
                     condition_id: Uuid::new_v4(),
@@ -859,7 +883,10 @@ async fn adversarial_dossier_packages_review_state_without_claiming_verdict() {
         assert_eq!(dossier.reasoning_packet.source_scope.len(), 1);
         assert_eq!(dossier.human_handoff.source_scope.len(), 1);
         assert_eq!(dossier.human_handoff.decision_readiness.len(), 1);
-        assert_eq!(dossier.human_handoff.decision_readiness[0].readiness, "READY");
+        assert_eq!(
+            dossier.human_handoff.decision_readiness[0].readiness,
+            "READY"
+        );
 
         let first = adversarial_dossier::sha256(&dossier).unwrap();
         let second = adversarial_dossier::sha256(&dossier).unwrap();

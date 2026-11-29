@@ -113,15 +113,27 @@ pub enum StateDimension {
 }
 impl StateDimension {
     pub fn is_response_silence_facet(self) -> bool {
-        matches!(self, Self::ResponseObservedAbsence | Self::ResponseActualNonresponse |
-            Self::ResponseExpectation | Self::ResponseOpportunity |
-            Self::ResponseDeliberateNonresponse | Self::ResponseInterpretedAssent)
+        matches!(
+            self,
+            Self::ResponseObservedAbsence
+                | Self::ResponseActualNonresponse
+                | Self::ResponseExpectation
+                | Self::ResponseOpportunity
+                | Self::ResponseDeliberateNonresponse
+                | Self::ResponseInterpretedAssent
+        )
     }
     pub fn is_modeled_secrecy_facet(self) -> bool {
-        matches!(self, Self::ModeledSecrecyExistence | Self::ModeledSecrecyContent |
-            Self::ModeledSecrecySourceIdentity | Self::ModeledSecrecyOrigin |
-            Self::ModeledSecrecyRationale | Self::ModeledSecrecyConclusions |
-            Self::ModeledSecrecyPartialContent)
+        matches!(
+            self,
+            Self::ModeledSecrecyExistence
+                | Self::ModeledSecrecyContent
+                | Self::ModeledSecrecySourceIdentity
+                | Self::ModeledSecrecyOrigin
+                | Self::ModeledSecrecyRationale
+                | Self::ModeledSecrecyConclusions
+                | Self::ModeledSecrecyPartialContent
+        )
     }
     pub fn is_self_deception_facet(self) -> bool {
         matches!(
@@ -401,11 +413,17 @@ pub async fn record(
         || (input.dimension.is_epistemic_power() && input.target_object_id.is_none())
         || (input.dimension.is_narrative_means() && input.target_object_id.is_none())
         || (input.dimension.is_deception_facet() && input.target_object_id.is_none())
-        || ((input.dimension.is_self_deception_facet() || input.dimension.is_modeled_secrecy_facet()) && input.target_object_id.is_none())
+        || ((input.dimension.is_self_deception_facet()
+            || input.dimension.is_modeled_secrecy_facet())
+            && input.target_object_id.is_none())
         || (input.dimension.is_response_silence_facet() && input.target_object_id.is_none())
-        || (input.dimension == StateDimension::ResponseInterpretedAssent && input.counterparty_actor_id.is_none())
+        || (input.dimension == StateDimension::ResponseInterpretedAssent
+            && input.counterparty_actor_id.is_none())
         || (input.dimension == StateDimension::ResponseObservedAbsence
-            && matches!(input.judgment, StateJudgment::Indicated | StateJudgment::NotIndicated)
+            && matches!(
+                input.judgment,
+                StateJudgment::Indicated | StateJudgment::NotIndicated
+            )
             && input.basis_evidence_id.is_none())
         || (input.dimension.requires_deception_audience() && input.counterparty_actor_id.is_none())
         || (input.dimension.is_epistemic_asymmetry() && input.counterparty_actor_id.is_none())

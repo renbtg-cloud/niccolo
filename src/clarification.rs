@@ -179,7 +179,6 @@ pub async fn propose(
     })
 }
 
-
 pub async fn values(
     pool: &PgPool,
     workspace: Uuid,
@@ -266,8 +265,15 @@ pub(crate) async fn unanswered(
     scope: crate::analysis_structure::AnalysisScope,
 ) -> Result<Vec<Clarification>, ClarificationError> {
     let (questions, _) = list_filtered(
-        pool, scope.workspace, scope.situation, scope.analysis, None, 100, true,
-    ).await?;
+        pool,
+        scope.workspace,
+        scope.situation,
+        scope.analysis,
+        None,
+        100,
+        true,
+    )
+    .await?;
     Ok(questions)
 }
 

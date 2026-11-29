@@ -884,7 +884,10 @@ pub async fn current_with_attached_pdfs(
     tx.commit().await?;
     let pdfs = rows
         .into_iter()
-        .map(|(document_id, locator)| AttachedPdf { document_id, locator })
+        .map(|(document_id, locator)| AttachedPdf {
+            document_id,
+            locator,
+        })
         .collect();
     Ok((snapshot, pdfs))
 }
@@ -997,15 +1000,7 @@ mod tests {
         );
         assert_ne!(
             f,
-            fingerprint(
-                "focus",
-                &[doc],
-                &base,
-                &[Uuid::from_u128(5)],
-                &[],
-                &[],
-                &[]
-            )
+            fingerprint("focus", &[doc], &base, &[Uuid::from_u128(5)], &[], &[], &[])
         );
         assert_ne!(
             f,

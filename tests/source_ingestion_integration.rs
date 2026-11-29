@@ -2,8 +2,8 @@
 use niccolo_evidence::{
     postgres_ingest::{ImportError, ingest_source},
     postgres_repository::{RepositoryError, load_workspace_graph},
-    source_import::SourceFormat,
     source_catalog,
+    source_import::SourceFormat,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
 use std::collections::BTreeSet;
@@ -82,17 +82,30 @@ async fn batch_import_preserves_fragment_order_and_original_byte_ranges() {
     let (admin, service) = pools().await;
     let workspace = workspace(&admin).await;
     let document = Uuid::new_v4();
-    let raw: String = (0..1024).map(|index| format!("[2/11/2026, 12:00] Pessoa: olá {index}\n")).collect();
+    let raw: String = (0..1024)
+        .map(|index| format!("[2/11/2026, 12:00] Pessoa: olá {index}\n"))
+        .collect();
     let import = ingest_source(
-        &service, workspace, document, SourceFormat::WhatsappExport, "fixture://batch", raw.as_bytes(),
-    ).await.unwrap();
+        &service,
+        workspace,
+        document,
+        SourceFormat::WhatsappExport,
+        "fixture://batch",
+        raw.as_bytes(),
+    )
+    .await
+    .unwrap();
     assert_eq!(import.fragment_ids.len(), 1024);
     let stored: Vec<(Uuid, i32, i32, String)> = sqlx::query_as(
         "SELECT f.evidence_id,f.byte_start,f.byte_end,e.content
          FROM niccolo.source_fragments f JOIN niccolo.evidence e USING(workspace_id,evidence_id)
          WHERE f.workspace_id=$1 AND f.document_id=$2 ORDER BY f.ordinal",
     )
-    .bind(workspace).bind(document).fetch_all(&admin).await.unwrap();
+    .bind(workspace)
+    .bind(document)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
     assert_eq!(stored.len(), import.fragment_ids.len());
     let mut offset = 0;
     for ((id, start, end, content), expected_id) in stored.into_iter().zip(import.fragment_ids) {
@@ -111,21 +124,39 @@ async fn source_bytes_are_retained_exactly_in_the_authoritative_database() {
     let id = Uuid::new_v4();
     let raw = b"From: Example <example@example.org>\r\n\r\nOl\xc3\xa1!\r\n";
     let imported = ingest_source(
-        &service, w, id, SourceFormat::Eml, "fixture://original", raw
-    ).await.unwrap();
+        &service,
+        w,
+        id,
+        SourceFormat::Eml,
+        "fixture://original",
+        raw,
+    )
+    .await
+    .unwrap();
     assert!(!imported.replayed);
     let stored: Vec<u8> = sqlx::query_scalar(
         "SELECT original_bytes FROM niccolo.source_payloads WHERE workspace_id=$1 AND document_id=$2",
     ).bind(w).bind(id).fetch_one(&admin).await.unwrap();
     assert_eq!(stored, raw);
-    let page = source_catalog::list_sources(&service, w, None, 25).await.unwrap();
+    let page = source_catalog::list_sources(&service, w, None, 25)
+        .await
+        .unwrap();
     assert_eq!(page.documents.len(), 1);
     assert!(page.documents[0].original_bytes_available);
-    let authorized = source_catalog::source_original(&service, w, id).await.unwrap();
+    let authorized = source_catalog::source_original(&service, w, id)
+        .await
+        .unwrap();
     assert_eq!(authorized, Some(("EML".to_owned(), raw.to_vec())));
     let replay = ingest_source(
-        &service, w, id, SourceFormat::Eml, "fixture://original", raw
-    ).await.unwrap();
+        &service,
+        w,
+        id,
+        SourceFormat::Eml,
+        "fixture://original",
+        raw,
+    )
+    .await
+    .unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.graph_revision, imported.graph_revision);
 }
@@ -143,22 +174,41 @@ async fn parser_upgrades_preserve_historical_fragment_replays() {
         (SourceFormat::WhatsappExport, whatsapp, 0, Some(2)),
     ] {
         let locator = "fixture://previous-parser";
-        let (document, evidence) = seed_historical_fragment(
-            &admin, workspace, format, locator, raw, start,
-        ).await;
-        let before = source_catalog::source_original(&service, workspace, document).await.unwrap();
+        let (document, evidence) =
+            seed_historical_fragment(&admin, workspace, format, locator, raw, start).await;
+        let before = source_catalog::source_original(&service, workspace, document)
+            .await
+            .unwrap();
         assert!(before.is_none());
-        let replay = ingest_source(&service, workspace, document, format, locator, raw.as_bytes())
-            .await.unwrap();
+        let replay = ingest_source(
+            &service,
+            workspace,
+            document,
+            format,
+            locator,
+            raw.as_bytes(),
+        )
+        .await
+        .unwrap();
         assert!(replay.replayed);
         assert_eq!(replay.fragment_ids, vec![evidence]);
-        let restored = source_catalog::source_original(&service, workspace, document).await.unwrap();
-        assert_eq!(restored, Some((format.db_value().to_owned(), raw.as_bytes().to_vec())));
-
+        let restored = source_catalog::source_original(&service, workspace, document)
+            .await
+            .unwrap();
+        assert_eq!(
+            restored,
+            Some((format.db_value().to_owned(), raw.as_bytes().to_vec()))
+        );
 
         let fresh = ingest_source(
-            &service, workspace, Uuid::new_v4(), format, locator, raw.as_bytes(),
-        ).await;
+            &service,
+            workspace,
+            Uuid::new_v4(),
+            format,
+            locator,
+            raw.as_bytes(),
+        )
+        .await;
         match fresh_fragment_count {
             Some(count) => assert_eq!(fresh.unwrap().fragment_ids.len(), count),
             None => assert!(matches!(fresh, Err(ImportError::Parse(_)))),
@@ -206,16 +256,28 @@ async fn original_bytes_are_not_visible_outside_the_authorized_workspace() {
     let (admin, service) = pools().await;
     let w = workspace(&admin).await;
     let id = Uuid::new_v4();
-    ingest_source(&service, w, id, SourceFormat::Eml, "fixture://isolated", b"From: A\n\none")
-        .await.unwrap();
+    ingest_source(
+        &service,
+        w,
+        id,
+        SourceFormat::Eml,
+        "fixture://isolated",
+        b"From: A\n\none",
+    )
+    .await
+    .unwrap();
     // No workspace GUC nor bearer digest is bound to this connection.
-    let visible: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM niccolo.source_payloads WHERE workspace_id=$1",
-    ).bind(w).fetch_one(&service).await.unwrap();
+    let visible: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM niccolo.source_payloads WHERE workspace_id=$1")
+            .bind(w)
+            .fetch_one(&service)
+            .await
+            .unwrap();
     assert_eq!(visible, 0);
     let wrong_workspace = workspace(&admin).await;
     let isolated = source_catalog::source_original(&service, wrong_workspace, id)
-        .await.unwrap();
+        .await
+        .unwrap();
     assert!(isolated.is_none());
 }
 
@@ -224,13 +286,25 @@ async fn original_source_bytes_cannot_be_modified_after_import() {
     let (admin, service) = pools().await;
     let w = workspace(&admin).await;
     let id = Uuid::new_v4();
-    ingest_source(&service, w, id, SourceFormat::Eml, "fixture://immutable", b"From: A\n\none")
-        .await.unwrap();
+    ingest_source(
+        &service,
+        w,
+        id,
+        SourceFormat::Eml,
+        "fixture://immutable",
+        b"From: A\n\none",
+    )
+    .await
+    .unwrap();
     let attempt = sqlx::query(
         "UPDATE niccolo.source_payloads SET original_bytes=$3 WHERE workspace_id=$1 AND document_id=$2",
     ).bind(w).bind(id).bind(&b"tampered"[..]).execute(&admin).await;
     assert_eq!(
-        attempt.unwrap_err().as_database_error().and_then(|e| e.code()).as_deref(),
+        attempt
+            .unwrap_err()
+            .as_database_error()
+            .and_then(|e| e.code())
+            .as_deref(),
         Some("23514")
     );
 }

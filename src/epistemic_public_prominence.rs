@@ -226,14 +226,22 @@ pub async fn lineage(
         .ok_or(WorkbenchError::Invisible)?;
     let cutoff = Some(query.known_through.as_str());
     let paths = correction_history::paths(
-        &mut tx, correction_history::Stream::PublicProminence, workspace, situation, record, cutoff,
+        &mut tx,
+        correction_history::Stream::PublicProminence,
+        workspace,
+        situation,
+        record,
+        cutoff,
     )
     .await?;
     let terminal_withdrawal = if let Some(terminal) = paths.terminal(record) {
         withdrawal_in(&mut tx, workspace, situation, terminal, cutoff)
             .await?
             .filter(|entry| entry.replacement_record_id.is_none())
-            .map(|withdrawal| TerminalWithdrawal { record_id: terminal, withdrawal })
+            .map(|withdrawal| TerminalWithdrawal {
+                record_id: terminal,
+                withdrawal,
+            })
     } else {
         None
     };
@@ -309,7 +317,8 @@ async fn withdraw_in(
     .rows_affected()
         == 1;
     if !created {
-        verify_withdrawal_replay(tx, workspace, situation, author, record, input, replacement).await?;
+        verify_withdrawal_replay(tx, workspace, situation, author, record, input, replacement)
+            .await?;
     }
     Ok(created)
 }
@@ -372,11 +381,30 @@ pub async fn correct(
     )
     .await?;
     if !created {
-        verify_withdrawal_replay(&mut tx, workspace, situation, author, record, &withdrawal, Some(replacement)).await?;
+        verify_withdrawal_replay(
+            &mut tx,
+            workspace,
+            situation,
+            author,
+            record,
+            &withdrawal,
+            Some(replacement),
+        )
+        .await?;
         tx.commit().await?;
         return Ok(false);
     }
-    if !withdraw_in(&mut tx, workspace, situation, author, record, &withdrawal, Some(replacement)).await? {
+    if !withdraw_in(
+        &mut tx,
+        workspace,
+        situation,
+        author,
+        record,
+        &withdrawal,
+        Some(replacement),
+    )
+    .await?
+    {
         return Err(WorkbenchError::Conflict);
     }
     tx.commit().await?;

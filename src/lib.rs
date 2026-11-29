@@ -1,6 +1,5 @@
 //! Small dependency-free experiment, not the complete Duhme v0180 contract.
 //! Describes *what a source says* without promoting it to ground truth.
-mod correction_history;
 pub mod analysis_context_summary;
 pub mod analysis_context_usage;
 pub mod analysis_coverage;
@@ -14,26 +13,27 @@ pub mod authz;
 pub mod benchmark;
 pub mod clarification;
 pub mod clarification_answer;
+mod correction_history;
 pub mod dag_evolution;
 pub mod discovery;
-pub mod evolution;
-pub mod human_feedback;
-pub mod hypotheses;
-pub mod identity;
 pub mod epistemic_identity;
 mod epistemic_input_draft;
 pub mod epistemic_workbench;
 mod epistemic_workbench_prose;
+pub mod evolution;
+pub mod human_feedback;
+pub mod hypotheses;
+pub mod identity;
 
 pub mod actors;
 #[cfg(feature = "legacy-source-import")]
 pub mod postgres_ingest;
 pub mod postgres_repository;
 pub mod provenance_dag;
+pub mod purpose_history;
 pub mod question_refs;
 pub mod situation;
 pub mod situation_store;
-pub mod purpose_history;
 pub mod source_catalog;
 #[cfg(feature = "legacy-source-import")]
 pub mod source_import;
@@ -430,7 +430,6 @@ pub mod analysis_compare;
 pub mod analysis_export;
 pub mod analysis_integrity;
 
-pub mod integrity_scope;
 pub mod analysis_manifest;
 pub mod analysis_read_models;
 pub mod analysis_structure;
@@ -439,6 +438,7 @@ pub mod artifacts;
 pub mod attention_control;
 pub mod control_ledger;
 pub mod decision_points;
+pub mod integrity_scope;
 
 pub mod decision_readiness;
 pub mod human_agency;

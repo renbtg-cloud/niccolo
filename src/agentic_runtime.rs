@@ -366,9 +366,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
             RuntimeError::Model(model_adapter::ModelError::Budget) => {
                 "model reported usage above the remaining operation token allowance"
             }
-            RuntimeError::Model(model_adapter::ModelError::Timeout) => {
-                "model invocation timed out"
-            }
+            RuntimeError::Model(model_adapter::ModelError::Timeout) => "model invocation timed out",
             RuntimeError::Model(_) => "model invocation failed",
             RuntimeError::Artifact(model_artifacts::ArtifactError::WorkbenchSupportUnavailable) => {
                 "synthesis cited a route outside the frozen usable Workbench support"
@@ -448,7 +446,11 @@ pub async fn run_until_boundary<M: ReasoningModel + ?Sized>(
                 );
                 let followup = agentic_policy::human_attention_plan(&reason)?;
                 agentic_controller::append_followup_plan(
-                    pool, scope, actor, &followup, view.plan_revision,
+                    pool,
+                    scope,
+                    actor,
+                    &followup,
+                    view.plan_revision,
                 )
                 .await?;
                 continue;
@@ -465,7 +467,14 @@ pub async fn run_until_boundary<M: ReasoningModel + ?Sized>(
             let handoff_sha256 = reasoning_handoff::sha256(&handoff)?;
             let result = json!({"agentic":true,"plan_revision":view.plan_revision,"plan_sha256":view.plan_sha256,"budget_used":view.budget_used,"steps":view.steps.len(),"quality":quality,"explicit_human_review_occurred":already_had_human_review,"handoff":handoff,"handoff_sha256":handoff_sha256});
             if op.state == "RUNNING"
-                && !agentic_controller::complete_plan(pool, scope, actor, view.plan_revision, &result).await?
+                && !agentic_controller::complete_plan(
+                    pool,
+                    scope,
+                    actor,
+                    view.plan_revision,
+                    &result,
+                )
+                .await?
             {
                 continue;
             }

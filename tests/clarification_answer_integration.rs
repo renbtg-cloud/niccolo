@@ -316,34 +316,63 @@ async fn reader_cannot_answer_and_concurrent_retry_creates_one_binding() {
 async fn live_lead_returns_only_after_the_current_answer_is_retracted() {
     let f = setup().await;
     let (s, a, q, answer, replacement) = (
-        Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
     );
     seed(&f, s, a, q).await;
     let dashboard = format!("{}/bff/dashboard", analysis(&f, s, a));
     let lead_count = || async {
-        let (status, result) = call(f.router.clone(), req("GET", dashboard.clone(), &f.reader, None)).await;
+        let (status, result) = call(
+            f.router.clone(),
+            req("GET", dashboard.clone(), &f.reader, None),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{result}");
         result["proactive"]["leads"].as_array().unwrap().len()
     };
     assert_eq!(lead_count().await, 1);
-    let (status, _) = call(f.router.clone(), req(
-        "POST", format!("{}/answers/{answer}", question(&f, s, a, q)),
-        &f.writer, Some(json!({"text":"I saw the final decision on Tuesday."})),
-    )).await;
+    let (status, _) = call(
+        f.router.clone(),
+        req(
+            "POST",
+            format!("{}/answers/{answer}", question(&f, s, a, q)),
+            &f.writer,
+            Some(json!({"text":"I saw the final decision on Tuesday."})),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(lead_count().await, 0);
 
-    let (status, _) = call(f.router.clone(), req(
-        "POST", format!("{}/contributions/{answer}/corrections/{replacement}", sit(&f, s)),
-        &f.writer, Some(json!({"text":"I saw the final decision on Wednesday."})),
-    )).await;
+    let (status, _) = call(
+        f.router.clone(),
+        req(
+            "POST",
+            format!(
+                "{}/contributions/{answer}/corrections/{replacement}",
+                sit(&f, s)
+            ),
+            &f.writer,
+            Some(json!({"text":"I saw the final decision on Wednesday."})),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(lead_count().await, 0);
 
-    let (status, _) = call(f.router.clone(), req(
-        "POST", format!("{}/contributions/{replacement}/retract", sit(&f, s)),
-        &f.writer, Some(json!({})),
-    )).await;
+    let (status, _) = call(
+        f.router.clone(),
+        req(
+            "POST",
+            format!("{}/contributions/{replacement}/retract", sit(&f, s)),
+            &f.writer,
+            Some(json!({})),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(lead_count().await, 1);
 }
@@ -388,7 +417,10 @@ async fn source_request_decisions_are_write_authorized_idempotent_and_do_not_fet
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{listed}");
-    assert_eq!(listed["source_requests"][0]["request_id"], request_id.to_string());
+    assert_eq!(
+        listed["source_requests"][0]["request_id"],
+        request_id.to_string()
+    );
     assert_eq!(listed["source_requests"][0]["state"], "PROPOSED");
     assert_eq!(listed["human_owns_external_action"], true);
     assert_eq!(listed["acceptance_fetches_external_material"], false);
@@ -406,10 +438,7 @@ async fn source_request_decisions_are_write_authorized_idempotent_and_do_not_fet
         .0,
         StatusCode::FORBIDDEN
     );
-    for (expected, replayed) in [
-        (StatusCode::CREATED, false),
-        (StatusCode::OK, true),
-    ] {
+    for (expected, replayed) in [(StatusCode::CREATED, false), (StatusCode::OK, true)] {
         let (status, result) = call(
             f.router.clone(),
             req("POST", path.clone(), &f.writer, Some(body.clone())),
@@ -447,13 +476,30 @@ async fn source_request_decisions_are_write_authorized_idempotent_and_do_not_fet
     .await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     assert_eq!(listed["source_requests"][0]["state"], "DEFERRED");
-    assert_eq!(listed["source_requests"][0]["events"][0]["event_id"], event_id.to_string());
-    assert_eq!(listed["source_requests"][0]["events"][0]["kind"], "DEFERRED");
-    assert!(listed["source_requests"][0]["events"][0]["event_no"].as_i64().unwrap() > 0);
-    assert_eq!(listed["source_requests"][0]["events"][0]["note"], "I will revisit this tomorrow.");
+    assert_eq!(
+        listed["source_requests"][0]["events"][0]["event_id"],
+        event_id.to_string()
+    );
+    assert_eq!(
+        listed["source_requests"][0]["events"][0]["kind"],
+        "DEFERRED"
+    );
+    assert!(
+        listed["source_requests"][0]["events"][0]["event_no"]
+            .as_i64()
+            .unwrap()
+            > 0
+    );
+    assert_eq!(
+        listed["source_requests"][0]["events"][0]["note"],
+        "I will revisit this tomorrow."
+    );
     assert!(listed["source_requests"][0]["events"][0]["recorded_by"].is_string());
     assert!(listed["source_requests"][0]["events"][0]["recorded_at"].is_string());
-    assert_eq!(listed["source_requests"][0]["accepted_means_fetched"], false);
+    assert_eq!(
+        listed["source_requests"][0]["accepted_means_fetched"],
+        false
+    );
     let (status, conflict) = call(
         f.router.clone(),
         req(
@@ -492,7 +538,13 @@ async fn source_request_decisions_are_write_authorized_idempotent_and_do_not_fet
     let (status, listed) = call(f.router.clone(), req("GET", list_path, &f.reader, None)).await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     assert_eq!(listed["source_requests"][0]["state"], "COMPLETED");
-    assert_eq!(listed["source_requests"][0]["events"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        listed["source_requests"][0]["events"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
     assert_eq!(
         listed["source_requests"][0]["completion_establishes_evidence"],
         false
@@ -504,9 +556,11 @@ async fn source_request_decisions_are_write_authorized_idempotent_and_do_not_fet
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{dashboard}");
-    assert!(!dashboard["proactive"]["leads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|lead| lead["id"] == request_id.to_string()));
+    assert!(
+        !dashboard["proactive"]["leads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|lead| lead["id"] == request_id.to_string())
+    );
 }

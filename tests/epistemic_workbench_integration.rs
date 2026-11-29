@@ -63,16 +63,25 @@ async fn investigator_text_drafts_expose_model_provenance_without_writing_the_ca
         body::{Body, to_bytes},
         http::{Request, StatusCode, header},
     };
-    use niccolo_evidence::model_adapter::{ModelFuture, ModelRequest, ModelResponse, ReasoningModel};
+    use niccolo_evidence::model_adapter::{
+        ModelFuture, ModelRequest, ModelResponse, ReasoningModel,
+    };
     use serde_json::{Value, json};
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
     use tower::ServiceExt;
 
     const INPUT: &str = "Parece que a vítima pediu carona.";
     struct DraftModel(AtomicUsize);
     impl ReasoningModel for DraftModel {
-        fn provider(&self) -> &str { "router" }
-        fn model(&self) -> &str { "configured-model" }
+        fn provider(&self) -> &str {
+            "router"
+        }
+        fn model(&self) -> &str {
+            "configured-model"
+        }
         fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
             Box::pin(async move {
                 self.0.fetch_add(1, Ordering::SeqCst);
@@ -123,19 +132,30 @@ async fn investigator_text_drafts_expose_model_provenance_without_writing_the_ca
     };
     let forbidden = router.clone().oneshot(request(&reader, sit)).await.unwrap();
     assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
-    let absent = router.clone().oneshot(request(&writer, Uuid::new_v4())).await.unwrap();
+    let absent = router
+        .clone()
+        .oneshot(request(&writer, Uuid::new_v4()))
+        .await
+        .unwrap();
     assert_eq!(absent.status(), StatusCode::NOT_FOUND);
     assert_eq!(model.0.load(Ordering::SeqCst), 0);
 
     let response = router.oneshot(request(&writer, sit)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    let data: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap()).unwrap();
+    let data: Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap()).unwrap();
     assert_eq!(data["provider"], "draft-provider");
     assert_eq!(data["model"], "draft-model");
     assert_eq!(data["input_text"], INPUT);
     assert_eq!(data["draft"]["objects"][0]["source_excerpt"], INPUT);
     assert_eq!(model.0.load(Ordering::SeqCst), 1);
-    assert!(epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap().nodes.is_empty());
+    assert!(
+        epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+            .await
+            .unwrap()
+            .nodes
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -145,7 +165,9 @@ async fn investigator_adopts_an_edited_draft_with_stable_ids_and_full_provenance
         http::{Request, StatusCode, header},
         response::Response,
     };
-    use niccolo_evidence::model_adapter::{ModelFuture, ModelRequest, ModelResponse, ReasoningModel};
+    use niccolo_evidence::model_adapter::{
+        ModelFuture, ModelRequest, ModelResponse, ReasoningModel,
+    };
     use serde_json::{Value, json};
     use std::sync::Arc;
     use tower::ServiceExt;
@@ -162,14 +184,21 @@ async fn investigator_adopts_an_edited_draft_with_stable_ids_and_full_provenance
     }
     struct DraftModel;
     impl ReasoningModel for DraftModel {
-        fn provider(&self) -> &str { "test-provider" }
-        fn model(&self) -> &str { "test-model" }
+        fn provider(&self) -> &str {
+            "test-provider"
+        }
+        fn model(&self) -> &str {
+            "test-model"
+        }
         fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
             Box::pin(async move {
                 let value = if request.purpose == "SUGGEST_INVESTIGATION_FROM_GRAPH" {
                     let scope = request.input["graph_selection"].as_array().unwrap();
                     assert_eq!(scope.len(), 1);
-                    assert_eq!(scope[0]["statement"], "Um testemunho ainda não corroborado relata um pedido de carona.");
+                    assert_eq!(
+                        scope[0]["statement"],
+                        "Um testemunho ainda não corroborado relata um pedido de carona."
+                    );
                     json!({"suggestions":[
                         {"kind":"QUESTION","text":"A testemunha viu a vítima entrar no carro?","why_it_matters":"Distingue o pedido da viagem.","references":["O1"]},
                         {"kind":"WHAT_IF","text":"E se a testemunha ouviu o pedido sem ver a viagem?","why_it_matters":"Testa a dependência do relato sobre a viagem.","references":["O1"]}
@@ -177,8 +206,15 @@ async fn investigator_adopts_an_edited_draft_with_stable_ids_and_full_provenance
                 } else if request.purpose == "DESCRIBE_INVESTIGATOR_GRAPH" {
                     let scope = request.input["graph_selection"].as_array().unwrap();
                     assert_eq!(scope.len(), 1);
-                    assert_eq!(scope[0]["statement"], "Um testemunho ainda não corroborado relata um pedido de carona.");
-                    let key = if request.input["language"] == "xx" { "outside-scope" } else { "O1" };
+                    assert_eq!(
+                        scope[0]["statement"],
+                        "Um testemunho ainda não corroborado relata um pedido de carona."
+                    );
+                    let key = if request.input["language"] == "xx" {
+                        "outside-scope"
+                    } else {
+                        "O1"
+                    };
                     json!({"paragraphs":[{"text":"Um testemunho não corroborado relata o pedido.", "references":[key]}]})
                 } else {
                     graph("Parece que a vítima pediu carona.")
@@ -203,44 +239,81 @@ async fn investigator_adopts_an_edited_draft_with_stable_ids_and_full_provenance
         .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
         .await
         .unwrap();
-    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1).await.unwrap();
-    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1).await.unwrap();
+    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
     let secure = PgPoolOptions::new()
         .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
         .await
         .unwrap();
     let router = niccolo_evidence::api::router_with_model(secure, Arc::new(DraftModel));
-    let base = format!("/v1/workspaces/{}/situations/{sit}/epistemic/workbench/input-draft", f.workspace);
+    let base = format!(
+        "/v1/workspaces/{}/situations/{sit}/epistemic/workbench/input-draft",
+        f.workspace
+    );
     let call = |token: &str, path: &str, data: Option<Value>| {
-        let mut request = Request::builder().uri(path)
+        let mut request = Request::builder()
+            .uri(path)
             .header(header::AUTHORIZATION, format!("Bearer {token}"));
         if data.is_some() {
-            request = request.method("POST").header(header::CONTENT_TYPE, "application/json");
+            request = request
+                .method("POST")
+                .header(header::CONTENT_TYPE, "application/json");
         }
-        router.clone().oneshot(request.body(data.map_or_else(Body::empty, |value| Body::from(value.to_string()))).unwrap())
+        router.clone().oneshot(
+            request
+                .body(data.map_or_else(Body::empty, |value| Body::from(value.to_string())))
+                .unwrap(),
+        )
     };
-    let proposal = call(&writer, &base, Some(json!({"text":INPUT}))).await.unwrap();
+    let proposal = call(&writer, &base, Some(json!({"text":INPUT})))
+        .await
+        .unwrap();
     assert_eq!(proposal.status(), StatusCode::OK);
     let original = body(proposal).await;
     let path = format!("{base}/{}", original["draft_id"].as_str().unwrap());
-    assert_eq!(call(&reader, &path, None).await.unwrap().status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        call(&reader, &path, None).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
     let edited = graph("Um testemunho ainda não corroborado relata um pedido de carona.");
     let mut invalid = edited.clone();
     invalid["relations"][0]["to"] = json!(99);
-    assert_eq!(call(&writer, &path, Some(invalid)).await.unwrap().status(), StatusCode::BAD_REQUEST);
-    assert!(epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap().nodes.is_empty());
+    assert_eq!(
+        call(&writer, &path, Some(invalid)).await.unwrap().status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert!(
+        epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+            .await
+            .unwrap()
+            .nodes
+            .is_empty()
+    );
     let (first, second) = tokio::join!(
         call(&writer, &path, Some(edited.clone())),
         call(&writer, &path, Some(edited.clone())),
     );
     let first = first.unwrap();
     let second = second.unwrap();
-    assert!(matches!((first.status(), second.status()), (StatusCode::CREATED, StatusCode::OK) | (StatusCode::OK, StatusCode::CREATED)));
+    assert!(matches!(
+        (first.status(), second.status()),
+        (StatusCode::CREATED, StatusCode::OK) | (StatusCode::OK, StatusCode::CREATED)
+    ));
     let first = body(first).await;
     let second = body(second).await;
     assert_eq!(first["object_ids"], second["object_ids"]);
     assert_eq!(first["relation_ids"], second["relation_ids"]);
-    assert_eq!(call(&writer, &path, Some(graph("Outra leitura."))).await.unwrap().status(), StatusCode::CONFLICT);
+    assert_eq!(
+        call(&writer, &path, Some(graph("Outra leitura.")))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CONFLICT
+    );
 
     let audit = call(&reader, &path, None).await.unwrap();
     assert_eq!(audit.status(), StatusCode::OK);
@@ -248,33 +321,66 @@ async fn investigator_adopts_an_edited_draft_with_stable_ids_and_full_provenance
     assert_eq!(audit["draft"], original["draft"]);
     assert_eq!(audit["adoption"]["reviewed_graph"], edited);
     assert_eq!(audit["adoption"]["adopted_by"], f.principal.to_string());
-    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(snapshot.nodes.len(), 2);
     assert_eq!(snapshot.relations.len(), 1);
     assert_eq!(snapshot.draft_sources.len(), 1);
     assert_eq!(snapshot.draft_sources[0].model, "test-model");
     assert_eq!(snapshot.draft_sources[0].relation_ids.len(), 1);
-    assert!(snapshot.nodes.iter().any(|node| node.text == edited["objects"][0]["text"]));
+    assert!(
+        snapshot
+            .nodes
+            .iter()
+            .any(|node| node.text == edited["objects"][0]["text"])
+    );
 
-    let prose_path = format!("/v1/workspaces/{}/situations/{sit}/epistemic/workbench/prose", f.workspace);
-    let describe = |language| Some(json!({"object_ids":[first["object_ids"][0]], "language":language}));
-    assert_eq!(call(&reader, &prose_path, describe("pt-BR")).await.unwrap().status(), StatusCode::FORBIDDEN);
+    let prose_path = format!(
+        "/v1/workspaces/{}/situations/{sit}/epistemic/workbench/prose",
+        f.workspace
+    );
+    let describe =
+        |language| Some(json!({"object_ids":[first["object_ids"][0]], "language":language}));
+    assert_eq!(
+        call(&reader, &prose_path, describe("pt-BR"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     let prose = call(&writer, &prose_path, describe("pt-BR")).await.unwrap();
     assert_eq!(prose.status(), StatusCode::OK);
     let prose = body(prose).await;
     assert_eq!(prose["model"], "test-model");
     assert_eq!(prose["basis"][0]["object_ids"][0], first["object_ids"][0]);
     assert_eq!(prose["prose"]["paragraphs"][0]["references"][0], "O1");
-    assert_eq!(call(&writer, &prose_path, describe("xx")).await.unwrap().status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        call(&writer, &prose_path, describe("xx"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_GATEWAY
+    );
 
-    let suggest_path = format!("/v1/workspaces/{}/situations/{sit}/epistemic/workbench/investigation-suggestions", f.workspace);
-    let suggestions = call(&writer, &suggest_path, describe("pt-BR")).await.unwrap();
+    let suggest_path = format!(
+        "/v1/workspaces/{}/situations/{sit}/epistemic/workbench/investigation-suggestions",
+        f.workspace
+    );
+    let suggestions = call(&writer, &suggest_path, describe("pt-BR"))
+        .await
+        .unwrap();
     assert_eq!(suggestions.status(), StatusCode::OK);
     let suggestions = body(suggestions).await;
     assert_eq!(suggestions["suggestions"][0]["kind"], "QUESTION");
     assert_eq!(suggestions["suggestions"][1]["kind"], "WHAT_IF");
-    assert_eq!(suggestions["basis"][0]["object_ids"][0], first["object_ids"][0]);
-    let after_suggestions = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
+    assert_eq!(
+        suggestions["basis"][0]["object_ids"][0],
+        first["object_ids"][0]
+    );
+    let after_suggestions = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(after_suggestions.nodes, snapshot.nodes);
 }
 
@@ -295,7 +401,10 @@ async fn node(f: &Fixture, situation: Uuid, kind: ExpertNodeKind, text: &str) ->
     id
 }
 
-fn recommendation_input(ground: Uuid, recipient: Uuid) -> epistemic_workbench::action_recommendation::RecommendationInput {
+fn recommendation_input(
+    ground: Uuid,
+    recipient: Uuid,
+) -> epistemic_workbench::action_recommendation::RecommendationInput {
     use epistemic_workbench::action_recommendation::{
         RecommendationAlternative, RecommendationInput, RecommendationKind, Reversibility,
     };
@@ -554,10 +663,12 @@ async fn persisted_human_authored_what_if_exposes_only_explicit_structural_impac
         .find(|impact| impact.source_object_id == hypothesis)
         .unwrap();
     assert_eq!(hypothesis_impact.tested_by_question_ids, vec![question]);
-    assert!(!snapshot
-        .authored_object_impacts
-        .iter()
-        .any(|impact| impact.source_object_id == alternative));
+    assert!(
+        !snapshot
+            .authored_object_impacts
+            .iter()
+            .any(|impact| impact.source_object_id == alternative)
+    );
 
     use axum::{
         body::{Body, to_bytes},
@@ -568,16 +679,9 @@ async fn persisted_human_authored_what_if_exposes_only_explicit_structural_impac
         .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
         .await
         .unwrap();
-    let reader = authz::provision_token(
-        &admin,
-        Uuid::new_v4(),
-        f.workspace,
-        true,
-        false,
-        1,
-    )
-    .await
-    .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
     let secure = PgPoolOptions::new()
         .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
         .await
@@ -597,12 +701,9 @@ async fn persisted_human_authored_what_if_exposes_only_explicit_structural_impac
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    let json: serde_json::Value = serde_json::from_slice(
-        &to_bytes(response.into_body(), 1024 * 1024)
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
     let http_impact = json["authored_object_impacts"]
         .as_array()
         .unwrap()
@@ -628,101 +729,518 @@ async fn persisted_human_authored_what_if_exposes_only_explicit_structural_impac
 
 #[tokio::test]
 async fn recommendation_qualified_basis_preserves_alternative_structural_grounds() {
-    use epistemic_workbench::action_recommendation::{self, BasisKind, QualifiedBasis, RecommendationInput};
+    use epistemic_workbench::action_recommendation::{
+        self, BasisKind, QualifiedBasis, RecommendationInput,
+    };
     let f = fixture().await;
     let sit = situation(&f, "Protect access without prejudging a suspected leak").await;
-    let suspicion = node(&f, sit, ExpertNodeKind::Hypothesis, "Possible unauthorized disclosure").await;
-    let structural = node(&f, sit, ExpertNodeKind::Proposition, "Excessively broad privileges").await;
+    let suspicion = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "Possible unauthorized disclosure",
+    )
+    .await;
+    let structural = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Excessively broad privileges",
+    )
+    .await;
     let recipient = Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer").await.unwrap();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer")
+        .await
+        .unwrap();
     let base = recommendation_input(suspicion, recipient);
-    let record = |id, input| action_recommendation::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let record = |id, input| {
+        action_recommendation::record(&f.service, f.workspace, sit, f.principal, id, input)
+    };
     let original = Uuid::new_v4();
-    assert!(record(original, base.clone()).await.unwrap().input.qualified_basis.is_empty());
-    let groups = vec![QualifiedBasis {kind: BasisKind::ContextOnly, ground_object_ids: vec![suspicion], rationale: "Suspicion prompted investigation".into()}, QualifiedBasis {kind: BasisKind::AlternativeSufficient, ground_object_ids: vec![structural], rationale: "Structural risk justifies review regardless of misconduct".into()}];
-    let input = RecommendationInput {ground_object_ids: vec![suspicion, structural], qualified_basis: groups.clone(), revises_recommendation_id: Some(original), ..base};
+    assert!(
+        record(original, base.clone())
+            .await
+            .unwrap()
+            .input
+            .qualified_basis
+            .is_empty()
+    );
+    let groups = vec![
+        QualifiedBasis {
+            kind: BasisKind::ContextOnly,
+            ground_object_ids: vec![suspicion],
+            rationale: "Suspicion prompted investigation".into(),
+        },
+        QualifiedBasis {
+            kind: BasisKind::AlternativeSufficient,
+            ground_object_ids: vec![structural],
+            rationale: "Structural risk justifies review regardless of misconduct".into(),
+        },
+    ];
+    let input = RecommendationInput {
+        ground_object_ids: vec![suspicion, structural],
+        qualified_basis: groups.clone(),
+        revises_recommendation_id: Some(original),
+        ..base
+    };
     let id = Uuid::new_v4();
-    assert_eq!(record(id, input.clone()).await.unwrap().input.qualified_basis, groups);
+    assert_eq!(
+        record(id, input.clone())
+            .await
+            .unwrap()
+            .input
+            .qualified_basis,
+        groups
+    );
     assert!(record(id, input.clone()).await.unwrap().replayed);
-    assert!(matches!(record(Uuid::new_v4(), RecommendationInput { qualified_basis: vec![groups[0].clone()], revises_recommendation_id: None, ..input.clone() }).await, Err(WorkbenchError::Invalid)));
-    let history = action_recommendation::list(&f.service, f.workspace, sit).await.unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            RecommendationInput {
+                qualified_basis: vec![groups[0].clone()],
+                revises_recommendation_id: None,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let history = action_recommendation::list(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert!(history[0].input.qualified_basis.is_empty());
     assert_eq!(history[1].input, input);
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
-    let mut payload = serde_json::to_value(&input).unwrap(); payload.as_object_mut().unwrap().remove("qualified_basis"); payload["revises_recommendation_id"] = serde_json::Value::Null;
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let mut payload = serde_json::to_value(&input).unwrap();
+    payload.as_object_mut().unwrap().remove("qualified_basis");
+    payload["revises_recommendation_id"] = serde_json::Value::Null;
     let invalid = serde_json::json!([{"kind":"ALTERNATIVE_SUFFICIENT","ground_object_ids":[Uuid::new_v4()],"rationale":"Unknown ground"}]);
     let result = sqlx::query("INSERT INTO niccolo.epistemic_action_recommendations(workspace_id,situation_id,recommendation_id,recipient_actor_id,ground_object_ids,payload,recorded_by_principal_id,qualified_basis) VALUES($1,$2,$3,$4,$5,$6,$7,$8)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(recipient).bind(&input.ground_object_ids).bind(payload).bind(f.principal).bind(invalid).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(result.as_database_error().unwrap().code().as_deref(), Some("23514")); tx.rollback().await.unwrap();
+    assert_eq!(
+        result.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn recommendation_basis_changes_surface_alternatives_without_deciding_appropriateness() {
-    use epistemic_workbench::action_recommendation::{self, BasisKind, QualifiedBasis, RecommendationInput};
+    use epistemic_workbench::action_recommendation::{
+        self, BasisKind, QualifiedBasis, RecommendationInput,
+    };
     let f = fixture().await;
     let sit = situation(&f, "Structural risk after suspicion is rejected").await;
-    let suspicion = node(&f, sit, ExpertNodeKind::Hypothesis, "Possible unauthorized disclosure").await;
-    let revised = node(&f, sit, ExpertNodeKind::Hypothesis, "Unauthorized disclosure is unsupported").await;
-    let structural = node(&f, sit, ExpertNodeKind::Proposition, "Privileges are excessively broad").await;
-    let downstream = node(&f, sit, ExpertNodeKind::Finding, "The suspicion may justify a review").await;
-    let argument = Uuid::new_v4(); let set = Uuid::new_v4();
-    epistemic_workbench::create_argument(&f.service, f.workspace, sit, f.principal, argument, downstream, ArgumentMode::Abductive, "Reason from the suspicion").await.unwrap();
-    epistemic_workbench::create_grounding_set(&f.service, f.workspace, sit, f.principal, argument, set, GroundingEffect::Supports, GroundingAdequacy::Partial, "Dependent on suspicion", &[NewGroundingMember {member_id: Uuid::new_v4(), role: GroundingMemberRole::Premise, ground_object_id: Some(suspicion), evidence_id: None, rationale: "Premise".into()}]).await.unwrap();
-    let recipient = Uuid::new_v4(); niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer").await.unwrap();
+    let suspicion = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "Possible unauthorized disclosure",
+    )
+    .await;
+    let revised = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "Unauthorized disclosure is unsupported",
+    )
+    .await;
+    let structural = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Privileges are excessively broad",
+    )
+    .await;
+    let downstream = node(
+        &f,
+        sit,
+        ExpertNodeKind::Finding,
+        "The suspicion may justify a review",
+    )
+    .await;
+    let argument = Uuid::new_v4();
+    let set = Uuid::new_v4();
+    epistemic_workbench::create_argument(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        argument,
+        downstream,
+        ArgumentMode::Abductive,
+        "Reason from the suspicion",
+    )
+    .await
+    .unwrap();
+    epistemic_workbench::create_grounding_set(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        argument,
+        set,
+        GroundingEffect::Supports,
+        GroundingAdequacy::Partial,
+        "Dependent on suspicion",
+        &[NewGroundingMember {
+            member_id: Uuid::new_v4(),
+            role: GroundingMemberRole::Premise,
+            ground_object_id: Some(suspicion),
+            evidence_id: None,
+            rationale: "Premise".into(),
+        }],
+    )
+    .await
+    .unwrap();
+    let recipient = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer")
+        .await
+        .unwrap();
     let original = recommendation_input(suspicion, recipient);
-    let qualified = RecommendationInput {ground_object_ids: vec![suspicion, structural, downstream], qualified_basis: vec![QualifiedBasis {kind: BasisKind::ContextOnly, ground_object_ids: vec![suspicion], rationale: "Motivating concern".into()}, QualifiedBasis {kind: BasisKind::AlternativeSufficient, ground_object_ids: vec![structural], rationale: "Independent structural rationale".into()}, QualifiedBasis {kind: BasisKind::AlternativeSufficient, ground_object_ids: vec![downstream], rationale: "Dependent rationale".into()}], ..original.clone()};
-    let rec = Uuid::new_v4(); let unaffected_rec = Uuid::new_v4(); let legacy_rec = Uuid::new_v4(); let argument_rec = Uuid::new_v4();
-    for (id, input) in [(rec, qualified.clone()), (unaffected_rec, recommendation_input(structural, recipient)), (legacy_rec, original), (argument_rec, recommendation_input(argument, recipient))] { action_recommendation::record(&f.service, f.workspace, sit, f.principal, id, input).await.unwrap(); }
-    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
+    let qualified = RecommendationInput {
+        ground_object_ids: vec![suspicion, structural, downstream],
+        qualified_basis: vec![
+            QualifiedBasis {
+                kind: BasisKind::ContextOnly,
+                ground_object_ids: vec![suspicion],
+                rationale: "Motivating concern".into(),
+            },
+            QualifiedBasis {
+                kind: BasisKind::AlternativeSufficient,
+                ground_object_ids: vec![structural],
+                rationale: "Independent structural rationale".into(),
+            },
+            QualifiedBasis {
+                kind: BasisKind::AlternativeSufficient,
+                ground_object_ids: vec![downstream],
+                rationale: "Dependent rationale".into(),
+            },
+        ],
+        ..original.clone()
+    };
+    let rec = Uuid::new_v4();
+    let unaffected_rec = Uuid::new_v4();
+    let legacy_rec = Uuid::new_v4();
+    let argument_rec = Uuid::new_v4();
+    for (id, input) in [
+        (rec, qualified.clone()),
+        (unaffected_rec, recommendation_input(structural, recipient)),
+        (legacy_rec, original),
+        (argument_rec, recommendation_input(argument, recipient)),
+    ] {
+        action_recommendation::record(&f.service, f.workspace, sit, f.principal, id, input)
+            .await
+            .unwrap();
+    }
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert!(before.recommendation_basis_impacts.is_empty());
-    let relation = Uuid::new_v4(); epistemic_workbench::create_relation(&f.service, f.workspace, sit, f.principal, relation, RelationFamily::Genealogy, RelationKind::Supersedes, revised, suspicion, "Earlier hypothesis no longer supported").await.unwrap();
-    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
-    assert_eq!(before.action_recommendations, after.action_recommendations); assert!(after.action_decisions.is_empty());
+    let relation = Uuid::new_v4();
+    epistemic_workbench::create_relation(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        relation,
+        RelationFamily::Genealogy,
+        RelationKind::Supersedes,
+        revised,
+        suspicion,
+        "Earlier hypothesis no longer supported",
+    )
+    .await
+    .unwrap();
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(before.action_recommendations, after.action_recommendations);
+    assert!(after.action_decisions.is_empty());
     let impacts = &after.recommendation_basis_impacts;
     assert_eq!(impacts.len(), 3);
     let impact = impacts.iter().find(|i| i.recommendation_id == rec).unwrap();
-    assert_eq!(impact.trigger_relation_id, relation); assert_eq!(impact.affected_ground_object_ids, vec![suspicion, downstream]); assert_eq!(impact.affected_basis_indices, vec![0, 2]); assert_eq!(impact.alternative_basis_indices_not_linked_to_trigger, vec![1]);
-    assert!(!impact.grounds_unqualified); assert!(!impact.historical_recommendation);
-    assert!(impacts.iter().find(|i| i.recommendation_id == legacy_rec).unwrap().grounds_unqualified);
-    assert_eq!(impacts.iter().find(|i| i.recommendation_id == argument_rec).unwrap().affected_ground_object_ids, vec![argument]);
-    let successor = Uuid::new_v4(); action_recommendation::record(&f.service, f.workspace, sit, f.principal, successor, RecommendationInput {revises_recommendation_id: Some(rec), ..recommendation_input(structural, recipient)}).await.unwrap();
-    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
-    assert!(after.recommendation_basis_impacts.iter().find(|i| i.recommendation_id == rec).unwrap().historical_recommendation);
-    assert!(!after.recommendation_basis_impacts.iter().any(|i| i.recommendation_id == successor || i.recommendation_id == unaffected_rec));
+    assert_eq!(impact.trigger_relation_id, relation);
+    assert_eq!(
+        impact.affected_ground_object_ids,
+        vec![suspicion, downstream]
+    );
+    assert_eq!(impact.affected_basis_indices, vec![0, 2]);
+    assert_eq!(
+        impact.alternative_basis_indices_not_linked_to_trigger,
+        vec![1]
+    );
+    assert!(!impact.grounds_unqualified);
+    assert!(!impact.historical_recommendation);
+    assert!(
+        impacts
+            .iter()
+            .find(|i| i.recommendation_id == legacy_rec)
+            .unwrap()
+            .grounds_unqualified
+    );
+    assert_eq!(
+        impacts
+            .iter()
+            .find(|i| i.recommendation_id == argument_rec)
+            .unwrap()
+            .affected_ground_object_ids,
+        vec![argument]
+    );
+    let successor = Uuid::new_v4();
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        successor,
+        RecommendationInput {
+            revises_recommendation_id: Some(rec),
+            ..recommendation_input(structural, recipient)
+        },
+    )
+    .await
+    .unwrap();
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert!(
+        after
+            .recommendation_basis_impacts
+            .iter()
+            .find(|i| i.recommendation_id == rec)
+            .unwrap()
+            .historical_recommendation
+    );
+    assert!(
+        !after
+            .recommendation_basis_impacts
+            .iter()
+            .any(|i| i.recommendation_id == successor || i.recommendation_id == unaffected_rec)
+    );
 }
 
 #[tokio::test]
-async fn retrospective_action_assessments_keep_hindsight_and_contemporaneous_reasonableness_separate() {
-    use epistemic_workbench::{action_recommendation, action_decision::{self, DecisionInput, DecisionDisposition}, assessment::{self, AssessmentInput, AssessmentTarget, AssessmentDimension, AssessmentResult, AssessmentConfidence, AssessmentGround}};
+async fn retrospective_action_assessments_keep_hindsight_and_contemporaneous_reasonableness_separate()
+ {
+    use epistemic_workbench::{
+        action_decision::{self, DecisionDisposition, DecisionInput},
+        action_recommendation,
+        assessment::{
+            self, AssessmentConfidence, AssessmentDimension, AssessmentGround, AssessmentInput,
+            AssessmentResult, AssessmentTarget,
+        },
+    };
     let f = fixture().await;
     let sit = situation(&f, "January decision reviewed after a March discovery").await;
     let other = situation(&f, "Separate investigation").await;
-    let known = node(&f, sit, ExpertNodeKind::Proposition, "No unauthorized connection known in January").await;
-    let actual = node(&f, sit, ExpertNodeKind::Proposition, "March evidence describes a connection dating to December").await;
-    let obtainable = node(&f, sit, ExpertNodeKind::Hypothesis, "Whether a January check could have revealed the connection is unresolved").await;
-    let recipient = Uuid::new_v4(); niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer").await.unwrap();
-    let recommendation = Uuid::new_v4(); action_recommendation::record(&f.service, f.workspace, sit, f.principal, recommendation, recommendation_input(known, recipient)).await.unwrap();
-    let decision = Uuid::new_v4(); action_decision::record(&f.service, f.workspace, sit, f.principal, decision, DecisionInput {recommendation_id: recommendation, disposition: DecisionDisposition::SelectAlternative, alternative_index: Some(0), rationale: "Retain original access until further grounds are known".into(), revises_decision_id: None}).await.unwrap();
-    let first = AssessmentInput {target: AssessmentTarget::Decision {decision_id: decision}, dimension: AssessmentDimension::DecisionContemporaneousReasonableness, result: AssessmentResult::Adequate, confidence: AssessmentConfidence::Moderate, criterion: "Reasonableness relative to information then available".into(), context: "January decision; assessed in April".into(), rationale: "No known link in January".into(), grounds: vec![AssessmentGround::Object {object_id: known}], revises_event_id: None};
-    let second = AssessmentInput {dimension: AssessmentDimension::DecisionActualCircumstancesAdequacy, result: AssessmentResult::Inadequate, criterion: "Appropriateness relative to reconstructed circumstances".into(), rationale: "March discovery suggests actual exposure at decision time".into(), grounds: vec![AssessmentGround::Object {object_id: actual}], ..first.clone()};
-    let third = AssessmentInput {dimension: AssessmentDimension::DecisionReasonablyObtainableInformation, result: AssessmentResult::Unknown, criterion: "Whether proportionate inquiry could have changed the basis".into(), rationale: "Available checks require independent examination".into(), grounds: vec![AssessmentGround::Object {object_id: obtainable}], ..first.clone()};
-    let strategic = AssessmentInput {target: AssessmentTarget::Recommendation {recommendation_id: recommendation}, dimension: AssessmentDimension::RecommendationAppropriateness, result: AssessmentResult::Adequate, criterion: "Current protective purpose".into(), rationale: "Privilege review may be appropriate independently of the suspected connection".into(), ..first.clone()};
-    let record = |id,input| assessment::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let known = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "No unauthorized connection known in January",
+    )
+    .await;
+    let actual = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "March evidence describes a connection dating to December",
+    )
+    .await;
+    let obtainable = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "Whether a January check could have revealed the connection is unresolved",
+    )
+    .await;
+    let recipient = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer")
+        .await
+        .unwrap();
+    let recommendation = Uuid::new_v4();
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        recommendation,
+        recommendation_input(known, recipient),
+    )
+    .await
+    .unwrap();
+    let decision = Uuid::new_v4();
+    action_decision::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        decision,
+        DecisionInput {
+            recommendation_id: recommendation,
+            disposition: DecisionDisposition::SelectAlternative,
+            alternative_index: Some(0),
+            rationale: "Retain original access until further grounds are known".into(),
+            revises_decision_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let first = AssessmentInput {
+        target: AssessmentTarget::Decision {
+            decision_id: decision,
+        },
+        dimension: AssessmentDimension::DecisionContemporaneousReasonableness,
+        result: AssessmentResult::Adequate,
+        confidence: AssessmentConfidence::Moderate,
+        criterion: "Reasonableness relative to information then available".into(),
+        context: "January decision; assessed in April".into(),
+        rationale: "No known link in January".into(),
+        grounds: vec![AssessmentGround::Object { object_id: known }],
+        revises_event_id: None,
+    };
+    let second = AssessmentInput {
+        dimension: AssessmentDimension::DecisionActualCircumstancesAdequacy,
+        result: AssessmentResult::Inadequate,
+        criterion: "Appropriateness relative to reconstructed circumstances".into(),
+        rationale: "March discovery suggests actual exposure at decision time".into(),
+        grounds: vec![AssessmentGround::Object { object_id: actual }],
+        ..first.clone()
+    };
+    let third = AssessmentInput {
+        dimension: AssessmentDimension::DecisionReasonablyObtainableInformation,
+        result: AssessmentResult::Unknown,
+        criterion: "Whether proportionate inquiry could have changed the basis".into(),
+        rationale: "Available checks require independent examination".into(),
+        grounds: vec![AssessmentGround::Object {
+            object_id: obtainable,
+        }],
+        ..first.clone()
+    };
+    let strategic = AssessmentInput {
+        target: AssessmentTarget::Recommendation {
+            recommendation_id: recommendation,
+        },
+        dimension: AssessmentDimension::RecommendationAppropriateness,
+        result: AssessmentResult::Adequate,
+        criterion: "Current protective purpose".into(),
+        rationale: "Privilege review may be appropriate independently of the suspected connection"
+            .into(),
+        ..first.clone()
+    };
+    let record =
+        |id, input| assessment::record(&f.service, f.workspace, sit, f.principal, id, input);
     let first_id = Uuid::new_v4();
     record(first_id, first.clone()).await.unwrap();
-    for input in [second.clone(), third.clone(), strategic.clone()] { record(Uuid::new_v4(), input).await.unwrap(); }
-    assert!(matches!(record(Uuid::new_v4(), AssessmentInput {target: AssessmentTarget::Recommendation {recommendation_id: recommendation}, ..first.clone()}).await, Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(), AssessmentInput {target: AssessmentTarget::Decision {decision_id: Uuid::new_v4()}, ..first.clone()}).await, Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(), AssessmentInput {dimension: AssessmentDimension::DecisionActualCircumstancesAdequacy, revises_event_id: Some(first_id), ..first.clone()}).await, Err(WorkbenchError::Invalid)));
-    assert!(matches!(assessment::record(&f.service, f.workspace, other, f.principal, Uuid::new_v4(), first.clone()).await, Err(WorkbenchError::Invisible)));
-    let history = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
-    assert_eq!(history.assessments.iter().map(|a| &a.input).collect::<Vec<_>>(), vec![&first, &second, &third, &strategic]);
-    assert_eq!(history.action_decisions.len(), 1); assert_eq!(history.action_recommendations.len(), 1);
-    let next = Uuid::new_v4(); action_decision::record(&f.service, f.workspace, sit, f.principal, next, DecisionInput {recommendation_id: recommendation, disposition: DecisionDisposition::SelectPrimary, alternative_index: None, rationale: "Reconsider in April".into(), revises_decision_id: Some(decision)}).await.unwrap();
-    assert_eq!(epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap().assessments[0].input.target, first.target);
-    let mut tx = f.service.begin().await.unwrap(); sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    for input in [second.clone(), third.clone(), strategic.clone()] {
+        record(Uuid::new_v4(), input).await.unwrap();
+    }
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                target: AssessmentTarget::Recommendation {
+                    recommendation_id: recommendation
+                },
+                ..first.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                target: AssessmentTarget::Decision {
+                    decision_id: Uuid::new_v4()
+                },
+                ..first.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                dimension: AssessmentDimension::DecisionActualCircumstancesAdequacy,
+                revises_event_id: Some(first_id),
+                ..first.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        assessment::record(
+            &f.service,
+            f.workspace,
+            other,
+            f.principal,
+            Uuid::new_v4(),
+            first.clone()
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let history = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(
+        history
+            .assessments
+            .iter()
+            .map(|a| &a.input)
+            .collect::<Vec<_>>(),
+        vec![&first, &second, &third, &strategic]
+    );
+    assert_eq!(history.action_decisions.len(), 1);
+    assert_eq!(history.action_recommendations.len(), 1);
+    let next = Uuid::new_v4();
+    action_decision::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        next,
+        DecisionInput {
+            recommendation_id: recommendation,
+            disposition: DecisionDisposition::SelectPrimary,
+            alternative_index: None,
+            rationale: "Reconsider in April".into(),
+            revises_decision_id: Some(decision),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+            .await
+            .unwrap()
+            .assessments[0]
+            .input
+            .target,
+        first.target
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_assessment_events(workspace_id,situation_id,event_id,target_decision_id,revises_event_id,dimension,result,confidence,criterion,context,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'DECISION_CONTEMPORANEOUS_REASONABLENESS','ADEQUATE','MODERATE',$6,$7,'Retargeted',$8)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(next).bind(first_id).bind(&first.criterion).bind(&first.context).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514")); tx.rollback().await.unwrap();
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
@@ -731,37 +1249,109 @@ async fn action_recommendations_are_attributed_revisable_and_not_authorizations(
     let f = fixture().await;
     let sit = situation(&f, "Possible exposure of sensitive records").await;
     let other = situation(&f, "Unrelated investigation").await;
-    let ground = node(&f, sit, ExpertNodeKind::Proposition, "Privileges remain broad").await;
+    let ground = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Privileges remain broad",
+    )
+    .await;
     let foreign = node(&f, other, ExpertNodeKind::Proposition, "Unrelated record").await;
     let recipient = Uuid::new_v4();
     let another_recipient = Uuid::new_v4();
     for actor in [recipient, another_recipient] {
-        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Reviewer").await.unwrap();
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Reviewer")
+            .await
+            .unwrap();
     }
     let input = recommendation_input(ground, recipient);
-    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
-    let record = |id, input| action_recommendation::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let record = |id, input| {
+        action_recommendation::record(&f.service, f.workspace, sit, f.principal, id, input)
+    };
     let id = Uuid::new_v4();
     let first = record(id, input.clone()).await.unwrap();
     assert_eq!(first.recorded_by, f.principal);
     assert!(!first.replayed);
     assert!(record(id, input.clone()).await.unwrap().replayed);
-    assert!(matches!(record(id, RecommendationInput { risk: "Changed".into(), ..input.clone() }).await, Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(), RecommendationInput { ground_object_ids: vec![foreign], ..input.clone() }).await, Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(), RecommendationInput { recipient_actor_id: Uuid::new_v4(), ..input.clone() }).await, Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(), RecommendationInput { recipient_actor_id: another_recipient, revises_recommendation_id: Some(id), ..input.clone() }).await, Err(WorkbenchError::Invalid)));
-    let revision = RecommendationInput { revises_recommendation_id: Some(id), risk: "Review discreetly".into(), ..input.clone() };
+    assert!(matches!(
+        record(
+            id,
+            RecommendationInput {
+                risk: "Changed".into(),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            RecommendationInput {
+                ground_object_ids: vec![foreign],
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            RecommendationInput {
+                recipient_actor_id: Uuid::new_v4(),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            RecommendationInput {
+                recipient_actor_id: another_recipient,
+                revises_recommendation_id: Some(id),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let revision = RecommendationInput {
+        revises_recommendation_id: Some(id),
+        risk: "Review discreetly".into(),
+        ..input.clone()
+    };
     let second_id = Uuid::new_v4();
     record(second_id, revision.clone()).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(), revision).await, Err(WorkbenchError::Conflict)));
-    let items = action_recommendation::list(&f.service, f.workspace, sit).await.unwrap();
+    assert!(matches!(
+        record(Uuid::new_v4(), revision).await,
+        Err(WorkbenchError::Conflict)
+    ));
+    let items = action_recommendation::list(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].input, input);
     assert_eq!(items[1].input.revises_recommendation_id, Some(id));
-    assert!(action_recommendation::list(&f.service, f.workspace, other).await.unwrap().is_empty());
+    assert!(
+        action_recommendation::list(&f.service, f.workspace, other)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let separate = fixture().await;
-    assert!(matches!(action_recommendation::list(&separate.service, separate.workspace, sit).await, Err(WorkbenchError::Invisible)));
-    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
+    assert!(matches!(
+        action_recommendation::list(&separate.service, separate.workspace, sit).await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(before.nodes, after.nodes);
     assert_eq!(before.arguments, after.arguments);
     assert_eq!(before.assessments, after.assessments);
@@ -770,137 +1360,407 @@ async fn action_recommendations_are_attributed_revisable_and_not_authorizations(
 
     // Direct SQL cannot inject authority, foreign grounds, or update historical records.
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let mut payload = serde_json::to_value(&input).unwrap();
     payload["authorized"] = true.into();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_action_recommendations(workspace_id,situation_id,recommendation_id,recipient_actor_id,ground_object_ids,payload,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)")
         .bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(recipient).bind(vec![ground]).bind(payload.to_string()).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514"));
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let mut payload = serde_json::to_value(&input).unwrap();
     payload["purpose"] = "\t\u{00a0}\u{3000}".into();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_action_recommendations(workspace_id,situation_id,recommendation_id,recipient_actor_id,ground_object_ids,payload,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)")
         .bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(recipient).bind(vec![ground]).bind(payload.to_string()).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514"));
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
-    let payload = serde_json::to_string(&RecommendationInput { ground_object_ids: vec![foreign], ..input.clone() }).unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let payload = serde_json::to_string(&RecommendationInput {
+        ground_object_ids: vec![foreign],
+        ..input.clone()
+    })
+    .unwrap();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_action_recommendations(workspace_id,situation_id,recommendation_id,recipient_actor_id,ground_object_ids,payload,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)")
         .bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(recipient).bind(vec![foreign]).bind(payload).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514"));
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let rejected = sqlx::query("UPDATE niccolo.epistemic_action_recommendations SET payload=payload WHERE recommendation_id=$1").bind(id).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("42501"));
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("42501")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn action_recommendation_api_requires_write_and_snapshot_requires_read() {
-    use axum::{body::{Body, to_bytes}, http::{Request, StatusCode, header}};
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
+    };
     use tower::ServiceExt;
     let f = fixture().await;
     let sit = situation(&f, "Review a proposed preventive intervention").await;
     let other = situation(&f, "Separate investigation").await;
-    let ground = node(&f, sit, ExpertNodeKind::Proposition, "Privileges remain broad").await;
+    let ground = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Privileges remain broad",
+    )
+    .await;
     let recipient = Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer").await.unwrap();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer")
+        .await
+        .unwrap();
     let input = recommendation_input(ground, recipient);
-    let admin = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
-    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1).await.unwrap();
-    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1).await.unwrap();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
     let stranger = fixture().await;
-    let stranger_token = authz::provision_token(&admin, stranger.principal, stranger.workspace, true, true, 1).await.unwrap();
-    let secure = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();
+    let stranger_token = authz::provision_token(
+        &admin,
+        stranger.principal,
+        stranger.workspace,
+        true,
+        true,
+        1,
+    )
+    .await
+    .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
     let router = niccolo_evidence::api::router(secure);
     let id = Uuid::new_v4();
-    let path = format!("/v1/workspaces/{}/situations/{}/epistemic/action-recommendations/{}", f.workspace, sit, id);
-    let request = |token: &str, body: serde_json::Value| Request::builder().method("POST").uri(&path)
-        .header(header::AUTHORIZATION, format!("Bearer {token}")).header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string())).unwrap();
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/epistemic/action-recommendations/{}",
+        f.workspace, sit, id
+    );
+    let request = |token: &str, body: serde_json::Value| {
+        Request::builder()
+            .method("POST")
+            .uri(&path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
     let body = serde_json::to_value(&input).unwrap();
-    assert_eq!(router.clone().oneshot(request(&reader, body.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&stranger_token, body.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&reader, body.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&stranger_token, body.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     let mut invalid = body.clone();
     invalid["execute"] = true.into();
-    assert_eq!(router.clone().oneshot(request(&writer, invalid)).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let created = router.clone().oneshot(request(&writer, body.clone())).await.unwrap();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer, invalid))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let created = router
+        .clone()
+        .oneshot(request(&writer, body.clone()))
+        .await
+        .unwrap();
     assert_eq!(created.status(), StatusCode::CREATED);
     assert_eq!(created.headers()[header::CACHE_CONTROL], "no-store");
-    let record: serde_json::Value = serde_json::from_slice(&to_bytes(created.into_body(), 1024*1024).await.unwrap()).unwrap();
-    assert_eq!(record["recommendation"]["recorded_by"], serde_json::json!(f.principal));
+    let record: serde_json::Value =
+        serde_json::from_slice(&to_bytes(created.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        record["recommendation"]["recorded_by"],
+        serde_json::json!(f.principal)
+    );
     assert_eq!(record["recommendation"]["input"], body);
-    assert_eq!(router.clone().oneshot(request(&writer, body)).await.unwrap().status(), StatusCode::OK);
-    let snapshot_request = |token: &str, situation| Request::builder().uri(format!("/v1/workspaces/{}/situations/{}/epistemic/workbench", f.workspace, situation))
-        .header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::empty()).unwrap();
-    assert_eq!(router.clone().oneshot(snapshot_request(&stranger_token, sit)).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer, body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let snapshot_request = |token: &str, situation| {
+        Request::builder()
+            .uri(format!(
+                "/v1/workspaces/{}/situations/{}/epistemic/workbench",
+                f.workspace, situation
+            ))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(snapshot_request(&stranger_token, sit))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     for (situation, count) in [(sit, 1), (other, 0)] {
-        let response = router.clone().oneshot(snapshot_request(&reader, situation)).await.unwrap();
+        let response = router
+            .clone()
+            .oneshot(snapshot_request(&reader, situation))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        let snapshot: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), 1024*1024).await.unwrap()).unwrap();
-        assert_eq!(snapshot["action_recommendations"].as_array().unwrap().len(), count);
+        let snapshot: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(
+            snapshot["action_recommendations"].as_array().unwrap().len(),
+            count
+        );
         assert_eq!(snapshot["question_decisions"], serde_json::json!([]));
         if count == 1 {
-            assert_eq!(snapshot["action_recommendations"][0]["recommendation_id"], serde_json::json!(id));
+            assert_eq!(
+                snapshot["action_recommendations"][0]["recommendation_id"],
+                serde_json::json!(id)
+            );
         }
     }
 }
 
 #[tokio::test]
 async fn action_decisions_pin_actual_options_without_authorizing_or_executing() {
-    use epistemic_workbench::{action_decision::{self, DecisionDisposition, DecisionInput}, action_recommendation};
+    use epistemic_workbench::{
+        action_decision::{self, DecisionDisposition, DecisionInput},
+        action_recommendation,
+    };
     let f = fixture().await;
     let sit = situation(&f, "Consider a preventive review").await;
     let other = situation(&f, "Another investigation").await;
     let ground = node(&f, sit, ExpertNodeKind::Proposition, "Privileges are broad").await;
     let foreign_ground = node(&f, other, ExpertNodeKind::Proposition, "Another concern").await;
     let recipient = Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer").await.unwrap();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer")
+        .await
+        .unwrap();
     let recommendation = Uuid::new_v4();
     let recommendation_input = recommendation_input(ground, recipient);
-    action_recommendation::record(&f.service, f.workspace, sit, f.principal, recommendation, recommendation_input.clone()).await.unwrap();
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        recommendation,
+        recommendation_input.clone(),
+    )
+    .await
+    .unwrap();
     let foreign_recommendation = Uuid::new_v4();
-    action_recommendation::record(&f.service, f.workspace, other, f.principal, foreign_recommendation, action_recommendation::RecommendationInput { ground_object_ids: vec![foreign_ground], ..recommendation_input.clone() }).await.unwrap();
-    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
-    let choice = DecisionInput { recommendation_id: recommendation, disposition: DecisionDisposition::SelectAlternative, alternative_index: Some(0), rationale: "Prefer inaction while obtaining more context".into(), revises_decision_id: None };
-    let record = |id, input| action_decision::record(&f.service, f.workspace, sit, f.principal, id, input);
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        other,
+        f.principal,
+        foreign_recommendation,
+        action_recommendation::RecommendationInput {
+            ground_object_ids: vec![foreign_ground],
+            ..recommendation_input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let choice = DecisionInput {
+        recommendation_id: recommendation,
+        disposition: DecisionDisposition::SelectAlternative,
+        alternative_index: Some(0),
+        rationale: "Prefer inaction while obtaining more context".into(),
+        revises_decision_id: None,
+    };
+    let record =
+        |id, input| action_decision::record(&f.service, f.workspace, sit, f.principal, id, input);
     let first_id = Uuid::new_v4();
     let first = record(first_id, choice.clone()).await.unwrap();
     assert!(!first.replayed);
     assert_eq!(first.recorded_by, f.principal);
     assert!(record(first_id, choice.clone()).await.unwrap().replayed);
-    assert!(matches!(record(first_id, DecisionInput { rationale: "Different".into(), ..choice.clone() }).await, Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(), DecisionInput { alternative_index: Some(1), ..choice.clone() }).await, Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(), DecisionInput { recommendation_id: foreign_recommendation, ..choice.clone() }).await, Err(WorkbenchError::Invisible)));
+    assert!(matches!(
+        record(
+            first_id,
+            DecisionInput {
+                rationale: "Different".into(),
+                ..choice.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            DecisionInput {
+                alternative_index: Some(1),
+                ..choice.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            DecisionInput {
+                recommendation_id: foreign_recommendation,
+                ..choice.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
 
     let revised_recommendation = Uuid::new_v4();
-    action_recommendation::record(&f.service, f.workspace, sit, f.principal, revised_recommendation, action_recommendation::RecommendationInput { revises_recommendation_id: Some(recommendation), risk: "Changed context".into(), ..recommendation_input }).await.unwrap();
-    let revision = DecisionInput { disposition: DecisionDisposition::Defer, alternative_index: None, revises_decision_id: Some(first_id), rationale: "Reconsider the originally proposed options".into(), ..choice.clone() };
-    assert!(matches!(record(Uuid::new_v4(), DecisionInput { recommendation_id: revised_recommendation, ..revision.clone() }).await, Err(WorkbenchError::Invalid)));
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        revised_recommendation,
+        action_recommendation::RecommendationInput {
+            revises_recommendation_id: Some(recommendation),
+            risk: "Changed context".into(),
+            ..recommendation_input
+        },
+    )
+    .await
+    .unwrap();
+    let revision = DecisionInput {
+        disposition: DecisionDisposition::Defer,
+        alternative_index: None,
+        revises_decision_id: Some(first_id),
+        rationale: "Reconsider the originally proposed options".into(),
+        ..choice.clone()
+    };
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            DecisionInput {
+                recommendation_id: revised_recommendation,
+                ..revision.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     let other_principal = Uuid::new_v4();
-    let admin = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
-    authz::provision_token(&admin, other_principal, f.workspace, true, true, 1).await.unwrap();
-    assert!(matches!(action_decision::record(&f.service, f.workspace, sit, other_principal, Uuid::new_v4(), revision.clone()).await, Err(WorkbenchError::Invalid)));
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    authz::provision_token(&admin, other_principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    assert!(matches!(
+        action_decision::record(
+            &f.service,
+            f.workspace,
+            sit,
+            other_principal,
+            Uuid::new_v4(),
+            revision.clone()
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     let second_id = Uuid::new_v4();
     record(second_id, revision.clone()).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(), revision).await, Err(WorkbenchError::Conflict)));
+    assert!(matches!(
+        record(Uuid::new_v4(), revision).await,
+        Err(WorkbenchError::Conflict)
+    ));
     // A decision about a new recommendation revision is a new explicit choice, never auto-rebound.
-    let new_choice = DecisionInput { recommendation_id: revised_recommendation, disposition: DecisionDisposition::SelectPrimary, alternative_index: None, rationale: "Consider the changed proposal".into(), revises_decision_id: None };
+    let new_choice = DecisionInput {
+        recommendation_id: revised_recommendation,
+        disposition: DecisionDisposition::SelectPrimary,
+        alternative_index: None,
+        rationale: "Consider the changed proposal".into(),
+        revises_decision_id: None,
+    };
     record(Uuid::new_v4(), new_choice).await.unwrap();
-    let history = action_decision::list(&f.service, f.workspace, sit).await.unwrap();
+    let history = action_decision::list(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(history.len(), 3);
     assert_eq!(history[0].input, choice);
     assert_eq!(history[1].input.recommendation_id, recommendation);
     assert_eq!(history[2].input.recommendation_id, revised_recommendation);
-    assert!(action_decision::list(&f.service, f.workspace, other).await.unwrap().is_empty());
+    assert!(
+        action_decision::list(&f.service, f.workspace, other)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let separate = fixture().await;
-    assert!(matches!(action_decision::list(&separate.service, separate.workspace, sit).await, Err(WorkbenchError::Invisible)));
-    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
+    assert!(matches!(
+        action_decision::list(&separate.service, separate.workspace, sit).await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(before.nodes, after.nodes);
     assert_eq!(before.assessments, after.assessments);
     assert_eq!(before.arguments, after.arguments);
@@ -909,160 +1769,686 @@ async fn action_decisions_pin_actual_options_without_authorizing_or_executing() 
     assert_eq!(after.action_decisions, history);
 
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_action_decisions(workspace_id,situation_id,decision_id,recommendation_id,disposition,alternative_index,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,'SELECT_ALTERNATIVE',7,'Invalid option',$5)")
         .bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(recommendation).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514"));
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
-    let rejected = sqlx::query("UPDATE niccolo.epistemic_action_decisions SET disposition='DECLINE' WHERE decision_id=$1").bind(first_id).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("42501"));
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rejected = sqlx::query(
+        "UPDATE niccolo.epistemic_action_decisions SET disposition='DECLINE' WHERE decision_id=$1",
+    )
+    .bind(first_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("42501")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn intervention_records_preserve_occurrence_and_causality_independently() {
-    use epistemic_workbench::intervention::{self, CausalAssessmentInput, CausalAssessmentKind, Characterization, InterventionInput, RecordKind};
+    use epistemic_workbench::intervention::{
+        self, CausalAssessmentInput, CausalAssessmentKind, Characterization, InterventionInput,
+        RecordKind,
+    };
     let f = fixture().await;
     let sit = situation(&f, "Assess changes after a privilege review").await;
     let other = situation(&f, "Unrelated circumstances").await;
-    let record = |id, input| intervention::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let record =
+        |id, input| intervention::record(&f.service, f.workspace, sit, f.principal, id, input);
     let execution = Uuid::new_v4();
     let event = Uuid::new_v4();
-    let report = InterventionInput { kind: RecordKind::ExecutionOccurrence, linked_decision_id: None, characterization: Characterization::Reported, description: "A manager reports access was restricted".into(), event_temporal_scope: "January".into(), acquisition_temporal_scope: "March interview".into(), basis_evidence_id: None, revises_record_id: None };
+    let report = InterventionInput {
+        kind: RecordKind::ExecutionOccurrence,
+        linked_decision_id: None,
+        characterization: Characterization::Reported,
+        description: "A manager reports access was restricted".into(),
+        event_temporal_scope: "January".into(),
+        acquisition_temporal_scope: "March interview".into(),
+        basis_evidence_id: None,
+        revises_record_id: None,
+    };
     assert!(!record(execution, report.clone()).await.unwrap().replayed);
     assert!(record(execution, report.clone()).await.unwrap().replayed);
-    assert!(matches!(record(execution, InterventionInput { description: "Changed".into(), ..report.clone() }).await, Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(), InterventionInput { characterization: Characterization::Observed, ..report.clone() }).await, Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(), InterventionInput { basis_evidence_id: Some(Uuid::new_v4()), ..report.clone() }).await, Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(), InterventionInput { linked_decision_id: Some(Uuid::new_v4()), ..report.clone() }).await, Err(WorkbenchError::Invisible)));
-    let observation = InterventionInput { kind: RecordKind::EventObservation, description: "Employee reportedly seeks another role".into(), event_temporal_scope: "Unknown start date".into(), ..report.clone() };
+    assert!(matches!(
+        record(
+            execution,
+            InterventionInput {
+                description: "Changed".into(),
+                ..report.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InterventionInput {
+                characterization: Characterization::Observed,
+                ..report.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InterventionInput {
+                basis_evidence_id: Some(Uuid::new_v4()),
+                ..report.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InterventionInput {
+                linked_decision_id: Some(Uuid::new_v4()),
+                ..report.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let observation = InterventionInput {
+        kind: RecordKind::EventObservation,
+        description: "Employee reportedly seeks another role".into(),
+        event_temporal_scope: "Unknown start date".into(),
+        ..report.clone()
+    };
     record(event, observation.clone()).await.unwrap();
-    let (records, assessments) = intervention::list(&f.service, f.workspace, sit).await.unwrap();
+    let (records, assessments) = intervention::list(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(records.len(), 2);
     assert!(assessments.is_empty());
-    let causal = CausalAssessmentInput { execution_record_id: execution, event_observation_record_id: event, assessment: CausalAssessmentKind::PossiblyInduced, rationale: "Reported behavior may follow the change".into(), alternative_explanations: "Existing career plans".into(), uncertainty: "Onset and cause unknown".into(), basis_evidence_id: None, revises_assessment_id: None };
-    let assess = |id, input| intervention::assess(&f.service, f.workspace, sit, f.principal, id, input);
+    let causal = CausalAssessmentInput {
+        execution_record_id: execution,
+        event_observation_record_id: event,
+        assessment: CausalAssessmentKind::PossiblyInduced,
+        rationale: "Reported behavior may follow the change".into(),
+        alternative_explanations: "Existing career plans".into(),
+        uncertainty: "Onset and cause unknown".into(),
+        basis_evidence_id: None,
+        revises_assessment_id: None,
+    };
+    let assess =
+        |id, input| intervention::assess(&f.service, f.workspace, sit, f.principal, id, input);
     let assessment_id = Uuid::new_v4();
-    assert!(!assess(assessment_id, causal.clone()).await.unwrap().replayed);
-    assert!(assess(assessment_id, causal.clone()).await.unwrap().replayed);
-    assert!(matches!(assess(Uuid::new_v4(), CausalAssessmentInput { execution_record_id: event, event_observation_record_id: execution, ..causal.clone() }).await, Err(WorkbenchError::Invalid)));
+    assert!(
+        !assess(assessment_id, causal.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert!(
+        assess(assessment_id, causal.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert!(matches!(
+        assess(
+            Uuid::new_v4(),
+            CausalAssessmentInput {
+                execution_record_id: event,
+                event_observation_record_id: execution,
+                ..causal.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     let foreign = Uuid::new_v4();
-    intervention::record(&f.service, f.workspace, other, f.principal, foreign, observation.clone()).await.unwrap();
-    assert!(matches!(assess(Uuid::new_v4(), CausalAssessmentInput { event_observation_record_id: foreign, ..causal.clone() }).await, Err(WorkbenchError::Invisible)));
+    intervention::record(
+        &f.service,
+        f.workspace,
+        other,
+        f.principal,
+        foreign,
+        observation.clone(),
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        assess(
+            Uuid::new_v4(),
+            CausalAssessmentInput {
+                event_observation_record_id: foreign,
+                ..causal.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
     let revised_event = Uuid::new_v4();
-    record(revised_event, InterventionInput { revises_record_id: Some(event), event_temporal_scope: "December or earlier".into(), ..observation.clone() }).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(), InterventionInput { revises_record_id: Some(event), ..observation.clone() }).await, Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(), InterventionInput { revises_record_id: Some(execution), ..observation }).await, Err(WorkbenchError::Invalid)));
-    let revision = CausalAssessmentInput { assessment: CausalAssessmentKind::Undetermined, revises_assessment_id: Some(assessment_id), ..causal.clone() };
-    assert!(matches!(assess(Uuid::new_v4(), CausalAssessmentInput { event_observation_record_id: revised_event, ..revision.clone() }).await, Err(WorkbenchError::Invalid)));
+    record(
+        revised_event,
+        InterventionInput {
+            revises_record_id: Some(event),
+            event_temporal_scope: "December or earlier".into(),
+            ..observation.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InterventionInput {
+                revises_record_id: Some(event),
+                ..observation.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InterventionInput {
+                revises_record_id: Some(execution),
+                ..observation
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let revision = CausalAssessmentInput {
+        assessment: CausalAssessmentKind::Undetermined,
+        revises_assessment_id: Some(assessment_id),
+        ..causal.clone()
+    };
+    assert!(matches!(
+        assess(
+            Uuid::new_v4(),
+            CausalAssessmentInput {
+                event_observation_record_id: revised_event,
+                ..revision.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     assess(Uuid::new_v4(), revision.clone()).await.unwrap();
-    assert!(matches!(assess(Uuid::new_v4(), revision).await, Err(WorkbenchError::Conflict)));
-    let (records, assessments) = intervention::list(&f.service, f.workspace, sit).await.unwrap();
+    assert!(matches!(
+        assess(Uuid::new_v4(), revision).await,
+        Err(WorkbenchError::Conflict)
+    ));
+    let (records, assessments) = intervention::list(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(records.len(), 3);
     assert_eq!(assessments.len(), 2);
     assert_eq!(assessments[0].input, causal);
     assert_eq!(assessments[1].input.event_observation_record_id, event);
-    assert!(intervention::list(&f.service, f.workspace, other).await.unwrap().1.is_empty());
+    assert!(
+        intervention::list(&f.service, f.workspace, other)
+            .await
+            .unwrap()
+            .1
+            .is_empty()
+    );
     let separate = fixture().await;
-    assert!(matches!(intervention::list(&separate.service, separate.workspace, sit).await, Err(WorkbenchError::Invisible)));
+    assert!(matches!(
+        intervention::list(&separate.service, separate.workspace, sit).await,
+        Err(WorkbenchError::Invisible)
+    ));
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_intervention_causal_assessments(workspace_id,situation_id,assessment_id,execution_record_id,event_observation_record_id,assessment,rationale,alternative_explanations,uncertainty,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'UNDETERMINED','Rationale','Alternatives','Unknown',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(event).bind(execution).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514"));
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn causal_reviews_pin_changed_basis_and_reopen_only_on_new_changes() {
-    use epistemic_workbench::intervention::{self, CausalAssessmentInput, CausalAssessmentKind, CausalReviewDisposition, CausalReviewInput, Characterization, InterventionInput, RecordKind};
+    use epistemic_workbench::intervention::{
+        self, CausalAssessmentInput, CausalAssessmentKind, CausalReviewDisposition,
+        CausalReviewInput, Characterization, InterventionInput, RecordKind,
+    };
     let f = fixture().await;
     let sit = situation(&f, "Intervention review").await;
     let other = situation(&f, "Unrelated context").await;
-    let execution = Uuid::new_v4(); let event = Uuid::new_v4(); let assessment_id = Uuid::new_v4();
-    let record = |id, input| intervention::record(&f.service, f.workspace, sit, f.principal, id, input);
-    let base = InterventionInput { kind: RecordKind::ExecutionOccurrence, linked_decision_id: None, characterization: Characterization::Reported, description: "Review reported".into(), event_temporal_scope: "January".into(), acquisition_temporal_scope: "March".into(), basis_evidence_id: None, revises_record_id: None };
-    let observed = InterventionInput { kind: RecordKind::EventObservation, description: "Employee reportedly explores other work".into(), ..base.clone() };
-    record(execution, base.clone()).await.unwrap(); record(event, observed.clone()).await.unwrap();
-    let causal = CausalAssessmentInput { execution_record_id: execution, event_observation_record_id: event, assessment: CausalAssessmentKind::Undetermined, rationale: "Limited timing information".into(), alternative_explanations: "Prior plans".into(), uncertainty: "Onset unknown".into(), basis_evidence_id: None, revises_assessment_id: None };
-    intervention::assess(&f.service, f.workspace, sit, f.principal, assessment_id, causal.clone()).await.unwrap();
-    let review = |id, input| intervention::review(&f.service, f.workspace, sit, f.principal, id, input);
-    let first = CausalReviewInput { assessment_id, reviewed_execution_record_id: execution, reviewed_event_record_id: event, disposition: CausalReviewDisposition::Retained, note: "Retain historical judgment as undetermined".into() };
-    assert!(matches!(review(Uuid::new_v4(), first.clone()).await, Err(WorkbenchError::Invalid)));
+    let execution = Uuid::new_v4();
+    let event = Uuid::new_v4();
+    let assessment_id = Uuid::new_v4();
+    let record =
+        |id, input| intervention::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let base = InterventionInput {
+        kind: RecordKind::ExecutionOccurrence,
+        linked_decision_id: None,
+        characterization: Characterization::Reported,
+        description: "Review reported".into(),
+        event_temporal_scope: "January".into(),
+        acquisition_temporal_scope: "March".into(),
+        basis_evidence_id: None,
+        revises_record_id: None,
+    };
+    let observed = InterventionInput {
+        kind: RecordKind::EventObservation,
+        description: "Employee reportedly explores other work".into(),
+        ..base.clone()
+    };
+    record(execution, base.clone()).await.unwrap();
+    record(event, observed.clone()).await.unwrap();
+    let causal = CausalAssessmentInput {
+        execution_record_id: execution,
+        event_observation_record_id: event,
+        assessment: CausalAssessmentKind::Undetermined,
+        rationale: "Limited timing information".into(),
+        alternative_explanations: "Prior plans".into(),
+        uncertainty: "Onset unknown".into(),
+        basis_evidence_id: None,
+        revises_assessment_id: None,
+    };
+    intervention::assess(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        assessment_id,
+        causal.clone(),
+    )
+    .await
+    .unwrap();
+    let review =
+        |id, input| intervention::review(&f.service, f.workspace, sit, f.principal, id, input);
+    let first = CausalReviewInput {
+        assessment_id,
+        reviewed_execution_record_id: execution,
+        reviewed_event_record_id: event,
+        disposition: CausalReviewDisposition::Retained,
+        note: "Retain historical judgment as undetermined".into(),
+    };
+    assert!(matches!(
+        review(Uuid::new_v4(), first.clone()).await,
+        Err(WorkbenchError::Invalid)
+    ));
     let revised = Uuid::new_v4();
-    record(revised, InterventionInput { revises_record_id: Some(event), event_temporal_scope: "December".into(), ..observed.clone() }).await.unwrap();
-    assert!(matches!(review(Uuid::new_v4(), first.clone()).await, Err(WorkbenchError::Invalid)));
-    let review_input = CausalReviewInput { reviewed_event_record_id: revised, ..first };
+    record(
+        revised,
+        InterventionInput {
+            revises_record_id: Some(event),
+            event_temporal_scope: "December".into(),
+            ..observed.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        review(Uuid::new_v4(), first.clone()).await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let review_input = CausalReviewInput {
+        reviewed_event_record_id: revised,
+        ..first
+    };
     let review_id = Uuid::new_v4();
-    assert!(!review(review_id, review_input.clone()).await.unwrap().replayed);
-    assert!(review(review_id, review_input.clone()).await.unwrap().replayed);
+    assert!(
+        !review(review_id, review_input.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert!(
+        review(review_id, review_input.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
     let get = || epistemic_workbench::snapshot(&f.service, f.workspace, sit);
-    let view = get().await.unwrap().intervention_causal_assessments.pop().unwrap();
-    assert!(!view.requires_review); assert!(view.event_observation_revised); assert_eq!(view.latest_review.unwrap().id, review_id); assert_eq!(view.assessment.input, causal);
-    let deferred = CausalReviewInput { disposition: CausalReviewDisposition::Deferred, ..review_input.clone() };
+    let view = get()
+        .await
+        .unwrap()
+        .intervention_causal_assessments
+        .pop()
+        .unwrap();
+    assert!(!view.requires_review);
+    assert!(view.event_observation_revised);
+    assert_eq!(view.latest_review.unwrap().id, review_id);
+    assert_eq!(view.assessment.input, causal);
+    let deferred = CausalReviewInput {
+        disposition: CausalReviewDisposition::Deferred,
+        ..review_input.clone()
+    };
     review(Uuid::new_v4(), deferred).await.unwrap();
     assert!(get().await.unwrap().intervention_causal_assessments[0].requires_review);
     review(Uuid::new_v4(), review_input.clone()).await.unwrap();
     let revised_again = Uuid::new_v4();
-    record(revised_again, InterventionInput { revises_record_id: Some(revised), event_temporal_scope: "November".into(), ..observed.clone() }).await.unwrap();
-    let view = get().await.unwrap().intervention_causal_assessments.pop().unwrap();
-    assert!(view.requires_review); assert!(view.latest_review.is_none()); assert_eq!(view.review_history.len(), 3); assert_eq!(view.current_event_record_id, revised_again);
-    assert!(matches!(review(Uuid::new_v4(), review_input.clone()).await, Err(WorkbenchError::Invalid)));
-    assert!(review(review_id, review_input.clone()).await.unwrap().replayed);
-    let foreign = Uuid::new_v4(); intervention::record(&f.service, f.workspace, other, f.principal, foreign, observed).await.unwrap();
-    assert!(matches!(review(Uuid::new_v4(), CausalReviewInput { reviewed_event_record_id: foreign, ..review_input.clone() }).await, Err(WorkbenchError::Invalid)));
+    record(
+        revised_again,
+        InterventionInput {
+            revises_record_id: Some(revised),
+            event_temporal_scope: "November".into(),
+            ..observed.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let view = get()
+        .await
+        .unwrap()
+        .intervention_causal_assessments
+        .pop()
+        .unwrap();
+    assert!(view.requires_review);
+    assert!(view.latest_review.is_none());
+    assert_eq!(view.review_history.len(), 3);
+    assert_eq!(view.current_event_record_id, revised_again);
+    assert!(matches!(
+        review(Uuid::new_v4(), review_input.clone()).await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(
+        review(review_id, review_input.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    let foreign = Uuid::new_v4();
+    intervention::record(
+        &f.service,
+        f.workspace,
+        other,
+        f.principal,
+        foreign,
+        observed,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        review(
+            Uuid::new_v4(),
+            CausalReviewInput {
+                reviewed_event_record_id: foreign,
+                ..review_input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let rejected = sqlx::query("INSERT INTO niccolo.epistemic_intervention_causal_reviews(workspace_id,situation_id,review_id,assessment_id,reviewed_execution_record_id,reviewed_event_record_id,disposition,note,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,'RETAINED','Stale',$7)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(assessment_id).bind(execution).bind(revised).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(rejected.as_database_error().unwrap().code().as_deref(), Some("23514")); tx.rollback().await.unwrap();
+    assert_eq!(
+        rejected.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn intervention_api_preserves_attribution_and_selective_reassessment() {
-    use axum::{body::{Body, to_bytes}, http::{Request, StatusCode, header}};
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
+    };
     use tower::ServiceExt;
     let f = fixture().await;
     let sit = situation(&f, "Intervention feedback").await;
     let other = situation(&f, "Separate investigation").await;
-    let admin = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
     let author = Uuid::new_v4();
-    let writer = authz::provision_token(&admin, author, f.workspace, true, true, 1).await.unwrap();
-    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1).await.unwrap();
-    let secure = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();
+    let writer = authz::provision_token(&admin, author, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
     let router = niccolo_evidence::api::router(secure);
-    let request = |token: &str, situation, collection: &str, id, body: serde_json::Value| Request::builder().method("POST")
-        .uri(format!("/v1/workspaces/{}/situations/{}/epistemic/{}/{}", f.workspace, situation, collection, id))
-        .header(header::AUTHORIZATION, format!("Bearer {token}")).header(header::CONTENT_TYPE, "application/json").body(Body::from(body.to_string())).unwrap();
+    let request = |token: &str, situation, collection: &str, id, body: serde_json::Value| {
+        Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/v1/workspaces/{}/situations/{}/epistemic/{}/{}",
+                f.workspace, situation, collection, id
+            ))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
     let execution = Uuid::new_v4();
     let event = Uuid::new_v4();
     let unrelated = Uuid::new_v4();
     let record = serde_json::json!({"kind":"EXECUTION_OCCURRENCE","linked_decision_id":null,"characterization":"REPORTED","description":"Review reportedly occurred","event_temporal_scope":"January","acquisition_temporal_scope":"March","basis_evidence_id":null,"revises_record_id":null});
-    assert_eq!(router.clone().oneshot(request(&reader, sit, "intervention-records", execution, record.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
-    let mut invalid = record.clone(); invalid["execute"] = true.into();
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-records", execution, invalid)).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let created = router.clone().oneshot(request(&writer, sit, "intervention-records", execution, record.clone())).await.unwrap();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &reader,
+                sit,
+                "intervention-records",
+                execution,
+                record.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let mut invalid = record.clone();
+    invalid["execute"] = true.into();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-records",
+                execution,
+                invalid
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let created = router
+        .clone()
+        .oneshot(request(
+            &writer,
+            sit,
+            "intervention-records",
+            execution,
+            record.clone(),
+        ))
+        .await
+        .unwrap();
     assert_eq!(created.status(), StatusCode::CREATED);
     assert_eq!(created.headers()[header::CACHE_CONTROL], "no-store");
-    let saved: serde_json::Value = serde_json::from_slice(&to_bytes(created.into_body(), 1024*1024).await.unwrap()).unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_slice(&to_bytes(created.into_body(), 1024 * 1024).await.unwrap()).unwrap();
     assert_eq!(saved["record"]["recorded_by"], serde_json::json!(author));
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-records", execution, record.clone())).await.unwrap().status(), StatusCode::OK);
-    let mut observation = record.clone(); observation["kind"] = "EVENT_OBSERVATION".into(); observation["description"] = "Employee explores other work".into();
-    for id in [event, unrelated] { assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-records", id, observation.clone())).await.unwrap().status(), StatusCode::CREATED); }
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-records",
+                execution,
+                record.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let mut observation = record.clone();
+    observation["kind"] = "EVENT_OBSERVATION".into();
+    observation["description"] = "Employee explores other work".into();
+    for id in [event, unrelated] {
+        assert_eq!(
+            router
+                .clone()
+                .oneshot(request(
+                    &writer,
+                    sit,
+                    "intervention-records",
+                    id,
+                    observation.clone()
+                ))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::CREATED
+        );
+    }
     let assessment_id = Uuid::new_v4();
     let causal = serde_json::json!({"execution_record_id":execution,"event_observation_record_id":event,"assessment":"POSSIBLY_INDUCED","rationale":"Reported timing","alternative_explanations":"Prior plans","uncertainty":"Causation unclear","basis_evidence_id":null,"revises_assessment_id":null});
-    assert_eq!(router.clone().oneshot(request(&reader, sit, "intervention-causal-assessments", assessment_id, causal.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&writer, other, "intervention-causal-assessments", assessment_id, causal.clone())).await.unwrap().status(), StatusCode::NOT_FOUND);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-causal-assessments", assessment_id, causal.clone())).await.unwrap().status(), StatusCode::CREATED);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-causal-assessments", assessment_id, causal.clone())).await.unwrap().status(), StatusCode::OK);
-    let mut independent = causal.clone(); independent["event_observation_record_id"] = serde_json::json!(unrelated);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-causal-assessments", Uuid::new_v4(), independent)).await.unwrap().status(), StatusCode::CREATED);
-    observation["revises_record_id"] = serde_json::json!(event); observation["event_temporal_scope"] = "December".into();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &reader,
+                sit,
+                "intervention-causal-assessments",
+                assessment_id,
+                causal.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                other,
+                "intervention-causal-assessments",
+                assessment_id,
+                causal.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-causal-assessments",
+                assessment_id,
+                causal.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-causal-assessments",
+                assessment_id,
+                causal.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let mut independent = causal.clone();
+    independent["event_observation_record_id"] = serde_json::json!(unrelated);
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-causal-assessments",
+                Uuid::new_v4(),
+                independent
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    observation["revises_record_id"] = serde_json::json!(event);
+    observation["event_temporal_scope"] = "December".into();
     let revised_event = Uuid::new_v4();
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-records", revised_event, observation)).await.unwrap().status(), StatusCode::CREATED);
-    let snapshot = router.clone().oneshot(Request::builder().uri(format!("/v1/workspaces/{}/situations/{}/epistemic/workbench", f.workspace, sit)).header(header::AUTHORIZATION, format!("Bearer {reader}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-records",
+                revised_event,
+                observation
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    let snapshot = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/v1/workspaces/{}/situations/{}/epistemic/workbench",
+                    f.workspace, sit
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {reader}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(snapshot.status(), StatusCode::OK);
-    let data: serde_json::Value = serde_json::from_slice(&to_bytes(snapshot.into_body(), 1024*1024).await.unwrap()).unwrap();
+    let data: serde_json::Value =
+        serde_json::from_slice(&to_bytes(snapshot.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
     assert_eq!(data["intervention_records"].as_array().unwrap().len(), 4);
     let assessments = data["intervention_causal_assessments"].as_array().unwrap();
     assert_eq!(assessments.len(), 2);
@@ -1072,200 +2458,874 @@ async fn intervention_api_preserves_attribution_and_selective_reassessment() {
     assert_eq!(data["action_decisions"], serde_json::json!([]));
     let review_id = Uuid::new_v4();
     let review = serde_json::json!({"assessment_id":assessment_id,"reviewed_execution_record_id":execution,"reviewed_event_record_id":revised_event,"disposition":"RETAINED","note":"Historical judgment still justified as tentative"});
-    assert_eq!(router.clone().oneshot(request(&reader, sit, "intervention-causal-reviews", review_id, review.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-causal-reviews", review_id, review.clone())).await.unwrap().status(), StatusCode::CREATED);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, "intervention-causal-reviews", review_id, review)).await.unwrap().status(), StatusCode::OK);
-    let snapshot = router.oneshot(Request::builder().uri(format!("/v1/workspaces/{}/situations/{}/epistemic/workbench", f.workspace, sit)).header(header::AUTHORIZATION, format!("Bearer {reader}")).body(Body::empty()).unwrap()).await.unwrap();
-    let data: serde_json::Value = serde_json::from_slice(&to_bytes(snapshot.into_body(), 1024*1024).await.unwrap()).unwrap();
-    assert_eq!(data["intervention_causal_assessments"][0]["requires_review"], false);
-    assert_eq!(data["intervention_causal_assessments"][0]["latest_review"]["recorded_by"], serde_json::json!(author));
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &reader,
+                sit,
+                "intervention-causal-reviews",
+                review_id,
+                review.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-causal-reviews",
+                review_id,
+                review.clone()
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(
+                &writer,
+                sit,
+                "intervention-causal-reviews",
+                review_id,
+                review
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+    let snapshot = router
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/v1/workspaces/{}/situations/{}/epistemic/workbench",
+                    f.workspace, sit
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {reader}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let data: serde_json::Value =
+        serde_json::from_slice(&to_bytes(snapshot.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
+    assert_eq!(
+        data["intervention_causal_assessments"][0]["requires_review"],
+        false
+    );
+    assert_eq!(
+        data["intervention_causal_assessments"][0]["latest_review"]["recorded_by"],
+        serde_json::json!(author)
+    );
 }
 
 #[tokio::test]
 async fn action_decision_api_authenticates_the_decider_and_preserves_pinned_history() {
-    use axum::{body::{Body, to_bytes}, http::{Request, StatusCode, header}};
-    use epistemic_workbench::{action_decision::{DecisionDisposition, DecisionInput}, action_recommendation};
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
+    };
+    use epistemic_workbench::{
+        action_decision::{DecisionDisposition, DecisionInput},
+        action_recommendation,
+    };
     use tower::ServiceExt;
     let f = fixture().await;
     let sit = situation(&f, "Decide whether to review privileges").await;
     let other = situation(&f, "Separate investigation").await;
-    let ground = node(&f, sit, ExpertNodeKind::Proposition, "Privileges remain broad").await;
+    let ground = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Privileges remain broad",
+    )
+    .await;
     let recipient = Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer").await.unwrap();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, recipient, "Reviewer")
+        .await
+        .unwrap();
     let recommendation = Uuid::new_v4();
     let rec_input = recommendation_input(ground, recipient);
-    action_recommendation::record(&f.service, f.workspace, sit, f.principal, recommendation, rec_input.clone()).await.unwrap();
-    let admin = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        recommendation,
+        rec_input.clone(),
+    )
+    .await
+    .unwrap();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
     let decider = Uuid::new_v4();
-    let writer = authz::provision_token(&admin, decider, f.workspace, true, true, 1).await.unwrap();
-    let other_writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1).await.unwrap();
-    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1).await.unwrap();
+    let writer = authz::provision_token(&admin, decider, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let other_writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
     let stranger = fixture().await;
-    let stranger_token = authz::provision_token(&admin, stranger.principal, stranger.workspace, true, true, 1).await.unwrap();
-    let secure = PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();
+    let stranger_token = authz::provision_token(
+        &admin,
+        stranger.principal,
+        stranger.workspace,
+        true,
+        true,
+        1,
+    )
+    .await
+    .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
     let router = niccolo_evidence::api::router(secure);
     let id = Uuid::new_v4();
-    let choice = DecisionInput { recommendation_id: recommendation, disposition: DecisionDisposition::SelectAlternative, alternative_index: Some(0), rationale: "Prefer the recorded alternative".into(), revises_decision_id: None };
-    let request = |token: &str, situation, id, body: serde_json::Value| Request::builder().method("POST")
-        .uri(format!("/v1/workspaces/{}/situations/{}/epistemic/action-decisions/{}", f.workspace, situation, id))
-        .header(header::AUTHORIZATION, format!("Bearer {token}")).header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string())).unwrap();
+    let choice = DecisionInput {
+        recommendation_id: recommendation,
+        disposition: DecisionDisposition::SelectAlternative,
+        alternative_index: Some(0),
+        rationale: "Prefer the recorded alternative".into(),
+        revises_decision_id: None,
+    };
+    let request = |token: &str, situation, id, body: serde_json::Value| {
+        Request::builder()
+            .method("POST")
+            .uri(format!(
+                "/v1/workspaces/{}/situations/{}/epistemic/action-decisions/{}",
+                f.workspace, situation, id
+            ))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
     let body = serde_json::to_value(&choice).unwrap();
-    assert_eq!(router.clone().oneshot(request(&reader, sit, id, body.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&stranger_token, sit, id, body.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&writer, other, id, body.clone())).await.unwrap().status(), StatusCode::NOT_FOUND);
-    let mut invalid = body.clone(); invalid["authorize"] = true.into();
-    assert_eq!(router.clone().oneshot(request(&writer, sit, id, invalid)).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let created = router.clone().oneshot(request(&writer, sit, id, body.clone())).await.unwrap();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&reader, sit, id, body.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&stranger_token, sit, id, body.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer, other, id, body.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let mut invalid = body.clone();
+    invalid["authorize"] = true.into();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer, sit, id, invalid))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let created = router
+        .clone()
+        .oneshot(request(&writer, sit, id, body.clone()))
+        .await
+        .unwrap();
     assert_eq!(created.status(), StatusCode::CREATED);
     assert_eq!(created.headers()[header::CACHE_CONTROL], "no-store");
-    let stored: serde_json::Value = serde_json::from_slice(&to_bytes(created.into_body(), 1024*1024).await.unwrap()).unwrap();
-    assert_eq!(stored["decision"]["recorded_by"], serde_json::json!(decider));
+    let stored: serde_json::Value =
+        serde_json::from_slice(&to_bytes(created.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    assert_eq!(
+        stored["decision"]["recorded_by"],
+        serde_json::json!(decider)
+    );
     assert_eq!(stored["decision"]["input"], body);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, id, body)).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer, sit, id, body))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
     let revised_rec = Uuid::new_v4();
-    action_recommendation::record(&f.service, f.workspace, sit, f.principal, revised_rec, action_recommendation::RecommendationInput { revises_recommendation_id: Some(recommendation), ..rec_input }).await.unwrap();
-    let revision = serde_json::to_value(DecisionInput { disposition: DecisionDisposition::Defer, alternative_index: None, revises_decision_id: Some(id), ..choice }).unwrap();
+    action_recommendation::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        revised_rec,
+        action_recommendation::RecommendationInput {
+            revises_recommendation_id: Some(recommendation),
+            ..rec_input
+        },
+    )
+    .await
+    .unwrap();
+    let revision = serde_json::to_value(DecisionInput {
+        disposition: DecisionDisposition::Defer,
+        alternative_index: None,
+        revises_decision_id: Some(id),
+        ..choice
+    })
+    .unwrap();
     let revision_id = Uuid::new_v4();
-    assert_eq!(router.clone().oneshot(request(&other_writer, sit, revision_id, revision.clone())).await.unwrap().status(), StatusCode::BAD_REQUEST);
-    assert_eq!(router.clone().oneshot(request(&writer, sit, revision_id, revision)).await.unwrap().status(), StatusCode::CREATED);
-    let snapshot = router.oneshot(Request::builder().uri(format!("/v1/workspaces/{}/situations/{}/epistemic/workbench", f.workspace, sit))
-        .header(header::AUTHORIZATION, format!("Bearer {reader}")).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&other_writer, sit, revision_id, revision.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer, sit, revision_id, revision))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    let snapshot = router
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/v1/workspaces/{}/situations/{}/epistemic/workbench",
+                    f.workspace, sit
+                ))
+                .header(header::AUTHORIZATION, format!("Bearer {reader}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(snapshot.status(), StatusCode::OK);
     assert_eq!(snapshot.headers()[header::CACHE_CONTROL], "no-store");
-    let data: serde_json::Value = serde_json::from_slice(&to_bytes(snapshot.into_body(), 1024*1024).await.unwrap()).unwrap();
+    let data: serde_json::Value =
+        serde_json::from_slice(&to_bytes(snapshot.into_body(), 1024 * 1024).await.unwrap())
+            .unwrap();
     assert_eq!(data["action_decisions"].as_array().unwrap().len(), 2);
-    assert_eq!(data["action_decisions"][0]["input"]["recommendation_id"], serde_json::json!(recommendation));
-    assert_eq!(data["action_decisions"][1]["input"]["recommendation_id"], serde_json::json!(recommendation));
+    assert_eq!(
+        data["action_decisions"][0]["input"]["recommendation_id"],
+        serde_json::json!(recommendation)
+    );
+    assert_eq!(
+        data["action_decisions"][1]["input"]["recommendation_id"],
+        serde_json::json!(recommendation)
+    );
     assert_eq!(data["action_recommendations"].as_array().unwrap().len(), 2);
     assert_eq!(data["question_decisions"], serde_json::json!([]));
 }
 
 #[tokio::test]
 async fn actor_epistemic_states_are_independent_attributed_and_scoped() {
-    use epistemic_workbench::actor_state::{self,StateInput,StateDimension,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Assess awareness without assuming knowledge").await;
-    let target=node(&f,sit,ExpertNodeKind::Proposition,"The ledger was delivered").await;
-    let actor=Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,"Interviewee").await.unwrap();
-    let input=StateInput {subject_actor_id:actor,target_object_id:Some(target),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::Exposure,judgment:StateJudgment::Indicated,context:"Delivery interview".into(),temporal_scope:"Before the hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported being shown the ledger".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|event,input|actor_state::record(&f.service,f.workspace,sit,f.principal,event,input);
-    let exposed=Uuid::new_v4();
-    assert!(!record(exposed,input.clone()).await.unwrap().replayed);
-    assert!(record(exposed,input.clone()).await.unwrap().replayed);
-    assert!(matches!(record(exposed,StateInput{judgment:StateJudgment::Unknown,..input.clone()}).await,Err(WorkbenchError::Conflict)));
-    let belief=Uuid::new_v4();
-    record(belief,StateInput{dimension:StateDimension::Belief,judgment:StateJudgment::Unknown,..input.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::EvidenceSupportedKnowledge,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Comprehension,revises_event_id:Some(exposed),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    let other=situation(&f,"Separate investigation").await;
-    let foreign=node(&f,other,ExpertNodeKind::Proposition,"Foreign proposition").await;
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:Some(foreign),..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    let revised=Uuid::new_v4();
-    record(revised,StateInput{judgment:StateJudgment::Contested,revises_event_id:Some(exposed),..input.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),3);
-    assert_eq!(snapshot.actor_epistemic_states[0].input,input);
-    assert_eq!(snapshot.actor_epistemic_states[1].event_id,belief);
-    assert_eq!(snapshot.actor_epistemic_states[2].input.revises_event_id,Some(exposed));
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Assess awareness without assuming knowledge").await;
+    let target = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The ledger was delivered",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Interviewee")
+        .await
+        .unwrap();
+    let input = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(target),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::Exposure,
+        judgment: StateJudgment::Indicated,
+        context: "Delivery interview".into(),
+        temporal_scope: "Before the hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported being shown the ledger".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |event, input| actor_state::record(&f.service, f.workspace, sit, f.principal, event, input);
+    let exposed = Uuid::new_v4();
+    assert!(!record(exposed, input.clone()).await.unwrap().replayed);
+    assert!(record(exposed, input.clone()).await.unwrap().replayed);
+    assert!(matches!(
+        record(
+            exposed,
+            StateInput {
+                judgment: StateJudgment::Unknown,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    let belief = Uuid::new_v4();
+    record(
+        belief,
+        StateInput {
+            dimension: StateDimension::Belief,
+            judgment: StateJudgment::Unknown,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::EvidenceSupportedKnowledge,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Comprehension,
+                revises_event_id: Some(exposed),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let other = situation(&f, "Separate investigation").await;
+    let foreign = node(
+        &f,
+        other,
+        ExpertNodeKind::Proposition,
+        "Foreign proposition",
+    )
+    .await;
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: Some(foreign),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let revised = Uuid::new_v4();
+    record(
+        revised,
+        StateInput {
+            judgment: StateJudgment::Contested,
+            revises_event_id: Some(exposed),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 3);
+    assert_eq!(snapshot.actor_epistemic_states[0].input, input);
+    assert_eq!(snapshot.actor_epistemic_states[1].event_id, belief);
+    assert_eq!(
+        snapshot.actor_epistemic_states[2].input.revises_event_id,
+        Some(exposed)
+    );
     assert!(snapshot.assessments.is_empty() && snapshot.arguments.is_empty());
-    assert!(epistemic_workbench::snapshot(&f.service,f.workspace,other).await.unwrap().actor_epistemic_states.is_empty());
+    assert!(
+        epistemic_workbench::snapshot(&f.service, f.workspace, other)
+            .await
+            .unwrap()
+            .actor_epistemic_states
+            .is_empty()
+    );
 }
 
 #[cfg(feature = "legacy-source-import")]
 #[tokio::test]
 async fn distributed_actor_records_do_not_create_collective_knowledge() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Review distributed information").await;
-    let target=node(&f,sit,ExpertNodeKind::Proposition,"The ledger was delivered").await;
-    let a=Uuid::new_v4();let b=Uuid::new_v4();let group=Uuid::new_v4();
-    for (id,label) in [(a,"Witness"),(b,"Clerk"),(group,"Organization")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let document=Uuid::new_v4();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Review distributed information").await;
+    let target = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The ledger was delivered",
+    )
+    .await;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let group = Uuid::new_v4();
+    for (id, label) in [(a, "Witness"), (b, "Clerk"), (group, "Organization")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let document = Uuid::new_v4();
     let sources=ingest_source(&f.service,f.workspace,document,SourceFormat::WhatsappExport,"fixture://distributed",b"[02/11/2026, 12:00] Witness: I saw the envelope\n[02/11/2026, 12:01] Clerk: I saw a receipt\n").await.unwrap();
-    situation_store::add_source(&f.service,f.workspace,f.principal,sit,document).await.unwrap();
-    assert_eq!(sources.fragment_ids.len(),2);
-    let first=StateInput{subject_actor_id:a,target_object_id:Some(target),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::Exposure,judgment:StateJudgment::Indicated,context:"Delivery review".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Attributed observation of envelope".into(),basis_evidence_id:Some(sources.fragment_ids[0]),revises_event_id:None};
-    let second=StateInput{subject_actor_id:b,dimension:StateDimension::Access,rationale:"Attributed observation of receipt".into(),basis_evidence_id:Some(sources.fragment_ids[1]),..first.clone()};
-    let first_id=Uuid::new_v4();let second_id=Uuid::new_v4();let revised_id=Uuid::new_v4();
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    record(first_id,first.clone()).await.unwrap();record(second_id,second.clone()).await.unwrap();
-    record(revised_id,StateInput{judgment:StateJudgment::Contested,revises_event_id:Some(first_id),..first.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),3);
-    assert_eq!(snapshot.actor_epistemic_states[0].input,first);
-    assert_eq!(snapshot.actor_epistemic_states[1].input,second);
-    assert_eq!(snapshot.actor_epistemic_states[2].input.revises_event_id,Some(first_id));
-    assert!(snapshot.actor_epistemic_states.iter().all(|event|event.input.subject_actor_id!=group&&event.input.dimension!=StateDimension::EvidenceSupportedKnowledge));
-    assert!(snapshot.assessments.is_empty()&&snapshot.arguments.is_empty());
+    situation_store::add_source(&f.service, f.workspace, f.principal, sit, document)
+        .await
+        .unwrap();
+    assert_eq!(sources.fragment_ids.len(), 2);
+    let first = StateInput {
+        subject_actor_id: a,
+        target_object_id: Some(target),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::Exposure,
+        judgment: StateJudgment::Indicated,
+        context: "Delivery review".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Attributed observation of envelope".into(),
+        basis_evidence_id: Some(sources.fragment_ids[0]),
+        revises_event_id: None,
+    };
+    let second = StateInput {
+        subject_actor_id: b,
+        dimension: StateDimension::Access,
+        rationale: "Attributed observation of receipt".into(),
+        basis_evidence_id: Some(sources.fragment_ids[1]),
+        ..first.clone()
+    };
+    let first_id = Uuid::new_v4();
+    let second_id = Uuid::new_v4();
+    let revised_id = Uuid::new_v4();
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    record(first_id, first.clone()).await.unwrap();
+    record(second_id, second.clone()).await.unwrap();
+    record(
+        revised_id,
+        StateInput {
+            judgment: StateJudgment::Contested,
+            revises_event_id: Some(first_id),
+            ..first.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 3);
+    assert_eq!(snapshot.actor_epistemic_states[0].input, first);
+    assert_eq!(snapshot.actor_epistemic_states[1].input, second);
+    assert_eq!(
+        snapshot.actor_epistemic_states[2].input.revises_event_id,
+        Some(first_id)
+    );
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .all(|event| event.input.subject_actor_id != group
+                && event.input.dimension != StateDimension::EvidenceSupportedKnowledge)
+    );
+    assert!(snapshot.assessments.is_empty() && snapshot.arguments.is_empty());
 }
 
 #[cfg(feature = "legacy-source-import")]
 #[tokio::test]
 async fn conflicting_norms_do_not_collapse_authorization_obedience_or_loyalty() {
-    use axum::{body::Body,http::{Request,StatusCode,header}};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use epistemic_workbench::normative_assessment::{
+        self, NormativeDimension as D, NormativeInput, NormativeJudgment as J,
+    };
     use tower::ServiceExt;
-    use epistemic_workbench::normative_assessment::{self, NormativeDimension as D, NormativeInput, NormativeJudgment as J};
     let f = fixture().await;
-    let sit = situation(&f,"AT-20: an auditor receives confidential information despite supervisory prohibition").await;
-    let other = situation(&f,"Unrelated investigation").await;
-    let foreign = node(&f,other,ExpertNodeKind::Proposition,"Unrelated policy").await;
-    let action = node(&f,sit,ExpertNodeKind::Proposition,"Subordinate disclosed confidential records to appointed auditor").await;
-    let prohibition = node(&f,sit,ExpertNodeKind::Proposition,"Supervisor orders subordinate not to disclose records").await;
-    let duty = node(&f,sit,ExpertNodeKind::Proposition,"Institutional policy requires cooperation with appointed auditors").await;
-    let appointment = node(&f,sit,ExpertNodeKind::Proposition,"Audit mandate permits access to the records").await;
-    let subject = Uuid::new_v4(); let supervisor = Uuid::new_v4(); let institution = Uuid::new_v4(); let auditor = Uuid::new_v4();
-    for (id,label) in [(subject,"Subordinate"),(supervisor,"Supervisor"),(institution,"Institution"),(auditor,"Auditor")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let doc=Uuid::new_v4();
+    let sit = situation(
+        &f,
+        "AT-20: an auditor receives confidential information despite supervisory prohibition",
+    )
+    .await;
+    let other = situation(&f, "Unrelated investigation").await;
+    let foreign = node(&f, other, ExpertNodeKind::Proposition, "Unrelated policy").await;
+    let action = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Subordinate disclosed confidential records to appointed auditor",
+    )
+    .await;
+    let prohibition = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Supervisor orders subordinate not to disclose records",
+    )
+    .await;
+    let duty = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Institutional policy requires cooperation with appointed auditors",
+    )
+    .await;
+    let appointment = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Audit mandate permits access to the records",
+    )
+    .await;
+    let subject = Uuid::new_v4();
+    let supervisor = Uuid::new_v4();
+    let institution = Uuid::new_v4();
+    let auditor = Uuid::new_v4();
+    for (id, label) in [
+        (subject, "Subordinate"),
+        (supervisor, "Supervisor"),
+        (institution, "Institution"),
+        (auditor, "Auditor"),
+    ] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let doc = Uuid::new_v4();
     let imported=ingest_source(&f.service,f.workspace,doc,SourceFormat::WhatsappExport,"fixture://at20",b"[02/11/2026, 12:00] Supervisor: Do not disclose the records\n[02/11/2026, 12:01] Institution: Cooperate with appointed auditors\n[02/11/2026, 12:02] Subordinate: I fear retaliation\n").await.unwrap();
-    situation_store::add_source(&f.service,f.workspace,f.principal,sit,doc).await.unwrap();
-    let base=NormativeInput{subject_actor_id:subject,action_object_id:action,norm_object_id:prohibition,issuer_actor_id:supervisor,competing_norm_object_id:None,competing_issuer_actor_id:None,dimension:D::Prohibition,judgment:J::Indicated,context:"Disclosure to auditor within audit mandate; reported fear of retaliation".into(),temporal_scope:"At time of disclosure".into(),rationale:"Supervisor's specific order reportedly forbids disclosure".into(),basis_evidence_id:Some(imported.fragment_ids[0]),revises_event_id:None};
-    let record=|event,input|normative_assessment::record(&f.service,f.workspace,sit,f.principal,event,input);
-    let prohibition_id=Uuid::new_v4();
-    record(prohibition_id,base.clone()).await.unwrap();
-    assert!(record(prohibition_id,base.clone()).await.unwrap().replayed);
-    for (norm_object_id,issuer_actor_id,dimension,judgment,basis_evidence_id,rationale) in [
-        (prohibition,supervisor,D::Applicability,J::Indicated,Some(imported.fragment_ids[0]),"Reported order addresses exactly these records"),
-        (prohibition,supervisor,D::Violation,J::Indicated,Some(imported.fragment_ids[0]),"Disclosure contradicts the supervisor's order"),
-        (duty,institution,D::Obligation,J::Indicated,Some(imported.fragment_ids[1]),"Institutional duty requires cooperation"),
-        (duty,institution,D::Compliance,J::Indicated,Some(imported.fragment_ids[1]),"Providing records may satisfy the duty"),
-        (appointment,institution,D::Authorization,J::Indicated,None,"Reported formal appointment; authority not independently verified"),
-        (appointment,institution,D::Applicability,J::Contested,None,"Actual scope of audit mandate disputed"),
-    ] {record(Uuid::new_v4(),NormativeInput{norm_object_id,issuer_actor_id,dimension,judgment,basis_evidence_id,rationale:rationale.into(),..base.clone()}).await.unwrap();}
-    let precedence=NormativeInput{norm_object_id:duty,issuer_actor_id:institution,competing_norm_object_id:Some(prohibition),competing_issuer_actor_id:Some(supervisor),dimension:D::Precedence,judgment:J::Indicated,rationale:"Institutional duty is claimed to take precedence over supervisor's order".into(),basis_evidence_id:Some(imported.fragment_ids[1]),..base.clone()};
-    let p=Uuid::new_v4();record(p,precedence.clone()).await.unwrap();
-    record(Uuid::new_v4(),NormativeInput{dimension:D::Exception,judgment:J::Contested,rationale:"The exception to confidentiality is disputed".into(),..precedence.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),NormativeInput{competing_norm_object_id:None,..precedence.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),NormativeInput{norm_object_id:foreign,..base.clone()}).await,Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(),NormativeInput{norm_object_id:action,..base.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),NormativeInput{issuer_actor_id:auditor,revises_event_id:Some(p),..precedence.clone()}).await,Err(WorkbenchError::Invalid)));
-    let admin=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
-    let second=Uuid::new_v4();
-    let writer=authz::provision_token(&admin,second,f.workspace,true,true,1).await.unwrap();
-    let reader=authz::provision_token(&admin,Uuid::new_v4(),f.workspace,true,false,1).await.unwrap();
-    let secure=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();
-    let router=niccolo_evidence::api::router(secure);
-    let competing=NormativeInput{judgment:J::Contested,rationale:"Other assessor disputes precedence".into(),..precedence.clone()};
-    let independent=Uuid::new_v4();
-    let path=format!("/v1/workspaces/{}/situations/{}/epistemic/normative-assessments/{}",f.workspace,sit,independent);
-    let request=|token:&str|Request::builder().method("POST").uri(&path).header(header::AUTHORIZATION,format!("Bearer {token}")).header(header::CONTENT_TYPE,"application/json").body(Body::from(serde_json::to_string(&competing).unwrap())).unwrap();
-    assert_eq!(router.clone().oneshot(request(&reader)).await.unwrap().status(),StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&writer)).await.unwrap().status(),StatusCode::CREATED);
-    assert_eq!(router.oneshot(request(&writer)).await.unwrap().status(),StatusCode::OK);
-    assert!(matches!(normative_assessment::record(&f.service,f.workspace,sit,second,Uuid::new_v4(),NormativeInput{revises_event_id:Some(p),..competing.clone()}).await,Err(WorkbenchError::Invalid)));
-    let revision=Uuid::new_v4();record(revision,NormativeInput{revises_event_id:Some(p),judgment:J::Unknown,rationale:"Precedence requires further review".into(),..precedence.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),NormativeInput{revises_event_id:Some(p),..precedence.clone()}).await,Err(WorkbenchError::Conflict)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.normative_assessments.len(),11);
-    assert!(snapshot.normative_assessments.iter().any(|e|e.event_id==p&&e.input==precedence));
-    assert!(snapshot.normative_assessments.iter().any(|e|e.event_id==independent&&e.recorded_by==second&&e.input==competing));
-    assert!(snapshot.normative_assessments.iter().any(|e|e.event_id==revision&&e.input.revises_event_id==Some(p)));
-    assert!(snapshot.actor_epistemic_states.is_empty()&&snapshot.actor_epistemic_acts.is_empty()&&snapshot.action_decisions.is_empty()&&snapshot.intervention_records.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    situation_store::add_source(&f.service, f.workspace, f.principal, sit, doc)
+        .await
+        .unwrap();
+    let base = NormativeInput {
+        subject_actor_id: subject,
+        action_object_id: action,
+        norm_object_id: prohibition,
+        issuer_actor_id: supervisor,
+        competing_norm_object_id: None,
+        competing_issuer_actor_id: None,
+        dimension: D::Prohibition,
+        judgment: J::Indicated,
+        context: "Disclosure to auditor within audit mandate; reported fear of retaliation".into(),
+        temporal_scope: "At time of disclosure".into(),
+        rationale: "Supervisor's specific order reportedly forbids disclosure".into(),
+        basis_evidence_id: Some(imported.fragment_ids[0]),
+        revises_event_id: None,
+    };
+    let record = |event, input| {
+        normative_assessment::record(&f.service, f.workspace, sit, f.principal, event, input)
+    };
+    let prohibition_id = Uuid::new_v4();
+    record(prohibition_id, base.clone()).await.unwrap();
+    assert!(record(prohibition_id, base.clone()).await.unwrap().replayed);
+    for (norm_object_id, issuer_actor_id, dimension, judgment, basis_evidence_id, rationale) in [
+        (
+            prohibition,
+            supervisor,
+            D::Applicability,
+            J::Indicated,
+            Some(imported.fragment_ids[0]),
+            "Reported order addresses exactly these records",
+        ),
+        (
+            prohibition,
+            supervisor,
+            D::Violation,
+            J::Indicated,
+            Some(imported.fragment_ids[0]),
+            "Disclosure contradicts the supervisor's order",
+        ),
+        (
+            duty,
+            institution,
+            D::Obligation,
+            J::Indicated,
+            Some(imported.fragment_ids[1]),
+            "Institutional duty requires cooperation",
+        ),
+        (
+            duty,
+            institution,
+            D::Compliance,
+            J::Indicated,
+            Some(imported.fragment_ids[1]),
+            "Providing records may satisfy the duty",
+        ),
+        (
+            appointment,
+            institution,
+            D::Authorization,
+            J::Indicated,
+            None,
+            "Reported formal appointment; authority not independently verified",
+        ),
+        (
+            appointment,
+            institution,
+            D::Applicability,
+            J::Contested,
+            None,
+            "Actual scope of audit mandate disputed",
+        ),
+    ] {
+        record(
+            Uuid::new_v4(),
+            NormativeInput {
+                norm_object_id,
+                issuer_actor_id,
+                dimension,
+                judgment,
+                basis_evidence_id,
+                rationale: rationale.into(),
+                ..base.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let precedence = NormativeInput {
+        norm_object_id: duty,
+        issuer_actor_id: institution,
+        competing_norm_object_id: Some(prohibition),
+        competing_issuer_actor_id: Some(supervisor),
+        dimension: D::Precedence,
+        judgment: J::Indicated,
+        rationale: "Institutional duty is claimed to take precedence over supervisor's order"
+            .into(),
+        basis_evidence_id: Some(imported.fragment_ids[1]),
+        ..base.clone()
+    };
+    let p = Uuid::new_v4();
+    record(p, precedence.clone()).await.unwrap();
+    record(
+        Uuid::new_v4(),
+        NormativeInput {
+            dimension: D::Exception,
+            judgment: J::Contested,
+            rationale: "The exception to confidentiality is disputed".into(),
+            ..precedence.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            NormativeInput {
+                competing_norm_object_id: None,
+                ..precedence.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            NormativeInput {
+                norm_object_id: foreign,
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            NormativeInput {
+                norm_object_id: action,
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            NormativeInput {
+                issuer_actor_id: auditor,
+                revises_event_id: Some(p),
+                ..precedence.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let second = Uuid::new_v4();
+    let writer = authz::provision_token(&admin, second, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
+    let router = niccolo_evidence::api::router(secure);
+    let competing = NormativeInput {
+        judgment: J::Contested,
+        rationale: "Other assessor disputes precedence".into(),
+        ..precedence.clone()
+    };
+    let independent = Uuid::new_v4();
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/epistemic/normative-assessments/{}",
+        f.workspace, sit, independent
+    );
+    let request = |token: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(&path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_string(&competing).unwrap()))
+            .unwrap()
+    };
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&reader))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router.oneshot(request(&writer)).await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert!(matches!(
+        normative_assessment::record(
+            &f.service,
+            f.workspace,
+            sit,
+            second,
+            Uuid::new_v4(),
+            NormativeInput {
+                revises_event_id: Some(p),
+                ..competing.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let revision = Uuid::new_v4();
+    record(
+        revision,
+        NormativeInput {
+            revises_event_id: Some(p),
+            judgment: J::Unknown,
+            rationale: "Precedence requires further review".into(),
+            ..precedence.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            NormativeInput {
+                revises_event_id: Some(p),
+                ..precedence.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.normative_assessments.len(), 11);
+    assert!(
+        snapshot
+            .normative_assessments
+            .iter()
+            .any(|e| e.event_id == p && e.input == precedence)
+    );
+    assert!(
+        snapshot
+            .normative_assessments
+            .iter()
+            .any(|e| e.event_id == independent && e.recorded_by == second && e.input == competing)
+    );
+    assert!(
+        snapshot
+            .normative_assessments
+            .iter()
+            .any(|e| e.event_id == revision && e.input.revises_event_id == Some(p))
+    );
+    assert!(
+        snapshot.actor_epistemic_states.is_empty()
+            && snapshot.actor_epistemic_acts.is_empty()
+            && snapshot.action_decisions.is_empty()
+            && snapshot.intervention_records.is_empty()
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.epistemic_normative_assessments(workspace_id,situation_id,event_id,subject_actor_id,action_object_id,norm_object_id,issuer_actor_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,$7,'OBLIGATION','INDICATED','context','time','rationale',$8)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(subject).bind(action).bind(foreign).bind(institution).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
@@ -1277,666 +3337,3038 @@ async fn silence_does_not_establish_assent_or_actual_nonresponse() {
         inquiry_response::{self, ResponseInput},
     };
     let f = fixture().await;
-    let sit = situation(&f, "AT-19: an executive equates no objection with agreement").await;
-    let q = node(&f, sit, ExpertNodeKind::Question, "Do you agree with the proposed change?").await;
+    let sit = situation(
+        &f,
+        "AT-19: an executive equates no objection with agreement",
+    )
+    .await;
+    let q = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Do you agree with the proposed change?",
+    )
+    .await;
     let executive = Uuid::new_v4();
     let agree = Uuid::new_v4();
     let dissent = Uuid::new_v4();
     let silent = Uuid::new_v4();
     let unread = Uuid::new_v4();
     let fearful = Uuid::new_v4();
-    for (id, label) in [(executive,"Executive"),(agree,"Agrees"),(dissent,"Dissents"),(silent,"Silent"),(unread,"Unread"),(fearful,"Fearful")] {
-        niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();
+    for (id, label) in [
+        (executive, "Executive"),
+        (agree, "Agrees"),
+        (dissent, "Dissents"),
+        (silent, "Silent"),
+        (unread, "Unread"),
+        (fearful, "Fearful"),
+    ] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
     }
     let doc = Uuid::new_v4();
     let imported = ingest_source(&f.service,f.workspace,doc,SourceFormat::WhatsappExport,"fixture://at19",b"[02/11/2026, 12:00] Executive: Do you agree with the proposed change?\n[02/11/2026, 12:01] Agrees: Yes\n[02/11/2026, 12:02] Dissents: No\n").await.unwrap();
-    situation_store::add_source(&f.service,f.workspace,f.principal,sit,doc).await.unwrap();
-    for (speaker,text,basis) in [(agree,"Yes",imported.fragment_ids[1]),(dissent,"No",imported.fragment_ids[2])] {
-        inquiry_response::record(&f.service,f.workspace,sit,f.principal,q,Uuid::new_v4(),ResponseInput{utterance_id:Uuid::new_v4(),utterance_text:text.into(),speaker_actor_id:Some(speaker),source_evidence_id:Some(basis),source_contribution_id:None,rationale:"Original response occurrence".into()}).await.unwrap();
+    situation_store::add_source(&f.service, f.workspace, f.principal, sit, doc)
+        .await
+        .unwrap();
+    for (speaker, text, basis) in [
+        (agree, "Yes", imported.fragment_ids[1]),
+        (dissent, "No", imported.fragment_ids[2]),
+    ] {
+        inquiry_response::record(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            q,
+            Uuid::new_v4(),
+            ResponseInput {
+                utterance_id: Uuid::new_v4(),
+                utterance_text: text.into(),
+                speaker_actor_id: Some(speaker),
+                source_evidence_id: Some(basis),
+                source_contribution_id: None,
+                rationale: "Original response occurrence".into(),
+            },
+        )
+        .await
+        .unwrap();
     }
     let base = StateInput {subject_actor_id:silent,target_object_id:Some(q),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:Some(executive),influence_target:None,dimension:D::ResponseObservedAbsence,judgment:J::Indicated,context:"Partial group chat export; other channels not collected".into(),temporal_scope:"12:00–12:02 on 2 November".into(),orientation_scope:None,orientation_goal:None,rationale:"No reply by this participant appears within the inspected export; this does not establish no reply elsewhere".into(),basis_evidence_id:Some(imported.fragment_ids[0]),revises_event_id:None};
-    let record = |id,input| actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
     let absence = Uuid::new_v4();
-    record(absence,base.clone()).await.unwrap();
-    assert!(record(absence,base.clone()).await.unwrap().replayed);
-    assert!(matches!(record(Uuid::new_v4(),StateInput{basis_evidence_id:None,..base.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(absence),..base.clone()}).await,Err(WorkbenchError::Invalid)));
-    for (subject_actor_id,dimension,judgment,rationale) in [
-        (silent,D::ResponseActualNonresponse,J::Unknown,"Other channels have not been examined"),
-        (silent,D::ResponseExpectation,J::Indicated,"A reply was requested"),
-        (silent,D::ResponseOpportunity,J::Unknown,"Availability not known"),
-        (unread,D::Examination,J::NotIndicated,"Attributed report of unread proposal"),
-        (unread,D::ResponseOpportunity,J::Unknown,"No established opportunity"),
-        (fearful,D::Pressure,J::Indicated,"Attributed concern about retaliation"),
-        (fearful,D::ResponseDeliberateNonresponse,J::Contested,"Possible intentional avoidance; alternative explanations remain"),
+    record(absence, base.clone()).await.unwrap();
+    assert!(record(absence, base.clone()).await.unwrap().replayed);
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                basis_evidence_id: None,
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(absence),
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    for (subject_actor_id, dimension, judgment, rationale) in [
+        (
+            silent,
+            D::ResponseActualNonresponse,
+            J::Unknown,
+            "Other channels have not been examined",
+        ),
+        (
+            silent,
+            D::ResponseExpectation,
+            J::Indicated,
+            "A reply was requested",
+        ),
+        (
+            silent,
+            D::ResponseOpportunity,
+            J::Unknown,
+            "Availability not known",
+        ),
+        (
+            unread,
+            D::Examination,
+            J::NotIndicated,
+            "Attributed report of unread proposal",
+        ),
+        (
+            unread,
+            D::ResponseOpportunity,
+            J::Unknown,
+            "No established opportunity",
+        ),
+        (
+            fearful,
+            D::Pressure,
+            J::Indicated,
+            "Attributed concern about retaliation",
+        ),
+        (
+            fearful,
+            D::ResponseDeliberateNonresponse,
+            J::Contested,
+            "Possible intentional avoidance; alternative explanations remain",
+        ),
     ] {
         // Examination is an undirected state; response and pressure facets may name a counterpart.
         let counterparty_actor_id = (dimension != D::Examination).then_some(executive);
-        record(Uuid::new_v4(),StateInput{subject_actor_id,dimension,judgment,rationale:rationale.into(),counterparty_actor_id,basis_evidence_id:None,..base.clone()}).await.unwrap();
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                subject_actor_id,
+                dimension,
+                judgment,
+                rationale: rationale.into(),
+                counterparty_actor_id,
+                basis_evidence_id: None,
+                ..base.clone()
+            },
+        )
+        .await
+        .unwrap();
     }
-    for subject_actor_id in [agree,silent,unread,fearful] {
+    for subject_actor_id in [agree, silent, unread, fearful] {
         record(Uuid::new_v4(),StateInput{subject_actor_id,dimension:D::ResponseInterpretedAssent,judgment:J::Indicated,rationale:"Executive interprets this participant as agreeing; not an actual consent finding".into(),basis_evidence_id:None,..base.clone()}).await.unwrap();
     }
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:D::ResponseInterpretedAssent,counterparty_actor_id:None,..base.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:D::ResponseActualNonresponse,revises_event_id:Some(absence),..base.clone()}).await,Err(WorkbenchError::Invalid)));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: D::ResponseInterpretedAssent,
+                counterparty_actor_id: None,
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: D::ResponseActualNonresponse,
+                revises_event_id: Some(absence),
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     let revision = Uuid::new_v4();
-    record(revision,StateInput{judgment:J::Contested,revises_event_id:Some(absence),rationale:"Another collection path may contain a reply".into(),..base.clone()}).await.unwrap();
-    let snapshot = epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.question_responses.len(),2);
-    assert_eq!(snapshot.actor_epistemic_states.len(),13);
-    assert_eq!(snapshot.actor_epistemic_states.iter().filter(|e|e.input.dimension==D::ResponseInterpretedAssent).count(),4);
-    assert!(!snapshot.actor_epistemic_states.iter().any(|e|matches!(e.input.dimension,D::Consent|D::Compliance|D::Loyalty|D::EvidenceSupportedKnowledge)));
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.event_id==absence&&e.input==base));
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.event_id==revision&&e.input.revises_event_id==Some(absence)));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty()&&snapshot.response_interpretations.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    record(
+        revision,
+        StateInput {
+            judgment: J::Contested,
+            revises_event_id: Some(absence),
+            rationale: "Another collection path may contain a reply".into(),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.question_responses.len(), 2);
+    assert_eq!(snapshot.actor_epistemic_states.len(), 13);
+    assert_eq!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .filter(|e| e.input.dimension == D::ResponseInterpretedAssent)
+            .count(),
+        4
+    );
+    assert!(!snapshot.actor_epistemic_states.iter().any(|e| matches!(
+        e.input.dimension,
+        D::Consent | D::Compliance | D::Loyalty | D::EvidenceSupportedKnowledge
+    )));
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.event_id == absence && e.input == base)
+    );
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.event_id == revision && e.input.revises_event_id == Some(absence))
+    );
+    assert!(
+        snapshot.question_decisions.is_empty()
+            && snapshot.actor_epistemic_acts.is_empty()
+            && snapshot.response_interpretations.is_empty()
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'RESPONSE_OBSERVED_ABSENCE','INDICATED','context','time','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(silent).bind(q).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[cfg(feature = "legacy-source-import")]
 #[tokio::test]
 async fn actor_state_basis_and_writer_authority_are_checked_at_the_boundary() {
-    use axum::{body::Body,http::{Request,StatusCode,header}};
-    use epistemic_workbench::actor_state::{self,StateInput,StateDimension,StateJudgment};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
     use tower::ServiceExt;
-    let f=fixture().await;
-    let sit=situation(&f,"Record attributed knowledge evidence").await;
-    let other=situation(&f,"Not this investigation").await;
-    let target=node(&f,sit,ExpertNodeKind::Proposition,"The ledger was delivered").await;
-    let foreign=node(&f,other,ExpertNodeKind::Proposition,"Unrelated ledger").await;
-    let actor=Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,"Witness").await.unwrap();
-    let document=Uuid::new_v4();
-    let imported=ingest_source(&f.service,f.workspace,document,SourceFormat::WhatsappExport,"fixture://state-basis",b"[02/11/2026, 12:00] Witness: I read the ledger\n").await.unwrap();
-    let basis=imported.fragment_ids[0];
-    let input=StateInput{subject_actor_id:actor,target_object_id:Some(target),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::EvidenceSupportedKnowledge,judgment:StateJudgment::Indicated,context:"Interview".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Explicit source report; not established fact".into(),basis_evidence_id:Some(basis),revises_event_id:None};
-    let id=Uuid::new_v4();
-    assert!(matches!(actor_state::record(&f.service,f.workspace,sit,f.principal,id,input.clone()).await,Err(WorkbenchError::Invisible)));
-    situation_store::add_source(&f.service,f.workspace,f.principal,sit,document).await.unwrap();
-    let admin=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
-    let writer=authz::provision_token(&admin,f.principal,f.workspace,true,true,1).await.unwrap();
-    let reader=authz::provision_token(&admin,Uuid::new_v4(),f.workspace,true,false,1).await.unwrap();
-    let secure=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();
-    let router=niccolo_evidence::api::router(secure);
-    let path=format!("/v1/workspaces/{}/situations/{}/epistemic/actor-states/{}",f.workspace,sit,id);
-    let request=|token:&str|Request::builder().method("POST").uri(&path).header(header::AUTHORIZATION,format!("Bearer {token}")).header(header::CONTENT_TYPE,"application/json").body(Body::from(serde_json::to_string(&input).unwrap())).unwrap();
-    assert_eq!(router.clone().oneshot(request(&reader)).await.unwrap().status(),StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&writer)).await.unwrap().status(),StatusCode::CREATED);
-    assert_eq!(router.oneshot(request(&writer)).await.unwrap().status(),StatusCode::OK);
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states[0].recorded_by,f.principal);
-    assert_eq!(snapshot.actor_epistemic_states[0].input,input);
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let f = fixture().await;
+    let sit = situation(&f, "Record attributed knowledge evidence").await;
+    let other = situation(&f, "Not this investigation").await;
+    let target = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The ledger was delivered",
+    )
+    .await;
+    let foreign = node(&f, other, ExpertNodeKind::Proposition, "Unrelated ledger").await;
+    let actor = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Witness")
+        .await
+        .unwrap();
+    let document = Uuid::new_v4();
+    let imported = ingest_source(
+        &f.service,
+        f.workspace,
+        document,
+        SourceFormat::WhatsappExport,
+        "fixture://state-basis",
+        b"[02/11/2026, 12:00] Witness: I read the ledger\n",
+    )
+    .await
+    .unwrap();
+    let basis = imported.fragment_ids[0];
+    let input = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(target),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::EvidenceSupportedKnowledge,
+        judgment: StateJudgment::Indicated,
+        context: "Interview".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Explicit source report; not established fact".into(),
+        basis_evidence_id: Some(basis),
+        revises_event_id: None,
+    };
+    let id = Uuid::new_v4();
+    assert!(matches!(
+        actor_state::record(&f.service, f.workspace, sit, f.principal, id, input.clone()).await,
+        Err(WorkbenchError::Invisible)
+    ));
+    situation_store::add_source(&f.service, f.workspace, f.principal, sit, document)
+        .await
+        .unwrap();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
+    let router = niccolo_evidence::api::router(secure);
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/epistemic/actor-states/{}",
+        f.workspace, sit, id
+    );
+    let request = |token: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(&path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_string(&input).unwrap()))
+            .unwrap()
+    };
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&reader))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router.oneshot(request(&writer)).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states[0].recorded_by, f.principal);
+    assert_eq!(snapshot.actor_epistemic_states[0].input, input);
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'EXPOSURE','INDICATED','context','time','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(foreign).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn higher_order_actor_states_pin_exact_prior_events_without_depth_or_truth_promotion() {
-    use epistemic_workbench::actor_state::{self,StateInput,StateDimension,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Nested hypotheses about awareness").await;
-    let target=node(&f,sit,ExpertNodeKind::Proposition,"The ledger was delivered").await;
-    let a=Uuid::new_v4(); let b=Uuid::new_v4();
-    for (actor,label) in [(a,"Actor A"),(b,"Actor B")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,label).await.unwrap();}
-    let base=StateInput{subject_actor_id:a,target_object_id:Some(target),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::ClaimedKnowledge,judgment:StateJudgment::Indicated,context:"Interview".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Attributed report".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|event,input|actor_state::record(&f.service,f.workspace,sit,f.principal,event,input);
-    let root=Uuid::new_v4();record(root,base.clone()).await.unwrap();
-    let mut previous=root;let mut chain=vec![];
-    for level in 0..8 {let id=Uuid::new_v4();let input=StateInput{subject_actor_id:if level%2==0{b}else{a},target_object_id:None,target_state_event_id:Some(previous),dimension:StateDimension::Belief,judgment:StateJudgment::Unknown,..base.clone()};record(id,input.clone()).await.unwrap();chain.push((id,input));previous=id;}
-    let malformed=StateInput{target_state_event_id:Some(root),..base.clone()};
-    assert!(matches!(record(Uuid::new_v4(),malformed).await,Err(WorkbenchError::Invalid)));
-    let self_id=Uuid::new_v4();assert!(matches!(record(self_id,StateInput{target_object_id:None,target_state_event_id:Some(self_id),..base.clone()}).await,Err(WorkbenchError::Invalid)));
-    let other=situation(&f,"Separate investigation").await;let foreign=node(&f,other,ExpertNodeKind::Proposition,"Another ledger").await;
-    let foreign_event=Uuid::new_v4();actor_state::record(&f.service,f.workspace,other,f.principal,foreign_event,StateInput{target_object_id:Some(foreign),..base.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(foreign_event),..base.clone()}).await,Err(WorkbenchError::Invisible)));
-    let new_root=Uuid::new_v4();record(new_root,StateInput{judgment:StateJudgment::Contested,revises_event_id:Some(root),..base.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),10);
-    for (event,input) in chain {assert_eq!(snapshot.actor_epistemic_states.iter().find(|e|e.event_id==event).unwrap().input,input);}
-    assert_eq!(snapshot.actor_epistemic_states[1].input.target_state_event_id,Some(root));
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Nested hypotheses about awareness").await;
+    let target = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The ledger was delivered",
+    )
+    .await;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for (actor, label) in [(a, "Actor A"), (b, "Actor B")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, label)
+            .await
+            .unwrap();
+    }
+    let base = StateInput {
+        subject_actor_id: a,
+        target_object_id: Some(target),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::ClaimedKnowledge,
+        judgment: StateJudgment::Indicated,
+        context: "Interview".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Attributed report".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |event, input| actor_state::record(&f.service, f.workspace, sit, f.principal, event, input);
+    let root = Uuid::new_v4();
+    record(root, base.clone()).await.unwrap();
+    let mut previous = root;
+    let mut chain = vec![];
+    for level in 0..8 {
+        let id = Uuid::new_v4();
+        let input = StateInput {
+            subject_actor_id: if level % 2 == 0 { b } else { a },
+            target_object_id: None,
+            target_state_event_id: Some(previous),
+            dimension: StateDimension::Belief,
+            judgment: StateJudgment::Unknown,
+            ..base.clone()
+        };
+        record(id, input.clone()).await.unwrap();
+        chain.push((id, input));
+        previous = id;
+    }
+    let malformed = StateInput {
+        target_state_event_id: Some(root),
+        ..base.clone()
+    };
+    assert!(matches!(
+        record(Uuid::new_v4(), malformed).await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let self_id = Uuid::new_v4();
+    assert!(matches!(
+        record(
+            self_id,
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(self_id),
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let other = situation(&f, "Separate investigation").await;
+    let foreign = node(&f, other, ExpertNodeKind::Proposition, "Another ledger").await;
+    let foreign_event = Uuid::new_v4();
+    actor_state::record(
+        &f.service,
+        f.workspace,
+        other,
+        f.principal,
+        foreign_event,
+        StateInput {
+            target_object_id: Some(foreign),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(foreign_event),
+                ..base.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let new_root = Uuid::new_v4();
+    record(
+        new_root,
+        StateInput {
+            judgment: StateJudgment::Contested,
+            revises_event_id: Some(root),
+            ..base.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 10);
+    for (event, input) in chain {
+        assert_eq!(
+            snapshot
+                .actor_epistemic_states
+                .iter()
+                .find(|e| e.event_id == event)
+                .unwrap()
+                .input,
+            input
+        );
+    }
+    assert_eq!(
+        snapshot.actor_epistemic_states[1]
+            .input
+            .target_state_event_id,
+        Some(root)
+    );
     assert!(snapshot.assessments.is_empty() && snapshot.arguments.is_empty());
-    let mut tx=f.service.begin().await.unwrap();sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$3,'BELIEF','UNKNOWN','context','time','rationale',$5)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));tx.rollback().await.unwrap();
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
-async fn actor_epistemic_orientations_distinguish_immediate_reactions_from_persistent_dispositions() {
-    use epistemic_workbench::actor_state::{self,StateInput,StateDimension,StateJudgment,OrientationScope};
-    let f=fixture().await;
-    let sit=situation(&f,"Investigate curiosity and aversion").await;
-    let target=node(&f,sit,ExpertNodeKind::Question,"What did the ledger show?").await;
-    let actor=Uuid::new_v4();niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,"Interviewee").await.unwrap();
-    let item=StateInput{subject_actor_id:actor,target_object_id:Some(target),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::Curiosity,judgment:StateJudgment::Indicated,context:"Interview".into(),temporal_scope:"When asked".into(),orientation_scope:Some(OrientationScope::ImmediateReaction),orientation_goal:Some("Clarify the ledger".into()),rationale:"Asked a follow-up question".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let curiosity=Uuid::new_v4();record(curiosity,item.clone()).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{orientation_scope:None,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{orientation_goal:None,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Belief,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{orientation_scope:Some(OrientationScope::PersistentDisposition),revises_event_id:Some(curiosity),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{orientation_goal:Some("Different goal".into()),revises_event_id:Some(curiosity),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let aversion=Uuid::new_v4();record(aversion,StateInput{dimension:StateDimension::Aversion,judgment:StateJudgment::Unknown,orientation_scope:Some(OrientationScope::PersistentDisposition),orientation_goal:Some("Avoid further documentation".into()),..item.clone()}).await.unwrap();
-    let revision=Uuid::new_v4();record(revision,StateInput{judgment:StateJudgment::Contested,revises_event_id:Some(curiosity),..item.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),3);
-    assert_eq!(snapshot.actor_epistemic_states[0].input,item);
-    assert_eq!(snapshot.actor_epistemic_states[1].input.orientation_scope,Some(OrientationScope::PersistentDisposition));
-    assert!(snapshot.question_decisions.is_empty() && snapshot.question_responses.is_empty() && snapshot.arguments.is_empty());
-    let mut tx=f.service.begin().await.unwrap();sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+async fn actor_epistemic_orientations_distinguish_immediate_reactions_from_persistent_dispositions()
+{
+    use epistemic_workbench::actor_state::{
+        self, OrientationScope, StateDimension, StateInput, StateJudgment,
+    };
+    let f = fixture().await;
+    let sit = situation(&f, "Investigate curiosity and aversion").await;
+    let target = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "What did the ledger show?",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Interviewee")
+        .await
+        .unwrap();
+    let item = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(target),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::Curiosity,
+        judgment: StateJudgment::Indicated,
+        context: "Interview".into(),
+        temporal_scope: "When asked".into(),
+        orientation_scope: Some(OrientationScope::ImmediateReaction),
+        orientation_goal: Some("Clarify the ledger".into()),
+        rationale: "Asked a follow-up question".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let curiosity = Uuid::new_v4();
+    record(curiosity, item.clone()).await.unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                orientation_scope: None,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                orientation_goal: None,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Belief,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                orientation_scope: Some(OrientationScope::PersistentDisposition),
+                revises_event_id: Some(curiosity),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                orientation_goal: Some("Different goal".into()),
+                revises_event_id: Some(curiosity),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let aversion = Uuid::new_v4();
+    record(
+        aversion,
+        StateInput {
+            dimension: StateDimension::Aversion,
+            judgment: StateJudgment::Unknown,
+            orientation_scope: Some(OrientationScope::PersistentDisposition),
+            orientation_goal: Some("Avoid further documentation".into()),
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let revision = Uuid::new_v4();
+    record(
+        revision,
+        StateInput {
+            judgment: StateJudgment::Contested,
+            revises_event_id: Some(curiosity),
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 3);
+    assert_eq!(snapshot.actor_epistemic_states[0].input, item);
+    assert_eq!(
+        snapshot.actor_epistemic_states[1].input.orientation_scope,
+        Some(OrientationScope::PersistentDisposition)
+    );
+    assert!(
+        snapshot.question_decisions.is_empty()
+            && snapshot.question_responses.is_empty()
+            && snapshot.arguments.is_empty()
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'CURIOSITY','INDICATED','context','time','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(target).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));tx.rollback().await.unwrap();
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[cfg(feature = "legacy-source-import")]
 #[tokio::test]
 async fn actor_epistemic_act_records_occurrence_not_an_instruction_or_trait() {
-    use axum::{body::Body,http::{Request,StatusCode,header}};
-    use epistemic_workbench::actor_act::{self,ActInput,ActKind,ActCharacterization};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use epistemic_workbench::actor_act::{self, ActCharacterization, ActInput, ActKind};
     use tower::ServiceExt;
-    let f=fixture().await;let sit=situation(&f,"Document a reported delegation").await;
-    let q=node(&f,sit,ExpertNodeKind::Question,"What did the ledger show?").await;
-    let a=Uuid::new_v4();let b=Uuid::new_v4();
-    for (id,label) in [(a,"Manager"),(b,"Analyst")]{niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let input=ActInput{subject_actor_id:a,target_object_id:q,act_kind:ActKind::Delegating,characterization:ActCharacterization::Reported,delegate_actor_id:Some(b),context:"Meeting".into(),temporal_scope:"Before hearing".into(),rationale:"Reported asking analyst to inspect the ledger".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_act::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let act=Uuid::new_v4();assert!(!record(act,input.clone()).await.unwrap().replayed);assert!(record(act,input.clone()).await.unwrap().replayed);
-    assert!(matches!(record(act,ActInput{characterization:ActCharacterization::Contested,..input.clone()}).await,Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(),ActInput{act_kind:ActKind::Ignoring,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),ActInput{delegate_actor_id:Some(a),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),ActInput{characterization:ActCharacterization::Observed,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),ActInput{delegate_actor_id:Some(Uuid::new_v4()),..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    let other=situation(&f,"Unrelated investigation").await;let foreign=node(&f,other,ExpertNodeKind::Question,"Another question?").await;
-    assert!(matches!(record(Uuid::new_v4(),ActInput{target_object_id:foreign,..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    let document=Uuid::new_v4();let imported=ingest_source(&f.service,f.workspace,document,SourceFormat::WhatsappExport,"fixture://epistemic-act",b"[02/11/2026, 12:00] Manager: Analyst, inspect the ledger\n").await.unwrap();
-    let observed=ActInput{characterization:ActCharacterization::Observed,basis_evidence_id:Some(imported.fragment_ids[0]),revises_event_id:Some(act),..input.clone()};
-    assert!(matches!(record(Uuid::new_v4(),observed.clone()).await,Err(WorkbenchError::Invisible)));
-    situation_store::add_source(&f.service,f.workspace,f.principal,sit,document).await.unwrap();
-    let revised=Uuid::new_v4();
-    let admin=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
-    let writer=authz::provision_token(&admin,f.principal,f.workspace,true,true,1).await.unwrap();let reader=authz::provision_token(&admin,Uuid::new_v4(),f.workspace,true,false,1).await.unwrap();
-    let secure=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();let router=niccolo_evidence::api::router(secure);
-    let path=format!("/v1/workspaces/{}/situations/{}/epistemic/actor-acts/{}",f.workspace,sit,revised);
-    let request=|token:&str|Request::builder().method("POST").uri(&path).header(header::AUTHORIZATION,format!("Bearer {token}")).header(header::CONTENT_TYPE,"application/json").body(Body::from(serde_json::to_string(&observed).unwrap())).unwrap();
-    assert_eq!(router.clone().oneshot(request(&reader)).await.unwrap().status(),StatusCode::FORBIDDEN);assert_eq!(router.clone().oneshot(request(&writer)).await.unwrap().status(),StatusCode::CREATED);assert_eq!(router.oneshot(request(&writer)).await.unwrap().status(),StatusCode::OK);
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();assert_eq!(snapshot.actor_epistemic_acts.len(),2);assert_eq!(snapshot.actor_epistemic_acts[0].input,input);assert_eq!(snapshot.actor_epistemic_acts[1].input,observed);assert_eq!(snapshot.actor_epistemic_acts[1].recorded_by,f.principal);
-    assert!(snapshot.actor_epistemic_states.is_empty()&&snapshot.question_decisions.is_empty()&&snapshot.question_responses.is_empty()&&snapshot.arguments.is_empty());
-    let mut tx=f.service.begin().await.unwrap();sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
-    let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_act_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,act_kind,characterization,delegate_actor_id,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'IGNORING','REPORTED',$6,'context','time','rationale',$7)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(q).bind(b).bind(f.principal).execute(&mut *tx).await.unwrap_err();assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));tx.rollback().await.unwrap();
+    let f = fixture().await;
+    let sit = situation(&f, "Document a reported delegation").await;
+    let q = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "What did the ledger show?",
+    )
+    .await;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for (id, label) in [(a, "Manager"), (b, "Analyst")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let input = ActInput {
+        subject_actor_id: a,
+        target_object_id: q,
+        act_kind: ActKind::Delegating,
+        characterization: ActCharacterization::Reported,
+        delegate_actor_id: Some(b),
+        context: "Meeting".into(),
+        temporal_scope: "Before hearing".into(),
+        rationale: "Reported asking analyst to inspect the ledger".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_act::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let act = Uuid::new_v4();
+    assert!(!record(act, input.clone()).await.unwrap().replayed);
+    assert!(record(act, input.clone()).await.unwrap().replayed);
+    assert!(matches!(
+        record(
+            act,
+            ActInput {
+                characterization: ActCharacterization::Contested,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            ActInput {
+                act_kind: ActKind::Ignoring,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            ActInput {
+                delegate_actor_id: Some(a),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            ActInput {
+                characterization: ActCharacterization::Observed,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            ActInput {
+                delegate_actor_id: Some(Uuid::new_v4()),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let other = situation(&f, "Unrelated investigation").await;
+    let foreign = node(&f, other, ExpertNodeKind::Question, "Another question?").await;
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            ActInput {
+                target_object_id: foreign,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let document = Uuid::new_v4();
+    let imported = ingest_source(
+        &f.service,
+        f.workspace,
+        document,
+        SourceFormat::WhatsappExport,
+        "fixture://epistemic-act",
+        b"[02/11/2026, 12:00] Manager: Analyst, inspect the ledger\n",
+    )
+    .await
+    .unwrap();
+    let observed = ActInput {
+        characterization: ActCharacterization::Observed,
+        basis_evidence_id: Some(imported.fragment_ids[0]),
+        revises_event_id: Some(act),
+        ..input.clone()
+    };
+    assert!(matches!(
+        record(Uuid::new_v4(), observed.clone()).await,
+        Err(WorkbenchError::Invisible)
+    ));
+    situation_store::add_source(&f.service, f.workspace, f.principal, sit, document)
+        .await
+        .unwrap();
+    let revised = Uuid::new_v4();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
+    let router = niccolo_evidence::api::router(secure);
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/epistemic/actor-acts/{}",
+        f.workspace, sit, revised
+    );
+    let request = |token: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(&path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_string(&observed).unwrap()))
+            .unwrap()
+    };
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&reader))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router.oneshot(request(&writer)).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_acts.len(), 2);
+    assert_eq!(snapshot.actor_epistemic_acts[0].input, input);
+    assert_eq!(snapshot.actor_epistemic_acts[1].input, observed);
+    assert_eq!(snapshot.actor_epistemic_acts[1].recorded_by, f.principal);
+    assert!(
+        snapshot.actor_epistemic_states.is_empty()
+            && snapshot.question_decisions.is_empty()
+            && snapshot.question_responses.is_empty()
+            && snapshot.arguments.is_empty()
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_act_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,act_kind,characterization,delegate_actor_id,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'IGNORING','REPORTED',$6,'context','time','rationale',$7)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(q).bind(b).bind(f.principal).execute(&mut *tx).await.unwrap_err();
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn directed_actor_trust_and_loyalty_remain_distinct_dimensions_not_permissions() {
-    use epistemic_workbench::actor_state::{self,StateInput,StateDimension,StateJudgment};
-    let f=fixture().await;let sit=situation(&f,"Qualify trust and conflicting loyalties").await;
-    let cause=node(&f,sit,ExpertNodeKind::Proposition,"Protect whistleblower confidentiality").await;
-    let a=Uuid::new_v4();let b=Uuid::new_v4();let c=Uuid::new_v4();
-    for (id,label) in [(a,"Investigator"),(b,"Analyst"),(c,"Institution")]{niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let input=StateInput{subject_actor_id:a,target_object_id:None,target_state_event_id:None,target_actor_id:Some(b),counterparty_actor_id:None,influence_target:None,dimension:StateDimension::TrustCompetence,judgment:StateJudgment::Indicated,context:"Technical inquiry".into(),temporal_scope:"Current investigation".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported trust in technical skill".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let competence=Uuid::new_v4();record(competence,input.clone()).await.unwrap();
-    let confidentiality=Uuid::new_v4();record(confidentiality,StateInput{dimension:StateDimension::TrustConfidentiality,judgment:StateJudgment::DistrustIndicated,..input.clone()}).await.unwrap();
-    let truth=Uuid::new_v4();record(truth,StateInput{dimension:StateDimension::TrustTruthfulness,judgment:StateJudgment::Unknown,..input.clone()}).await.unwrap();
-    let loyalty=Uuid::new_v4();record(loyalty,StateInput{dimension:StateDimension::Loyalty,target_actor_id:Some(c),..input.clone()}).await.unwrap();
-    let principle=Uuid::new_v4();record(principle,StateInput{dimension:StateDimension::Loyalty,target_actor_id:None,target_object_id:Some(cause),..input.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_actor_id:None,target_object_id:Some(cause),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Belief,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Loyalty,judgment:StateJudgment::DistrustIndicated,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_actor_id:Some(Uuid::new_v4()),..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_actor_id:Some(c),revises_event_id:Some(competence),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();assert_eq!(snapshot.actor_epistemic_states.len(),5);
-    assert_eq!(snapshot.actor_epistemic_states[0].input,input);
-    assert_eq!(snapshot.actor_epistemic_states[1].input.judgment,StateJudgment::DistrustIndicated);
-    assert!(snapshot.actor_epistemic_states.iter().all(|e|e.input.subject_actor_id==a));
-    assert!(snapshot.assessments.is_empty()&&snapshot.arguments.is_empty()&&snapshot.question_decisions.is_empty());
-    let mut tx=f.service.begin().await.unwrap();sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
-    let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'TRUST_COMPETENCE','INDICATED','context','time','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(cause).bind(f.principal).execute(&mut *tx).await.unwrap_err();assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));tx.rollback().await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Qualify trust and conflicting loyalties").await;
+    let cause = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Protect whistleblower confidentiality",
+    )
+    .await;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let c = Uuid::new_v4();
+    for (id, label) in [(a, "Investigator"), (b, "Analyst"), (c, "Institution")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let input = StateInput {
+        subject_actor_id: a,
+        target_object_id: None,
+        target_state_event_id: None,
+        target_actor_id: Some(b),
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::TrustCompetence,
+        judgment: StateJudgment::Indicated,
+        context: "Technical inquiry".into(),
+        temporal_scope: "Current investigation".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported trust in technical skill".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let competence = Uuid::new_v4();
+    record(competence, input.clone()).await.unwrap();
+    let confidentiality = Uuid::new_v4();
+    record(
+        confidentiality,
+        StateInput {
+            dimension: StateDimension::TrustConfidentiality,
+            judgment: StateJudgment::DistrustIndicated,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let truth = Uuid::new_v4();
+    record(
+        truth,
+        StateInput {
+            dimension: StateDimension::TrustTruthfulness,
+            judgment: StateJudgment::Unknown,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let loyalty = Uuid::new_v4();
+    record(
+        loyalty,
+        StateInput {
+            dimension: StateDimension::Loyalty,
+            target_actor_id: Some(c),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let principle = Uuid::new_v4();
+    record(
+        principle,
+        StateInput {
+            dimension: StateDimension::Loyalty,
+            target_actor_id: None,
+            target_object_id: Some(cause),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_actor_id: None,
+                target_object_id: Some(cause),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Belief,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Loyalty,
+                judgment: StateJudgment::DistrustIndicated,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_actor_id: Some(Uuid::new_v4()),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_actor_id: Some(c),
+                revises_event_id: Some(competence),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 5);
+    assert_eq!(snapshot.actor_epistemic_states[0].input, input);
+    assert_eq!(
+        snapshot.actor_epistemic_states[1].input.judgment,
+        StateJudgment::DistrustIndicated
+    );
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .all(|e| e.input.subject_actor_id == a)
+    );
+    assert!(
+        snapshot.assessments.is_empty()
+            && snapshot.arguments.is_empty()
+            && snapshot.question_decisions.is_empty()
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let invalid=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'TRUST_COMPETENCE','INDICATED','context','time','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(cause).bind(f.principal).execute(&mut *tx).await.unwrap_err();
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn modeled_secrecy_does_not_establish_knowledge_or_change_access() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Review compartmentalization").await;
-    let other_sit=situation(&f,"Unrelated situation").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"A confidential account exists").await;
-    let actor=Uuid::new_v4();let other=Uuid::new_v4();
-    for (id,label) in [(actor,"Excluded audience"),(other,"Observer")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:actor,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::ModeledSecrecyExistence,judgment:StateJudgment::Indicated,context:"Investigation".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported withholding expectation".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let prior=Uuid::new_v4();record(prior,item.clone()).await.unwrap();
-    for dimension in [StateDimension::ModeledSecrecyContent,StateDimension::ModeledSecrecySourceIdentity,StateDimension::ModeledSecrecyOrigin,StateDimension::ModeledSecrecyRationale,StateDimension::ModeledSecrecyConclusions,StateDimension::ModeledSecrecyPartialContent] {
-        record(Uuid::new_v4(),StateInput{dimension,judgment:StateJudgment::Contested,..item.clone()}).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Review compartmentalization").await;
+    let other_sit = situation(&f, "Unrelated situation").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "A confidential account exists",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for (id, label) in [(actor, "Excluded audience"), (other, "Observer")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
     }
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Access,revises_event_id:Some(prior),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(other),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(prior),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),7);
-    assert!(snapshot.actor_epistemic_states.iter().all(|e|e.input.dimension.is_modeled_secrecy_facet()));
-    assert!(snapshot.nodes.iter().any(|n|n.object_id==issue));
-    assert!(epistemic_workbench::snapshot(&f.service,f.workspace,other_sit).await.unwrap().actor_epistemic_states.is_empty());
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::Access,..item.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),8);
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let item = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::ModeledSecrecyExistence,
+        judgment: StateJudgment::Indicated,
+        context: "Investigation".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported withholding expectation".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let prior = Uuid::new_v4();
+    record(prior, item.clone()).await.unwrap();
+    for dimension in [
+        StateDimension::ModeledSecrecyContent,
+        StateDimension::ModeledSecrecySourceIdentity,
+        StateDimension::ModeledSecrecyOrigin,
+        StateDimension::ModeledSecrecyRationale,
+        StateDimension::ModeledSecrecyConclusions,
+        StateDimension::ModeledSecrecyPartialContent,
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                judgment: StateJudgment::Contested,
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Access,
+                revises_event_id: Some(prior),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: Some(other),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(prior),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 7);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .all(|e| e.input.dimension.is_modeled_secrecy_facet())
+    );
+    assert!(snapshot.nodes.iter().any(|n| n.object_id == issue));
+    assert!(
+        epistemic_workbench::snapshot(&f.service, f.workspace, other_sit)
+            .await
+            .unwrap()
+            .actor_epistemic_states
+            .is_empty()
+    );
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::Access,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 8);
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'MODELED_SECRECY_EXISTENCE','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(prior).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn possible_internal_mechanisms_do_not_establish_self_deception() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Examine competing explanations for a report").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"The investigator overlooked a contradiction").await;
-    let actor=Uuid::new_v4();let other=Uuid::new_v4();
-    for (id,label) in [(actor,"Investigator"),(other,"Witness")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:actor,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::Rationalization,judgment:StateJudgment::Contested,context:"Review".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Time pressure remains an alternative explanation".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let prior=Uuid::new_v4();record(prior,item.clone()).await.unwrap();
-    for dimension in [StateDimension::SelectiveAttention,StateDimension::MotivatedInterpretation,StateDimension::ConflictingEvidenceAvoidance] {
-        record(Uuid::new_v4(),StateInput{dimension,..item.clone()}).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Examine competing explanations for a report").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The investigator overlooked a contradiction",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for (id, label) in [(actor, "Investigator"), (other, "Witness")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
     }
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::SelfDeception,revises_event_id:Some(prior),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(other),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(prior),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),4);
-    assert!(!snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::SelfDeception));
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::SelfDeception,judgment:StateJudgment::Unknown,..item.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),5);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::SelfDeception&&e.input.judgment==StateJudgment::Unknown));
-    assert!(snapshot.actor_epistemic_acts.is_empty()&&snapshot.question_decisions.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let item = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::Rationalization,
+        judgment: StateJudgment::Contested,
+        context: "Review".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Time pressure remains an alternative explanation".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let prior = Uuid::new_v4();
+    record(prior, item.clone()).await.unwrap();
+    for dimension in [
+        StateDimension::SelectiveAttention,
+        StateDimension::MotivatedInterpretation,
+        StateDimension::ConflictingEvidenceAvoidance,
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::SelfDeception,
+                revises_event_id: Some(prior),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: Some(other),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(prior),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 4);
+    assert!(
+        !snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::SelfDeception)
+    );
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::SelfDeception,
+            judgment: StateJudgment::Unknown,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 5);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::SelfDeception
+                && e.input.judgment == StateJudgment::Unknown)
+    );
+    assert!(snapshot.actor_epistemic_acts.is_empty() && snapshot.question_decisions.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'SELF_DECEPTION','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(prior).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn deception_attempt_can_fail_for_target_and_affect_other_audience() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Review possible misdirection of investigators").await;
-    let issue=node(&f,sit,ExpertNodeKind::Question,"Was the ledger account misleading?").await;
-    let narrator=Uuid::new_v4();let intended=Uuid::new_v4();let observer=Uuid::new_v4();
-    for (id,label) in [(narrator,"Narrator"),(intended,"Investigator"),(observer,"Observer")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:narrator,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::DeceptionAttempt,judgment:StateJudgment::Indicated,context:"Account review".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported attempt to misdirect review".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    record(Uuid::new_v4(),item.clone()).await.unwrap();
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::DeceptionIntention,judgment:StateJudgment::Contested,..item.clone()}).await.unwrap();
-    for dimension in [StateDimension::DeceptionIntendedTarget,StateDimension::DeceptionIntendedEffect,StateDimension::DeceptionActualEffect] {
-        assert!(matches!(record(Uuid::new_v4(),StateInput{dimension,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-        record(Uuid::new_v4(),StateInput{dimension,counterparty_actor_id:Some(intended),judgment:if dimension==StateDimension::DeceptionActualEffect{StateJudgment::NotIndicated}else{StateJudgment::Indicated},..item.clone()}).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Review possible misdirection of investigators").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Was the ledger account misleading?",
+    )
+    .await;
+    let narrator = Uuid::new_v4();
+    let intended = Uuid::new_v4();
+    let observer = Uuid::new_v4();
+    for (id, label) in [
+        (narrator, "Narrator"),
+        (intended, "Investigator"),
+        (observer, "Observer"),
+    ] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
     }
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::DeceptionActualEffect,counterparty_actor_id:Some(observer),rationale:"Observer reportedly accepted the account".into(),..item.clone()}).await.unwrap();
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::DeceptionPerceivedSuccess,judgment:StateJudgment::Unknown,..item.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),7);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::DeceptionActualEffect&&e.input.counterparty_actor_id==Some(intended)&&e.input.judgment==StateJudgment::NotIndicated));
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::DeceptionActualEffect&&e.input.counterparty_actor_id==Some(observer)&&e.input.judgment==StateJudgment::Indicated));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let item = StateInput {
+        subject_actor_id: narrator,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::DeceptionAttempt,
+        judgment: StateJudgment::Indicated,
+        context: "Account review".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported attempt to misdirect review".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    record(Uuid::new_v4(), item.clone()).await.unwrap();
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::DeceptionIntention,
+            judgment: StateJudgment::Contested,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    for dimension in [
+        StateDimension::DeceptionIntendedTarget,
+        StateDimension::DeceptionIntendedEffect,
+        StateDimension::DeceptionActualEffect,
+    ] {
+        assert!(matches!(
+            record(
+                Uuid::new_v4(),
+                StateInput {
+                    dimension,
+                    ..item.clone()
+                }
+            )
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                counterparty_actor_id: Some(intended),
+                judgment: if dimension == StateDimension::DeceptionActualEffect {
+                    StateJudgment::NotIndicated
+                } else {
+                    StateJudgment::Indicated
+                },
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::DeceptionActualEffect,
+            counterparty_actor_id: Some(observer),
+            rationale: "Observer reportedly accepted the account".into(),
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::DeceptionPerceivedSuccess,
+            judgment: StateJudgment::Unknown,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 7);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(
+                |e| e.input.dimension == StateDimension::DeceptionActualEffect
+                    && e.input.counterparty_actor_id == Some(intended)
+                    && e.input.judgment == StateJudgment::NotIndicated
+            )
+    );
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(
+                |e| e.input.dimension == StateDimension::DeceptionActualEffect
+                    && e.input.counterparty_actor_id == Some(observer)
+                    && e.input.judgment == StateJudgment::Indicated
+            )
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'DECEPTION_ACTUAL_EFFECT','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(narrator).bind(issue).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn narrative_means_do_not_establish_deception_or_effect() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Review how an account was composed").await;
-    let issue=node(&f,sit,ExpertNodeKind::Question,"Which ledger entries were included?").await;
-    let speaker=Uuid::new_v4();let audience=Uuid::new_v4();
-    for (id,label) in [(speaker,"Narrator"),(audience,"Listener")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:speaker,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::NarrativeOmission,judgment:StateJudgment::Contested,context:"Account review".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Entries may be omitted due to time pressure".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    for dimension in [StateDimension::NarrativeFalseStatement,StateDimension::NarrativeSelection,StateDimension::NarrativeOmission,StateDimension::NarrativeFraming,StateDimension::NarrativeOrdering,StateDimension::NarrativeTiming,StateDimension::NarrativeAggregation,StateDimension::NarrativeDecontextualization] {
-        let id=Uuid::new_v4();record(id,StateInput{dimension,..item.clone()}).await.unwrap();
-        assert!(matches!(record(Uuid::new_v4(),StateInput{dimension,target_object_id:None,target_state_event_id:Some(id),..item.clone()}).await,Err(WorkbenchError::Invalid)));
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Review how an account was composed").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Which ledger entries were included?",
+    )
+    .await;
+    let speaker = Uuid::new_v4();
+    let audience = Uuid::new_v4();
+    for (id, label) in [(speaker, "Narrator"), (audience, "Listener")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
     }
-    record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(audience),..item.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),9);
-    assert!(snapshot.actor_epistemic_states.iter().all(|e|e.input.judgment==StateJudgment::Contested));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let item = StateInput {
+        subject_actor_id: speaker,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::NarrativeOmission,
+        judgment: StateJudgment::Contested,
+        context: "Account review".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Entries may be omitted due to time pressure".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    for dimension in [
+        StateDimension::NarrativeFalseStatement,
+        StateDimension::NarrativeSelection,
+        StateDimension::NarrativeOmission,
+        StateDimension::NarrativeFraming,
+        StateDimension::NarrativeOrdering,
+        StateDimension::NarrativeTiming,
+        StateDimension::NarrativeAggregation,
+        StateDimension::NarrativeDecontextualization,
+    ] {
+        let id = Uuid::new_v4();
+        record(
+            id,
+            StateInput {
+                dimension,
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            record(
+                Uuid::new_v4(),
+                StateInput {
+                    dimension,
+                    target_object_id: None,
+                    target_state_event_id: Some(id),
+                    ..item.clone()
+                }
+            )
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
+    }
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            counterparty_actor_id: Some(audience),
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 9);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .all(|e| e.input.judgment == StateJudgment::Contested)
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_actor_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'NARRATIVE_OMISSION','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(speaker).bind(audience).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn power_and_authority_do_not_imply_directed_asymmetry() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Who controls access to the ledger?").await;
-    let issue=node(&f,sit,ExpertNodeKind::Question,"Who sees the original ledger?").await;
-    let subject=Uuid::new_v4();let other=Uuid::new_v4();
-    for (id,label) in [(subject,"Analyst"),(other,"Manager")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:subject,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::EpistemicPower,judgment:StateJudgment::Indicated,context:"Ledger review".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported control of access".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    record(Uuid::new_v4(),item.clone()).await.unwrap();
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::FormalAuthority,judgment:StateJudgment::NotIndicated,..item.clone()}).await.unwrap();
-    for dimension in [StateDimension::AsymmetryInformation,StateDimension::AsymmetryAccess,StateDimension::AsymmetryUnderstanding,StateDimension::AsymmetryMetaKnowledge,StateDimension::AsymmetryInfluence] {
-        let directed=StateInput{dimension,counterparty_actor_id:Some(other),..item.clone()};
-        let id=Uuid::new_v4();record(id,directed.clone()).await.unwrap();
-        assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:None,..directed.clone()}).await,Err(WorkbenchError::Invalid)));
-        assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(subject),..directed.clone()}).await,Err(WorkbenchError::Invalid)));
-        assert!(matches!(record(Uuid::new_v4(),StateInput{subject_actor_id:other,counterparty_actor_id:Some(subject),revises_event_id:Some(id),..directed}).await,Err(WorkbenchError::Invalid)));
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Who controls access to the ledger?").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Who sees the original ledger?",
+    )
+    .await;
+    let subject = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for (id, label) in [(subject, "Analyst"), (other, "Manager")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
     }
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),7);
-    assert!(snapshot.actor_epistemic_states.iter().all(|e|e.input.subject_actor_id==subject));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let item = StateInput {
+        subject_actor_id: subject,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::EpistemicPower,
+        judgment: StateJudgment::Indicated,
+        context: "Ledger review".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported control of access".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    record(Uuid::new_v4(), item.clone()).await.unwrap();
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::FormalAuthority,
+            judgment: StateJudgment::NotIndicated,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    for dimension in [
+        StateDimension::AsymmetryInformation,
+        StateDimension::AsymmetryAccess,
+        StateDimension::AsymmetryUnderstanding,
+        StateDimension::AsymmetryMetaKnowledge,
+        StateDimension::AsymmetryInfluence,
+    ] {
+        let directed = StateInput {
+            dimension,
+            counterparty_actor_id: Some(other),
+            ..item.clone()
+        };
+        let id = Uuid::new_v4();
+        record(id, directed.clone()).await.unwrap();
+        assert!(matches!(
+            record(
+                Uuid::new_v4(),
+                StateInput {
+                    counterparty_actor_id: None,
+                    ..directed.clone()
+                }
+            )
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
+        assert!(matches!(
+            record(
+                Uuid::new_v4(),
+                StateInput {
+                    counterparty_actor_id: Some(subject),
+                    ..directed.clone()
+                }
+            )
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
+        assert!(matches!(
+            record(
+                Uuid::new_v4(),
+                StateInput {
+                    subject_actor_id: other,
+                    counterparty_actor_id: Some(subject),
+                    revises_event_id: Some(id),
+                    ..directed
+                }
+            )
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
+    }
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 7);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .all(|e| e.input.subject_actor_id == subject)
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'ASYMMETRY_ACCESS','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(subject).bind(issue).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn epistemic_influence_separates_facets_and_exact_targets() {
-    use epistemic_workbench::actor_state::{self,InfluenceTarget,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Examine influence on investigation priorities").await;
-    let issue=node(&f,sit,ExpertNodeKind::Question,"Should the investigator inspect the payroll ledger?").await;
-    let affected=Uuid::new_v4();let other=Uuid::new_v4();
-    for (id,label) in [(affected,"Investigator"),(other,"Analyst")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:affected,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:Some(other),influence_target:Some(InfluenceTarget::InvestigationPriority),dimension:StateDimension::InfluenceAct,judgment:StateJudgment::Indicated,context:"Payroll investigation".into(),temporal_scope:"Before hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported request to examine different records".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let act=Uuid::new_v4();record(act,item.clone()).await.unwrap();
-    for (dimension,judgment,counterparty_actor_id) in [(StateDimension::InfluenceCapacity,StateJudgment::Contested,Some(other)),(StateDimension::InfluenceIntendedEffect,StateJudgment::Unknown,Some(other)),(StateDimension::InfluenceActualEffect,StateJudgment::NotIndicated,None),(StateDimension::InfluencePerceivedSuccess,StateJudgment::Unknown,Some(other))] {record(Uuid::new_v4(),StateInput{dimension,judgment,counterparty_actor_id,..item.clone()}).await.unwrap();}
-    record(Uuid::new_v4(),StateInput{influence_target:Some(InfluenceTarget::Attention),..item.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{influence_target:None,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:None,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{influence_target:Some(InfluenceTarget::Attention),revises_event_id:Some(act),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),6);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::InfluenceActualEffect&&e.input.judgment==StateJudgment::NotIndicated));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    use epistemic_workbench::actor_state::{
+        self, InfluenceTarget, StateDimension, StateInput, StateJudgment,
+    };
+    let f = fixture().await;
+    let sit = situation(&f, "Examine influence on investigation priorities").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Should the investigator inspect the payroll ledger?",
+    )
+    .await;
+    let affected = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for (id, label) in [(affected, "Investigator"), (other, "Analyst")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let item = StateInput {
+        subject_actor_id: affected,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: Some(other),
+        influence_target: Some(InfluenceTarget::InvestigationPriority),
+        dimension: StateDimension::InfluenceAct,
+        judgment: StateJudgment::Indicated,
+        context: "Payroll investigation".into(),
+        temporal_scope: "Before hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported request to examine different records".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let act = Uuid::new_v4();
+    record(act, item.clone()).await.unwrap();
+    for (dimension, judgment, counterparty_actor_id) in [
+        (
+            StateDimension::InfluenceCapacity,
+            StateJudgment::Contested,
+            Some(other),
+        ),
+        (
+            StateDimension::InfluenceIntendedEffect,
+            StateJudgment::Unknown,
+            Some(other),
+        ),
+        (
+            StateDimension::InfluenceActualEffect,
+            StateJudgment::NotIndicated,
+            None,
+        ),
+        (
+            StateDimension::InfluencePerceivedSuccess,
+            StateJudgment::Unknown,
+            Some(other),
+        ),
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                judgment,
+                counterparty_actor_id,
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            influence_target: Some(InfluenceTarget::Attention),
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                influence_target: None,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: None,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                influence_target: Some(InfluenceTarget::Attention),
+                revises_event_id: Some(act),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 6);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(
+                |e| e.input.dimension == StateDimension::InfluenceActualEffect
+                    && e.input.judgment == StateJudgment::NotIndicated
+            )
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,counterparty_actor_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,'INFLUENCE_ACT','INDICATED','context','scope','rationale',$7)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(affected).bind(issue).bind(other).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn vulnerability_qualifications_do_not_establish_compromise_or_response() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Examine exposure of a resource").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"Centralized ledger access could enable tampering").await;
-    let a=Uuid::new_v4();let b=Uuid::new_v4();
-    for (id,label) in [(a,"Custodian"),(b,"Administrator")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:a,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::VulnerabilityPotential,judgment:StateJudgment::Indicated,context:"Centralized ledger administration".into(),temporal_scope:"Before audit".into(),orientation_scope:None,orientation_goal:None,rationale:"Potential loss of ledger integrity".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let prior=Uuid::new_v4();record(prior,item.clone()).await.unwrap();
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::VulnerabilityActual,judgment:StateJudgment::Unknown,..item.clone()}).await.unwrap();
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::VulnerabilityPerceived,counterparty_actor_id:Some(b),..item.clone()}).await.unwrap();
-    record(Uuid::new_v4(),StateInput{dimension:StateDimension::VulnerabilityMisattributed,judgment:StateJudgment::Contested,..item.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::VulnerabilityActual,revises_event_id:Some(prior),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(prior),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(a),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),4);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::VulnerabilityActual&&e.input.judgment==StateJudgment::Unknown));
-    assert!(snapshot.assessments.is_empty()&&snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty()&&snapshot.arguments.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Examine exposure of a resource").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "Centralized ledger access could enable tampering",
+    )
+    .await;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for (id, label) in [(a, "Custodian"), (b, "Administrator")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let item = StateInput {
+        subject_actor_id: a,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::VulnerabilityPotential,
+        judgment: StateJudgment::Indicated,
+        context: "Centralized ledger administration".into(),
+        temporal_scope: "Before audit".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Potential loss of ledger integrity".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let prior = Uuid::new_v4();
+    record(prior, item.clone()).await.unwrap();
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::VulnerabilityActual,
+            judgment: StateJudgment::Unknown,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::VulnerabilityPerceived,
+            counterparty_actor_id: Some(b),
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    record(
+        Uuid::new_v4(),
+        StateInput {
+            dimension: StateDimension::VulnerabilityMisattributed,
+            judgment: StateJudgment::Contested,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::VulnerabilityActual,
+                revises_event_id: Some(prior),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(prior),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: Some(a),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 4);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::VulnerabilityActual
+                && e.input.judgment == StateJudgment::Unknown)
+    );
+    assert!(
+        snapshot.assessments.is_empty()
+            && snapshot.question_decisions.is_empty()
+            && snapshot.actor_epistemic_acts.is_empty()
+            && snapshot.arguments.is_empty()
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'VULNERABILITY_POTENTIAL','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(prior).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn vulnerability_and_compliance_do_not_establish_consent_or_loyalty() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Examine response under dependence").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"The employee accepted a change to the bonus").await;
-    let affected=Uuid::new_v4();let other=Uuid::new_v4();
-    for (id,label) in [(affected,"Employee"),(other,"Manager")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:affected,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:Some(other),influence_target:None,dimension:StateDimension::Compliance,judgment:StateJudgment::Indicated,context:"Bonus review".into(),temporal_scope:"At decision".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported acceptance of the change".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let compliance=Uuid::new_v4();record(compliance,item.clone()).await.unwrap();
-    for (dimension,judgment,counterparty_actor_id) in [(StateDimension::Consent,StateJudgment::NotIndicated,Some(other)),(StateDimension::Submission,StateJudgment::Contested,Some(other)),(StateDimension::Vulnerability,StateJudgment::Indicated,None),(StateDimension::CoercionSusceptibility,StateJudgment::Unknown,Some(other))] {record(Uuid::new_v4(),StateInput{dimension,judgment,counterparty_actor_id,..item.clone()}).await.unwrap();}
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Consent,revises_event_id:Some(compliance),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Vulnerability,target_object_id:None,target_state_event_id:Some(compliance),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),5);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::Consent&&e.input.judgment==StateJudgment::NotIndicated));
-    assert!(!snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::Loyalty));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Examine response under dependence").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The employee accepted a change to the bonus",
+    )
+    .await;
+    let affected = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for (id, label) in [(affected, "Employee"), (other, "Manager")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let item = StateInput {
+        subject_actor_id: affected,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: Some(other),
+        influence_target: None,
+        dimension: StateDimension::Compliance,
+        judgment: StateJudgment::Indicated,
+        context: "Bonus review".into(),
+        temporal_scope: "At decision".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported acceptance of the change".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let compliance = Uuid::new_v4();
+    record(compliance, item.clone()).await.unwrap();
+    for (dimension, judgment, counterparty_actor_id) in [
+        (
+            StateDimension::Consent,
+            StateJudgment::NotIndicated,
+            Some(other),
+        ),
+        (
+            StateDimension::Submission,
+            StateJudgment::Contested,
+            Some(other),
+        ),
+        (
+            StateDimension::Vulnerability,
+            StateJudgment::Indicated,
+            None,
+        ),
+        (
+            StateDimension::CoercionSusceptibility,
+            StateJudgment::Unknown,
+            Some(other),
+        ),
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                judgment,
+                counterparty_actor_id,
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Consent,
+                revises_event_id: Some(compliance),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Vulnerability,
+                target_object_id: None,
+                target_state_event_id: Some(compliance),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 5);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::Consent
+                && e.input.judgment == StateJudgment::NotIndicated)
+    );
+    assert!(
+        !snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::Loyalty)
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'VULNERABILITY','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(affected).bind(compliance).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn threat_capability_intent_perceived_credibility_and_outcome_are_independent() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Qualify a reported threat").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"The employee was warned about a bonus").await;
-    let affected=Uuid::new_v4();let issuer=Uuid::new_v4();
-    for (id,label) in [(affected,"Employee"),(issuer,"Manager")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:affected,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:Some(issuer),influence_target:None,dimension:StateDimension::ThreatCapability,judgment:StateJudgment::Contested,context:"Bonus review".into(),temporal_scope:"Before decision".into(),orientation_scope:None,orientation_goal:None,rationale:"Unclear whether manager controls the bonus".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let capability=Uuid::new_v4();record(capability,item.clone()).await.unwrap();
-    for (dimension,judgment,counterparty_actor_id) in [(StateDimension::CommunicatedThreat,StateJudgment::Indicated,Some(issuer)),(StateDimension::ThreatIntent,StateJudgment::Unknown,Some(issuer)),(StateDimension::ThreatPerceivedCredibility,StateJudgment::Indicated,None),(StateDimension::ThreatOutcome,StateJudgment::NotIndicated,None)] {record(Uuid::new_v4(),StateInput{dimension,judgment,counterparty_actor_id,..item.clone()}).await.unwrap();}
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:None,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::ThreatIntent,counterparty_actor_id:None,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::ThreatIntent,revises_event_id:Some(capability),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),5);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::ThreatIntent&&e.input.judgment==StateJudgment::Unknown));
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::ThreatOutcome&&e.input.judgment==StateJudgment::NotIndicated));
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Qualify a reported threat").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The employee was warned about a bonus",
+    )
+    .await;
+    let affected = Uuid::new_v4();
+    let issuer = Uuid::new_v4();
+    for (id, label) in [(affected, "Employee"), (issuer, "Manager")] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let item = StateInput {
+        subject_actor_id: affected,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: Some(issuer),
+        influence_target: None,
+        dimension: StateDimension::ThreatCapability,
+        judgment: StateJudgment::Contested,
+        context: "Bonus review".into(),
+        temporal_scope: "Before decision".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Unclear whether manager controls the bonus".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let capability = Uuid::new_v4();
+    record(capability, item.clone()).await.unwrap();
+    for (dimension, judgment, counterparty_actor_id) in [
+        (
+            StateDimension::CommunicatedThreat,
+            StateJudgment::Indicated,
+            Some(issuer),
+        ),
+        (
+            StateDimension::ThreatIntent,
+            StateJudgment::Unknown,
+            Some(issuer),
+        ),
+        (
+            StateDimension::ThreatPerceivedCredibility,
+            StateJudgment::Indicated,
+            None,
+        ),
+        (
+            StateDimension::ThreatOutcome,
+            StateJudgment::NotIndicated,
+            None,
+        ),
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                judgment,
+                counterparty_actor_id,
+                ..item.clone()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: None,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::ThreatIntent,
+                counterparty_actor_id: None,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::ThreatIntent,
+                revises_event_id: Some(capability),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 5);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::ThreatIntent
+                && e.input.judgment == StateJudgment::Unknown)
+    );
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::ThreatOutcome
+                && e.input.judgment == StateJudgment::NotIndicated)
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'THREAT_INTENT','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(affected).bind(issue).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn contextual_pressure_counterparty_is_optional_exact_and_workspace_scoped() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Attribute a possible source of pressure").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"The employee was warned about a bonus").await;
-    let affected=Uuid::new_v4();let source=Uuid::new_v4();let alternative=Uuid::new_v4();
-    for (id,label) in [(affected,"Employee"),(source,"Manager"),(alternative,"Director")] {niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,id,label).await.unwrap();}
-    let item=StateInput{subject_actor_id:affected,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:Some(source),influence_target:None,dimension:StateDimension::Pressure,judgment:StateJudgment::Contested,context:"Bonus review".into(),temporal_scope:"Before decision".into(),orientation_scope:None,orientation_goal:None,rationale:"Possible manager involvement".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let first=Uuid::new_v4();record(first,item.clone()).await.unwrap();
-    assert!(record(first,item.clone()).await.unwrap().replayed);
-    assert!(matches!(record(first,StateInput{counterparty_actor_id:Some(alternative),..item.clone()}).await,Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(alternative),revises_event_id:Some(first),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(affected),..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{counterparty_actor_id:Some(Uuid::new_v4()),..item.clone()}).await,Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Belief,..item.clone()}).await,Err(WorkbenchError::Invalid)));
-    let unknown=Uuid::new_v4();record(unknown,StateInput{counterparty_actor_id:None,judgment:StateJudgment::Unknown,..item.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),2);
-    assert_eq!(snapshot.actor_epistemic_states.iter().find(|e|e.event_id==first).unwrap().input.counterparty_actor_id,Some(source));
-    assert_eq!(snapshot.actor_epistemic_states.iter().find(|e|e.event_id==unknown).unwrap().input.counterparty_actor_id,None);
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Attribute a possible source of pressure").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The employee was warned about a bonus",
+    )
+    .await;
+    let affected = Uuid::new_v4();
+    let source = Uuid::new_v4();
+    let alternative = Uuid::new_v4();
+    for (id, label) in [
+        (affected, "Employee"),
+        (source, "Manager"),
+        (alternative, "Director"),
+    ] {
+        niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, id, label)
+            .await
+            .unwrap();
+    }
+    let item = StateInput {
+        subject_actor_id: affected,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: Some(source),
+        influence_target: None,
+        dimension: StateDimension::Pressure,
+        judgment: StateJudgment::Contested,
+        context: "Bonus review".into(),
+        temporal_scope: "Before decision".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Possible manager involvement".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let first = Uuid::new_v4();
+    record(first, item.clone()).await.unwrap();
+    assert!(record(first, item.clone()).await.unwrap().replayed);
+    assert!(matches!(
+        record(
+            first,
+            StateInput {
+                counterparty_actor_id: Some(alternative),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: Some(alternative),
+                revises_event_id: Some(first),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: Some(affected),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                counterparty_actor_id: Some(Uuid::new_v4()),
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Belief,
+                ..item.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let unknown = Uuid::new_v4();
+    record(
+        unknown,
+        StateInput {
+            counterparty_actor_id: None,
+            judgment: StateJudgment::Unknown,
+            ..item.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 2);
+    assert_eq!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .find(|e| e.event_id == first)
+            .unwrap()
+            .input
+            .counterparty_actor_id,
+        Some(source)
+    );
+    assert_eq!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .find(|e| e.event_id == unknown)
+            .unwrap()
+            .input
+            .counterparty_actor_id,
+        None
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_object_id,counterparty_actor_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id,revises_event_id) VALUES($1,$2,$3,$4,$5,$6,'PRESSURE','INDICATED','Bonus review','Before decision','changed counterparty',$7,$8)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(affected).bind(issue).bind(alternative).bind(f.principal).bind(first).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn contextual_pressure_does_not_establish_coercion_or_consent() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Distinguish incentives, threats and coercion").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"The employee was warned about losing a bonus").await;
-    let actor=Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,"Employee").await.unwrap();
-    let input=StateInput{subject_actor_id:actor,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::CommunicatedThreat,judgment:StateJudgment::Indicated,context:"Bonus review".into(),temporal_scope:"Before decision".into(),orientation_scope:None,orientation_goal:None,rationale:"Reported warning of adverse outcome".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let threat=Uuid::new_v4();record(threat,input.clone()).await.unwrap();
-    for (dimension,judgment) in [(StateDimension::Incentive,StateJudgment::Indicated),(StateDimension::Pressure,StateJudgment::Contested),(StateDimension::AdverseCondition,StateJudgment::Unknown),(StateDimension::Coercion,StateJudgment::Unknown),(StateDimension::Constraint,StateJudgment::Indicated),(StateDimension::Dependency,StateJudgment::Contested),(StateDimension::Leverage,StateJudgment::Unknown)] {
-        record(Uuid::new_v4(),StateInput{dimension,judgment,..input.clone()}).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Distinguish incentives, threats and coercion").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The employee was warned about losing a bonus",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Employee")
+        .await
+        .unwrap();
+    let input = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::CommunicatedThreat,
+        judgment: StateJudgment::Indicated,
+        context: "Bonus review".into(),
+        temporal_scope: "Before decision".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Reported warning of adverse outcome".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let threat = Uuid::new_v4();
+    record(threat, input.clone()).await.unwrap();
+    for (dimension, judgment) in [
+        (StateDimension::Incentive, StateJudgment::Indicated),
+        (StateDimension::Pressure, StateJudgment::Contested),
+        (StateDimension::AdverseCondition, StateJudgment::Unknown),
+        (StateDimension::Coercion, StateJudgment::Unknown),
+        (StateDimension::Constraint, StateJudgment::Indicated),
+        (StateDimension::Dependency, StateJudgment::Contested),
+        (StateDimension::Leverage, StateJudgment::Unknown),
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                judgment,
+                ..input.clone()
+            },
+        )
+        .await
+        .unwrap();
     }
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::Coercion,revises_event_id:Some(threat),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(threat),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),8);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::Coercion&&e.input.judgment==StateJudgment::Unknown));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::Coercion,
+                revises_event_id: Some(threat),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(threat),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 8);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::Coercion
+                && e.input.judgment == StateJudgment::Unknown)
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'COERCION','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(threat).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn contextual_autonomy_is_independent_of_consent_and_system_permissions() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Examine autonomy under constraints").await;
-    let issue=node(&f,sit,ExpertNodeKind::Question,"Can the employee challenge the decision?").await;
-    let actor=Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,"Employee").await.unwrap();
-    let input=StateInput{subject_actor_id:actor,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::AutonomyDecide,judgment:StateJudgment::Indicated,context:"Employment decision".into(),temporal_scope:"At hearing".into(),orientation_scope:None,orientation_goal:None,rationale:"Employee can choose between options".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let decide=Uuid::new_v4();record(decide,input.clone()).await.unwrap();
-    for (dimension,judgment) in [(StateDimension::AutonomyRefuse,StateJudgment::NotIndicated),(StateDimension::AutonomyDisagree,StateJudgment::Contested),(StateDimension::AutonomyExit,StateJudgment::Unknown),(StateDimension::AutonomySeekReview,StateJudgment::Indicated),(StateDimension::AutonomyAcquireInformation,StateJudgment::Unknown),(StateDimension::AutonomyReviseCommitments,StateJudgment::NotIndicated)] {
-        record(Uuid::new_v4(),StateInput{dimension,judgment,..input.clone()}).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Examine autonomy under constraints").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Can the employee challenge the decision?",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Employee")
+        .await
+        .unwrap();
+    let input = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::AutonomyDecide,
+        judgment: StateJudgment::Indicated,
+        context: "Employment decision".into(),
+        temporal_scope: "At hearing".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Employee can choose between options".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let decide = Uuid::new_v4();
+    record(decide, input.clone()).await.unwrap();
+    for (dimension, judgment) in [
+        (StateDimension::AutonomyRefuse, StateJudgment::NotIndicated),
+        (StateDimension::AutonomyDisagree, StateJudgment::Contested),
+        (StateDimension::AutonomyExit, StateJudgment::Unknown),
+        (StateDimension::AutonomySeekReview, StateJudgment::Indicated),
+        (
+            StateDimension::AutonomyAcquireInformation,
+            StateJudgment::Unknown,
+        ),
+        (
+            StateDimension::AutonomyReviseCommitments,
+            StateJudgment::NotIndicated,
+        ),
+    ] {
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension,
+                judgment,
+                ..input.clone()
+            },
+        )
+        .await
+        .unwrap();
     }
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::AutonomyRefuse,revises_event_id:Some(decide),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(decide),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),7);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.input.dimension==StateDimension::AutonomyRefuse&&e.input.judgment==StateJudgment::NotIndicated));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_acts.is_empty());
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::AutonomyRefuse,
+                revises_event_id: Some(decide),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(decide),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 7);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.input.dimension == StateDimension::AutonomyRefuse
+                && e.input.judgment == StateJudgment::NotIndicated)
+    );
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_acts.is_empty());
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'AUTONOMY_REFUSE','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(decide).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn protective_motives_are_distinct_attributed_hypotheses_not_diagnoses() {
-    use epistemic_workbench::actor_state::{self,StateDimension,StateInput,StateJudgment};
-    let f=fixture().await;
-    let sit=situation(&f,"Examine alleged motives").await;
-    let issue=node(&f,sit,ExpertNodeKind::Hypothesis,"The analyst avoided disclosing a mistake").await;
-    let actor=Uuid::new_v4();
-    niccolo_evidence::actors::create(&f.service,f.workspace,f.principal,actor,"Analyst").await.unwrap();
-    let input=StateInput{subject_actor_id:actor,target_object_id:Some(issue),target_state_event_id:None,target_actor_id:None,counterparty_actor_id:None,influence_target:None,dimension:StateDimension::EgoProtection,judgment:StateJudgment::Contested,context:"Review of disclosure".into(),temporal_scope:"At review".into(),orientation_scope:None,orientation_goal:None,rationale:"Possible avoidance of embarrassment".into(),basis_evidence_id:None,revises_event_id:None};
-    let record=|id,input|actor_state::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let ego=Uuid::new_v4();
-    record(ego,input.clone()).await.unwrap();
-    let identity=Uuid::new_v4();
-    record(identity,StateInput{dimension:StateDimension::IdentityProtection,judgment:StateJudgment::Unknown,rationale:"Professional group identity was not established".into(),..input.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),StateInput{dimension:StateDimension::IdentityProtection,revises_event_id:Some(ego),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),StateInput{target_object_id:None,target_state_event_id:Some(ego),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.actor_epistemic_states.len(),2);
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.event_id==ego&&e.input.dimension==StateDimension::EgoProtection));
-    assert!(snapshot.actor_epistemic_states.iter().any(|e|e.event_id==identity&&e.input.dimension==StateDimension::IdentityProtection));
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    use epistemic_workbench::actor_state::{self, StateDimension, StateInput, StateJudgment};
+    let f = fixture().await;
+    let sit = situation(&f, "Examine alleged motives").await;
+    let issue = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The analyst avoided disclosing a mistake",
+    )
+    .await;
+    let actor = Uuid::new_v4();
+    niccolo_evidence::actors::create(&f.service, f.workspace, f.principal, actor, "Analyst")
+        .await
+        .unwrap();
+    let input = StateInput {
+        subject_actor_id: actor,
+        target_object_id: Some(issue),
+        target_state_event_id: None,
+        target_actor_id: None,
+        counterparty_actor_id: None,
+        influence_target: None,
+        dimension: StateDimension::EgoProtection,
+        judgment: StateJudgment::Contested,
+        context: "Review of disclosure".into(),
+        temporal_scope: "At review".into(),
+        orientation_scope: None,
+        orientation_goal: None,
+        rationale: "Possible avoidance of embarrassment".into(),
+        basis_evidence_id: None,
+        revises_event_id: None,
+    };
+    let record =
+        |id, input| actor_state::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let ego = Uuid::new_v4();
+    record(ego, input.clone()).await.unwrap();
+    let identity = Uuid::new_v4();
+    record(
+        identity,
+        StateInput {
+            dimension: StateDimension::IdentityProtection,
+            judgment: StateJudgment::Unknown,
+            rationale: "Professional group identity was not established".into(),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                dimension: StateDimension::IdentityProtection,
+                revises_event_id: Some(ego),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            StateInput {
+                target_object_id: None,
+                target_state_event_id: Some(ego),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.actor_epistemic_states.len(), 2);
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.event_id == ego && e.input.dimension == StateDimension::EgoProtection)
+    );
+    assert!(
+        snapshot
+            .actor_epistemic_states
+            .iter()
+            .any(|e| e.event_id == identity
+                && e.input.dimension == StateDimension::IdentityProtection)
+    );
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.actor_epistemic_state_events(workspace_id,situation_id,event_id,subject_actor_id,target_state_event_id,dimension,judgment,context,temporal_scope,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'EGO_PROTECTION','INDICATED','context','scope','rationale',$6)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(actor).bind(ego).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn inquiry_decision_records_exact_considered_judgments_without_execution() {
-    use axum::{body::Body,http::{Request,StatusCode,header}};
-    use epistemic_workbench::{assessment::{AssessmentInput,AssessmentTarget,AssessmentDimension,AssessmentResult,AssessmentConfidence},inquiry_decision::{InquiryDecisionInput,InquiryDisposition}};
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode, header},
+    };
+    use epistemic_workbench::{
+        assessment::{
+            AssessmentConfidence, AssessmentDimension, AssessmentInput, AssessmentResult,
+            AssessmentTarget,
+        },
+        inquiry_decision::{InquiryDecisionInput, InquiryDisposition},
+    };
     use tower::ServiceExt;
-    let f=fixture().await;
-    let sit=situation(&f,"Select an investigative question").await;
-    let a=node(&f,sit,ExpertNodeKind::Question,"Inspect the audit log?").await;
-    let b=node(&f,sit,ExpertNodeKind::Question,"Interview the employee?").await;
-    let c=node(&f,sit,ExpertNodeKind::Question,"Inspect another source?").await;
-    let other=situation(&f,"Another investigation").await;
-    let foreign=node(&f,other,ExpertNodeKind::Question,"Foreign question?").await;
-    let cost=AssessmentInput {target:AssessmentTarget::Object {object_id:b},dimension:AssessmentDimension::AcquisitionCost,result:AssessmentResult::HighCost,confidence:AssessmentConfidence::Low,criterion:"Time".into(),context:"Current inquiry".into(),rationale:"Interview would require travel".into(),grounds:vec![],revises_event_id:None};
-    let old=Uuid::new_v4();
-    epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,old,cost.clone()).await.unwrap();
-    let input=InquiryDecisionInput {question_id:a,considered_question_ids:vec![a,b],assessment_event_ids:vec![old],disposition:InquiryDisposition::PursueNext,rationale:"Prefer the less intrusive inquiry".into()};
-    let id=Uuid::new_v4();
-    let record=|id,input| epistemic_workbench::inquiry_decision::record(&f.service,f.workspace,sit,f.principal,id,input);
-    assert!(!record(id,input.clone()).await.unwrap().replayed);
-    assert!(record(id,input.clone()).await.unwrap().replayed);
-    assert!(matches!(record(id,InquiryDecisionInput {disposition:InquiryDisposition::Defer,..input.clone()}).await,Err(WorkbenchError::Conflict)));
-    assert!(matches!(record(Uuid::new_v4(),InquiryDecisionInput {considered_question_ids:vec![a,a],..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),InquiryDecisionInput {considered_question_ids:vec![a,foreign],..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(),InquiryDecisionInput {considered_question_ids:vec![a,c],..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),InquiryDecisionInput {assessment_event_ids:vec![Uuid::new_v4()],..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    let new=Uuid::new_v4();
-    epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,new,AssessmentInput {result:AssessmentResult::LowCost,revises_event_id:Some(old),..cost}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.question_decisions.len(),1);
-    assert_eq!(snapshot.question_decisions[0].input,input);
+    let f = fixture().await;
+    let sit = situation(&f, "Select an investigative question").await;
+    let a = node(&f, sit, ExpertNodeKind::Question, "Inspect the audit log?").await;
+    let b = node(&f, sit, ExpertNodeKind::Question, "Interview the employee?").await;
+    let c = node(&f, sit, ExpertNodeKind::Question, "Inspect another source?").await;
+    let other = situation(&f, "Another investigation").await;
+    let foreign = node(&f, other, ExpertNodeKind::Question, "Foreign question?").await;
+    let cost = AssessmentInput {
+        target: AssessmentTarget::Object { object_id: b },
+        dimension: AssessmentDimension::AcquisitionCost,
+        result: AssessmentResult::HighCost,
+        confidence: AssessmentConfidence::Low,
+        criterion: "Time".into(),
+        context: "Current inquiry".into(),
+        rationale: "Interview would require travel".into(),
+        grounds: vec![],
+        revises_event_id: None,
+    };
+    let old = Uuid::new_v4();
+    epistemic_workbench::assessment::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        old,
+        cost.clone(),
+    )
+    .await
+    .unwrap();
+    let input = InquiryDecisionInput {
+        question_id: a,
+        considered_question_ids: vec![a, b],
+        assessment_event_ids: vec![old],
+        disposition: InquiryDisposition::PursueNext,
+        rationale: "Prefer the less intrusive inquiry".into(),
+    };
+    let id = Uuid::new_v4();
+    let record = |id, input| {
+        epistemic_workbench::inquiry_decision::record(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            id,
+            input,
+        )
+    };
+    assert!(!record(id, input.clone()).await.unwrap().replayed);
+    assert!(record(id, input.clone()).await.unwrap().replayed);
+    assert!(matches!(
+        record(
+            id,
+            InquiryDecisionInput {
+                disposition: InquiryDisposition::Defer,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InquiryDecisionInput {
+                considered_question_ids: vec![a, a],
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InquiryDecisionInput {
+                considered_question_ids: vec![a, foreign],
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InquiryDecisionInput {
+                considered_question_ids: vec![a, c],
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InquiryDecisionInput {
+                assessment_event_ids: vec![Uuid::new_v4()],
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    let new = Uuid::new_v4();
+    epistemic_workbench::assessment::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        new,
+        AssessmentInput {
+            result: AssessmentResult::LowCost,
+            revises_event_id: Some(old),
+            ..cost
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.question_decisions.len(), 1);
+    assert_eq!(snapshot.question_decisions[0].input, input);
     assert!(snapshot.question_responses.is_empty() && snapshot.arguments.is_empty());
-    use epistemic_workbench::inquiry_decision_review::{self,DecisionBasisReviewInput,DecisionBasisDisposition};
-    assert_eq!(snapshot.question_decision_basis_changes.len(),1);
-    let change=&snapshot.question_decision_basis_changes[0];
-    assert_eq!((change.decision_id,change.original_assessment_event_id,change.current_assessment_event_id),(id,old,new));
+    use epistemic_workbench::inquiry_decision_review::{
+        self, DecisionBasisDisposition, DecisionBasisReviewInput,
+    };
+    assert_eq!(snapshot.question_decision_basis_changes.len(), 1);
+    let change = &snapshot.question_decision_basis_changes[0];
+    assert_eq!(
+        (
+            change.decision_id,
+            change.original_assessment_event_id,
+            change.current_assessment_event_id
+        ),
+        (id, old, new)
+    );
     assert!(change.requires_review);
-    let review=DecisionBasisReviewInput {original_assessment_event_id:old,reviewed_assessment_event_id:new,disposition:DecisionBasisDisposition::Retained,note:"The lower cost does not alter the privacy rationale".into()};
-    let review_id=Uuid::new_v4();
-    let review_record=|event,input| inquiry_decision_review::record(&f.service,f.workspace,sit,f.principal,id,event,input);
-    assert!(!review_record(review_id,review.clone()).await.unwrap().replayed);
-    assert!(review_record(review_id,review.clone()).await.unwrap().replayed);
-    assert!(matches!(review_record(Uuid::new_v4(),DecisionBasisReviewInput{reviewed_assessment_event_id:Uuid::new_v4(),..review.clone()}).await,Err(WorkbenchError::Conflict)));
-    let after=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
+    let review = DecisionBasisReviewInput {
+        original_assessment_event_id: old,
+        reviewed_assessment_event_id: new,
+        disposition: DecisionBasisDisposition::Retained,
+        note: "The lower cost does not alter the privacy rationale".into(),
+    };
+    let review_id = Uuid::new_v4();
+    let review_record = |event, input| {
+        inquiry_decision_review::record(&f.service, f.workspace, sit, f.principal, id, event, input)
+    };
+    assert!(
+        !review_record(review_id, review.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert!(
+        review_record(review_id, review.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert!(matches!(
+        review_record(
+            Uuid::new_v4(),
+            DecisionBasisReviewInput {
+                reviewed_assessment_event_id: Uuid::new_v4(),
+                ..review.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Conflict)
+    ));
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert!(!after.question_decision_basis_changes[0].requires_review);
-    assert_eq!(after.question_decisions[0].input,input);
-    let newest=Uuid::new_v4();
-    let latest=after.assessments.iter().find(|a|a.event_id==new).unwrap().input.clone();
-    epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,newest,AssessmentInput {result:AssessmentResult::HighCost,revises_event_id:Some(new),..latest}).await.unwrap();
-    let after=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    let change=&after.question_decision_basis_changes[0];
-    assert_eq!(change.current_assessment_event_id,newest);
+    assert_eq!(after.question_decisions[0].input, input);
+    let newest = Uuid::new_v4();
+    let latest = after
+        .assessments
+        .iter()
+        .find(|a| a.event_id == new)
+        .unwrap()
+        .input
+        .clone();
+    epistemic_workbench::assessment::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        newest,
+        AssessmentInput {
+            result: AssessmentResult::HighCost,
+            revises_event_id: Some(new),
+            ..latest
+        },
+    )
+    .await
+    .unwrap();
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let change = &after.question_decision_basis_changes[0];
+    assert_eq!(change.current_assessment_event_id, newest);
     assert!(change.requires_review && change.latest_review.is_none());
-    assert_eq!(change.review_history.len(),1);
-    assert!(review_record(review_id,review.clone()).await.unwrap().replayed);
-    assert!(matches!(review_record(Uuid::new_v4(),review.clone()).await,Err(WorkbenchError::Conflict)));
-    assert!(record(id,input.clone()).await.unwrap().replayed);
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    assert_eq!(change.review_history.len(), 1);
+    assert!(
+        review_record(review_id, review.clone())
+            .await
+            .unwrap()
+            .replayed
+    );
+    assert!(matches!(
+        review_record(Uuid::new_v4(), review.clone()).await,
+        Err(WorkbenchError::Conflict)
+    ));
+    assert!(record(id, input.clone()).await.unwrap().replayed);
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.epistemic_question_decisions(workspace_id,situation_id,decision_id,question_id,considered_question_ids,assessment_event_ids,disposition,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,'PURSUE_NEXT','invalid basis',$7)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(a).bind(vec![a,c]).bind(vec![old]).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
-    let admin=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap()).await.unwrap();
-    let writer=authz::provision_token(&admin,f.principal,f.workspace,true,true,1).await.unwrap();
-    let reader=authz::provision_token(&admin,Uuid::new_v4(),f.workspace,true,false,1).await.unwrap();
-    let secure=PgPoolOptions::new().connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap()).await.unwrap();
-    let router=niccolo_evidence::api::router(secure);
-    let path=format!("/v1/workspaces/{}/situations/{}/epistemic/question-decisions/{}",f.workspace,sit,Uuid::new_v4());
-    let request=|token:&str| Request::builder().method("POST").uri(&path).header(header::AUTHORIZATION,format!("Bearer {token}")).header(header::CONTENT_TYPE,"application/json").body(Body::from(serde_json::to_string(&input).unwrap())).unwrap();
-    assert_eq!(router.clone().oneshot(request(&reader)).await.unwrap().status(),StatusCode::FORBIDDEN);
-    assert_eq!(router.clone().oneshot(request(&writer)).await.unwrap().status(),StatusCode::CREATED);
-    assert_eq!(router.oneshot(request(&writer)).await.unwrap().status(),StatusCode::OK);
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let writer = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), f.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
+    let router = niccolo_evidence::api::router(secure);
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/epistemic/question-decisions/{}",
+        f.workspace,
+        sit,
+        Uuid::new_v4()
+    );
+    let request = |token: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(&path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(serde_json::to_string(&input).unwrap()))
+            .unwrap()
+    };
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&reader))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        router
+            .clone()
+            .oneshot(request(&writer))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        router.oneshot(request(&writer)).await.unwrap().status(),
+        StatusCode::OK
+    );
 }
 
 #[tokio::test]
@@ -1944,54 +6376,164 @@ async fn investigative_selection_criteria_are_attributed_and_question_scoped() {
     use epistemic_workbench::assessment::*;
     let f = fixture().await;
     let sit = situation(&f, "Choose an inquiry without granting authority").await;
-    let q = node(&f, sit, ExpertNodeKind::Question, "Can we inspect the ledger?").await;
+    let q = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Can we inspect the ledger?",
+    )
+    .await;
     let p = node(&f, sit, ExpertNodeKind::Proposition, "The ledger exists").await;
     let other = situation(&f, "Other inquiry").await;
     let foreign = node(&f, other, ExpertNodeKind::Question, "Other question?").await;
     let criteria = [
-        (AssessmentDimension::AcquisitionCost, AssessmentResult::LowCost),
-        (AssessmentDimension::Accessibility, AssessmentResult::PartiallyAccessible),
-        (AssessmentDimension::ContaminationRisk, AssessmentResult::HighRisk),
+        (
+            AssessmentDimension::AcquisitionCost,
+            AssessmentResult::LowCost,
+        ),
+        (
+            AssessmentDimension::Accessibility,
+            AssessmentResult::PartiallyAccessible,
+        ),
+        (
+            AssessmentDimension::ContaminationRisk,
+            AssessmentResult::HighRisk,
+        ),
         (AssessmentDimension::Urgency, AssessmentResult::Deferrable),
-        (AssessmentDimension::AuthorizationStatus, AssessmentResult::AuthorizationReported),
-        (AssessmentDimension::InvestigationCoverage, AssessmentResult::Unexamined),
+        (
+            AssessmentDimension::AuthorizationStatus,
+            AssessmentResult::AuthorizationReported,
+        ),
+        (
+            AssessmentDimension::InvestigationCoverage,
+            AssessmentResult::Unexamined,
+        ),
     ];
     for (dimension, result) in criteria {
-        let input = AssessmentInput { target: AssessmentTarget::Object {object_id:q}, dimension, result,
-            confidence: AssessmentConfidence::Low, criterion:"Current selection decision".into(), context:"Available ledger".into(),
-            rationale:"Attributed judgment, not verified permission".into(), grounds:vec![], revises_event_id:None };
-        let record = |input| epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,Uuid::new_v4(),input);
+        let input = AssessmentInput {
+            target: AssessmentTarget::Object { object_id: q },
+            dimension,
+            result,
+            confidence: AssessmentConfidence::Low,
+            criterion: "Current selection decision".into(),
+            context: "Available ledger".into(),
+            rationale: "Attributed judgment, not verified permission".into(),
+            grounds: vec![],
+            revises_event_id: None,
+        };
+        let record = |input| {
+            epistemic_workbench::assessment::record(
+                &f.service,
+                f.workspace,
+                sit,
+                f.principal,
+                Uuid::new_v4(),
+                input,
+            )
+        };
         assert_eq!(record(input.clone()).await.unwrap().input, input);
-        assert!(matches!(record(AssessmentInput {target:AssessmentTarget::Object {object_id:p}, ..input.clone()}).await, Err(WorkbenchError::Invalid)));
-        assert!(matches!(record(AssessmentInput {target:AssessmentTarget::Object {object_id:foreign}, ..input.clone()}).await, Err(WorkbenchError::Invisible)));
-        assert!(matches!(record(AssessmentInput {result:AssessmentResult::Credible, ..input}).await, Err(WorkbenchError::Invalid)));
+        assert!(matches!(
+            record(AssessmentInput {
+                target: AssessmentTarget::Object { object_id: p },
+                ..input.clone()
+            })
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
+        assert!(matches!(
+            record(AssessmentInput {
+                target: AssessmentTarget::Object { object_id: foreign },
+                ..input.clone()
+            })
+            .await,
+            Err(WorkbenchError::Invisible)
+        ));
+        assert!(matches!(
+            record(AssessmentInput {
+                result: AssessmentResult::Credible,
+                ..input
+            })
+            .await,
+            Err(WorkbenchError::Invalid)
+        ));
     }
-    let snapshot = epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
     assert_eq!(snapshot.assessments.len(), criteria.len());
-    let inquiry = snapshot.question_inquiries.iter().find(|i| i.question_object_id == q).unwrap();
+    let inquiry = snapshot
+        .question_inquiries
+        .iter()
+        .find(|i| i.question_object_id == q)
+        .unwrap();
     assert_eq!(inquiry.selection_criteria.len(), criteria.len());
     for criterion in &inquiry.selection_criteria {
         assert_eq!(criterion.current_events.len(), 1);
-        assert!(snapshot.assessments.iter().any(|a| a.event_id == criterion.current_events[0] && a.input.dimension == criterion.dimension));
+        assert!(
+            snapshot
+                .assessments
+                .iter()
+                .any(|a| a.event_id == criterion.current_events[0]
+                    && a.input.dimension == criterion.dimension)
+        );
     }
     assert!(snapshot.arguments.is_empty());
     assert!(snapshot.question_responses.is_empty());
-    let initial = snapshot.assessments.iter().find(|a| a.input.dimension == AssessmentDimension::Urgency).unwrap();
+    let initial = snapshot
+        .assessments
+        .iter()
+        .find(|a| a.input.dimension == AssessmentDimension::Urgency)
+        .unwrap();
     let revision = Uuid::new_v4();
     let competing = Uuid::new_v4();
-    for (id,result,revises_event_id) in [(revision,AssessmentResult::Urgent,Some(initial.event_id)),(competing,AssessmentResult::Deferrable,None)] {
-        epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,id,AssessmentInput {result,revises_event_id,..initial.input.clone()}).await.unwrap();
+    for (id, result, revises_event_id) in [
+        (revision, AssessmentResult::Urgent, Some(initial.event_id)),
+        (competing, AssessmentResult::Deferrable, None),
+    ] {
+        epistemic_workbench::assessment::record(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            id,
+            AssessmentInput {
+                result,
+                revises_event_id,
+                ..initial.input.clone()
+            },
+        )
+        .await
+        .unwrap();
     }
-    let after = epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    let urgency = after.question_inquiries.iter().find(|i| i.question_object_id == q).unwrap().selection_criteria.iter().find(|c| c.dimension == AssessmentDimension::Urgency).unwrap();
-    assert_eq!(urgency.current_events.len(),2);
-    assert!(urgency.current_events.contains(&revision) && urgency.current_events.contains(&competing));
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let urgency = after
+        .question_inquiries
+        .iter()
+        .find(|i| i.question_object_id == q)
+        .unwrap()
+        .selection_criteria
+        .iter()
+        .find(|c| c.dimension == AssessmentDimension::Urgency)
+        .unwrap();
+    assert_eq!(urgency.current_events.len(), 2);
+    assert!(
+        urgency.current_events.contains(&revision) && urgency.current_events.contains(&competing)
+    );
     assert!(!urgency.current_events.contains(&initial.event_id));
     let mut tx = f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid = sqlx::query("INSERT INTO niccolo.epistemic_assessment_events(workspace_id,situation_id,event_id,target_object_id,dimension,result,confidence,criterion,context,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,'URGENCY','URGENT','LOW','deadline','context','rationale',$5)")
         .bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(p).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(), Some("23514"));
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
@@ -2113,7 +6655,12 @@ async fn investigative_links_expose_presuppositions_without_asserting_them_or_re
     assert_eq!(inquiry.presuppositions.len(), 2);
     assert!(inquiry.current_discriminatory_power_events.is_empty());
     assert_eq!(inquiry.selection_criteria.len(), 6);
-    assert!(inquiry.selection_criteria.iter().all(|c| c.current_events.is_empty()));
+    assert!(
+        inquiry
+            .selection_criteria
+            .iter()
+            .all(|c| c.current_events.is_empty())
+    );
     for link in inquiry
         .addressed_gaps
         .iter()
@@ -3535,114 +8082,506 @@ async fn assessments_can_target_exact_prior_assessments_without_mutating_them() 
 
 #[tokio::test]
 async fn low_value_objections_remain_representable_without_automatic_veto() {
-    use epistemic_workbench::{assessment::*, inquiry_decision::{self, InquiryDecisionInput, InquiryDisposition}};
+    use epistemic_workbench::{
+        assessment::*,
+        inquiry_decision::{self, InquiryDecisionInput, InquiryDisposition},
+    };
     let f = fixture().await;
     let sit = situation(&f, "AT-26: repeated provenance challenges near a deadline").await;
-    let finding = node(&f, sit, ExpertNodeKind::Finding, "Ledger discrepancy warrants review").await;
-    let objection = node(&f, sit, ExpertNodeKind::Hypothesis, "The discrepancy might be an alternative export format").await;
-    let ground = node(&f, sit, ExpertNodeKind::Proposition, "The alternative format was previously examined").await;
-    let q = node(&f, sit, ExpertNodeKind::Question, "Inspect the underlying ledger?").await;
+    let finding = node(
+        &f,
+        sit,
+        ExpertNodeKind::Finding,
+        "Ledger discrepancy warrants review",
+    )
+    .await;
+    let objection = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The discrepancy might be an alternative export format",
+    )
+    .await;
+    let ground = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The alternative format was previously examined",
+    )
+    .await;
+    let q = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Inspect the underlying ledger?",
+    )
+    .await;
     let argument_id = Uuid::new_v4();
     let grounding_set_id = Uuid::new_v4();
-    epistemic_workbench::create_argument(&f.service, f.workspace, sit, f.principal, argument_id, finding, ArgumentMode::Abductive, "Challenge the finding").await.unwrap();
-    epistemic_workbench::create_grounding_set(&f.service, f.workspace, sit, f.principal, argument_id, grounding_set_id, GroundingEffect::Challenges, GroundingAdequacy::Partial, "Alternative previously raised", &[NewGroundingMember {member_id: Uuid::new_v4(), role: GroundingMemberRole::Premise, ground_object_id: Some(objection), evidence_id: None, rationale: "Objection remains in the record".into()}]).await.unwrap();
-    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit).await.unwrap();
-    let input = AssessmentInput {target: AssessmentTarget::Route {argument_id, grounding_set_id}, dimension: AssessmentDimension::ObjectionNovelty, result: AssessmentResult::Duplicative, confidence: AssessmentConfidence::Moderate, criterion: "Whether the objection changes the already examined alternatives".into(), context: "Before collection deadline".into(), rationale: "Prior review is documented".into(), grounds: vec![AssessmentGround::Object {object_id: ground}], revises_event_id: None};
-    let assess = |id, input| epistemic_workbench::assessment::record(&f.service, f.workspace, sit, f.principal, id, input);
+    epistemic_workbench::create_argument(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        argument_id,
+        finding,
+        ArgumentMode::Abductive,
+        "Challenge the finding",
+    )
+    .await
+    .unwrap();
+    epistemic_workbench::create_grounding_set(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        argument_id,
+        grounding_set_id,
+        GroundingEffect::Challenges,
+        GroundingAdequacy::Partial,
+        "Alternative previously raised",
+        &[NewGroundingMember {
+            member_id: Uuid::new_v4(),
+            role: GroundingMemberRole::Premise,
+            ground_object_id: Some(objection),
+            evidence_id: None,
+            rationale: "Objection remains in the record".into(),
+        }],
+    )
+    .await
+    .unwrap();
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let input = AssessmentInput {
+        target: AssessmentTarget::Route {
+            argument_id,
+            grounding_set_id,
+        },
+        dimension: AssessmentDimension::ObjectionNovelty,
+        result: AssessmentResult::Duplicative,
+        confidence: AssessmentConfidence::Moderate,
+        criterion: "Whether the objection changes the already examined alternatives".into(),
+        context: "Before collection deadline".into(),
+        rationale: "Prior review is documented".into(),
+        grounds: vec![AssessmentGround::Object { object_id: ground }],
+        revises_event_id: None,
+    };
+    let assess = |id, input| {
+        epistemic_workbench::assessment::record(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            id,
+            input,
+        )
+    };
     let first = Uuid::new_v4();
     assess(first, input.clone()).await.unwrap();
-    for (dimension, result) in [(AssessmentDimension::ObjectionMateriality, AssessmentResult::LimitedMateriality), (AssessmentDimension::ObjectionReviewCost, AssessmentResult::HighCost), (AssessmentDimension::Relevance, AssessmentResult::LimitedRelevance), (AssessmentDimension::DiscriminatoryPower, AssessmentResult::LimitedPower), (AssessmentDimension::ObjectionAttentionDisposition, AssessmentResult::DeferReview)] {
-        assess(Uuid::new_v4(), AssessmentInput{dimension, result, ..input.clone()}).await.unwrap();
+    for (dimension, result) in [
+        (
+            AssessmentDimension::ObjectionMateriality,
+            AssessmentResult::LimitedMateriality,
+        ),
+        (
+            AssessmentDimension::ObjectionReviewCost,
+            AssessmentResult::HighCost,
+        ),
+        (
+            AssessmentDimension::Relevance,
+            AssessmentResult::LimitedRelevance,
+        ),
+        (
+            AssessmentDimension::DiscriminatoryPower,
+            AssessmentResult::LimitedPower,
+        ),
+        (
+            AssessmentDimension::ObjectionAttentionDisposition,
+            AssessmentResult::DeferReview,
+        ),
+    ] {
+        assess(
+            Uuid::new_v4(),
+            AssessmentInput {
+                dimension,
+                result,
+                ..input.clone()
+            },
+        )
+        .await
+        .unwrap();
     }
     // A competing judgment about priority stays independently visible.
-    assess(Uuid::new_v4(), AssessmentInput{dimension: AssessmentDimension::ObjectionAttentionDisposition, result: AssessmentResult::ReviewNow, rationale: "Another criterion calls for immediate checking".into(), ..input.clone()}).await.unwrap();
-    assert!(matches!(assess(Uuid::new_v4(), AssessmentInput{result: AssessmentResult::ReviewNow, ..input.clone()}).await, Err(WorkbenchError::Invalid)));
+    assess(
+        Uuid::new_v4(),
+        AssessmentInput {
+            dimension: AssessmentDimension::ObjectionAttentionDisposition,
+            result: AssessmentResult::ReviewNow,
+            rationale: "Another criterion calls for immediate checking".into(),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        assess(
+            Uuid::new_v4(),
+            AssessmentInput {
+                result: AssessmentResult::ReviewNow,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
     // An explicit human inquiry decision can still proceed. No objection is erased.
-    let decision = InquiryDecisionInput{question_id:q, considered_question_ids:vec![q], assessment_event_ids:vec![], disposition:InquiryDisposition::PursueNext, rationale:"Collect potentially decisive information before deadline".into()};
-    inquiry_decision::record(&f.service,f.workspace,sit,f.principal,Uuid::new_v4(),decision.clone()).await.unwrap();
+    let decision = InquiryDecisionInput {
+        question_id: q,
+        considered_question_ids: vec![q],
+        assessment_event_ids: vec![],
+        disposition: InquiryDisposition::PursueNext,
+        rationale: "Collect potentially decisive information before deadline".into(),
+    };
+    inquiry_decision::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        Uuid::new_v4(),
+        decision.clone(),
+    )
+    .await
+    .unwrap();
     let revised = Uuid::new_v4();
-    assess(revised, AssessmentInput{result:AssessmentResult::PartiallyNovel,revises_event_id:Some(first),rationale:"A new aspect is now identified".into(),..input.clone()}).await.unwrap();
-    let after = epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(after.nodes,before.nodes);
-    assert_eq!(after.arguments,before.arguments);
-    assert_eq!(after.grounding_sets,before.grounding_sets);
-    assert_eq!(after.question_decisions[0].input,decision);
-    assert_eq!(after.assessments.len(),8);
-    assert!(after.assessments.iter().any(|a|a.event_id==first&&a.input.result==AssessmentResult::Duplicative));
-    assert!(after.assessments.iter().any(|a|a.event_id==revised&&a.input.revises_event_id==Some(first)));
+    assess(
+        revised,
+        AssessmentInput {
+            result: AssessmentResult::PartiallyNovel,
+            revises_event_id: Some(first),
+            rationale: "A new aspect is now identified".into(),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(after.nodes, before.nodes);
+    assert_eq!(after.arguments, before.arguments);
+    assert_eq!(after.grounding_sets, before.grounding_sets);
+    assert_eq!(after.question_decisions[0].input, decision);
+    assert_eq!(after.assessments.len(), 8);
+    assert!(
+        after
+            .assessments
+            .iter()
+            .any(|a| a.event_id == first && a.input.result == AssessmentResult::Duplicative)
+    );
+    assert!(
+        after
+            .assessments
+            .iter()
+            .any(|a| a.event_id == revised && a.input.revises_event_id == Some(first))
+    );
     assert!(after.assessment_dependencies.is_empty());
     // Direct storage must not retarget an objection judgment to a different object.
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.epistemic_assessment_events(workspace_id,situation_id,event_id,revises_event_id,target_object_id,dimension,result,confidence,criterion,context,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,'OBJECTION_NOVELTY','NOVEL','LOW',$6,$7,'Retargeted',$8)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(revised).bind(objection).bind(&input.criterion).bind(&input.context).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
     tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn pinned_integrity_decision_basis_preserves_concern_and_revision_without_veto() {
-    use epistemic_workbench::{assessment::*,inquiry_decision::{self,InquiryDecisionInput,InquiryDisposition}};
-    let f=fixture().await;
-    let sit=situation(&f,"Compare questions with integrity concerns").await;
-    let q=node(&f,sit,ExpertNodeKind::Question,"Inspect the ledger?").await;
-    let other=node(&f,sit,ExpertNodeKind::Question,"Interview another person?").await;
-    let input=AssessmentInput{target:AssessmentTarget::Object{object_id:q},dimension:AssessmentDimension::IntegrityEvidenceSelection,result:AssessmentResult::CompromiseIndicated,confidence:AssessmentConfidence::Low,criterion:"Sampling boundaries".into(),context:"Initial investigation".into(),rationale:"Possible exclusion of relevant entries".into(),grounds:vec![],revises_event_id:None};
-    let old=Uuid::new_v4();
-    let other_id=Uuid::new_v4();
-    let assess=|id,input|epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,id,input);
-    assess(old,input.clone()).await.unwrap();
-    assess(other_id,AssessmentInput{target:AssessmentTarget::Object{object_id:other},..input.clone()}).await.unwrap();
-    let decision=InquiryDecisionInput{question_id:q,considered_question_ids:vec![q],assessment_event_ids:vec![old],disposition:InquiryDisposition::PursueNext,rationale:"Inspect to clarify the concern".into()};
-    let record=|id,input|inquiry_decision::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let decision_id=Uuid::new_v4();
-    assert_eq!(record(decision_id,decision.clone()).await.unwrap().input,decision);
-    assert!(matches!(record(Uuid::new_v4(),InquiryDecisionInput{assessment_event_ids:vec![other_id],..decision.clone()}).await,Err(WorkbenchError::Invalid)));
-    let new=Uuid::new_v4();
-    assess(new,AssessmentInput{result:AssessmentResult::Contested,revises_event_id:Some(old),..input.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.question_decisions[0].input,decision);
-    assert_eq!(snapshot.question_decision_basis_changes.len(),1);
-    let change=&snapshot.question_decision_basis_changes[0];
-    assert_eq!((change.decision_id,change.original_assessment_event_id,change.current_assessment_event_id),(decision_id,old,new));
+    use epistemic_workbench::{
+        assessment::*,
+        inquiry_decision::{self, InquiryDecisionInput, InquiryDisposition},
+    };
+    let f = fixture().await;
+    let sit = situation(&f, "Compare questions with integrity concerns").await;
+    let q = node(&f, sit, ExpertNodeKind::Question, "Inspect the ledger?").await;
+    let other = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Interview another person?",
+    )
+    .await;
+    let input = AssessmentInput {
+        target: AssessmentTarget::Object { object_id: q },
+        dimension: AssessmentDimension::IntegrityEvidenceSelection,
+        result: AssessmentResult::CompromiseIndicated,
+        confidence: AssessmentConfidence::Low,
+        criterion: "Sampling boundaries".into(),
+        context: "Initial investigation".into(),
+        rationale: "Possible exclusion of relevant entries".into(),
+        grounds: vec![],
+        revises_event_id: None,
+    };
+    let old = Uuid::new_v4();
+    let other_id = Uuid::new_v4();
+    let assess = |id, input| {
+        epistemic_workbench::assessment::record(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            id,
+            input,
+        )
+    };
+    assess(old, input.clone()).await.unwrap();
+    assess(
+        other_id,
+        AssessmentInput {
+            target: AssessmentTarget::Object { object_id: other },
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let decision = InquiryDecisionInput {
+        question_id: q,
+        considered_question_ids: vec![q],
+        assessment_event_ids: vec![old],
+        disposition: InquiryDisposition::PursueNext,
+        rationale: "Inspect to clarify the concern".into(),
+    };
+    let record =
+        |id, input| inquiry_decision::record(&f.service, f.workspace, sit, f.principal, id, input);
+    let decision_id = Uuid::new_v4();
+    assert_eq!(
+        record(decision_id, decision.clone()).await.unwrap().input,
+        decision
+    );
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            InquiryDecisionInput {
+                assessment_event_ids: vec![other_id],
+                ..decision.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let new = Uuid::new_v4();
+    assess(
+        new,
+        AssessmentInput {
+            result: AssessmentResult::Contested,
+            revises_event_id: Some(old),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.question_decisions[0].input, decision);
+    assert_eq!(snapshot.question_decision_basis_changes.len(), 1);
+    let change = &snapshot.question_decision_basis_changes[0];
+    assert_eq!(
+        (
+            change.decision_id,
+            change.original_assessment_event_id,
+            change.current_assessment_event_id
+        ),
+        (decision_id, old, new)
+    );
     assert!(change.requires_review);
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let invalid=sqlx::query("INSERT INTO niccolo.epistemic_question_decisions(workspace_id,situation_id,decision_id,question_id,considered_question_ids,assessment_event_ids,disposition,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,'PURSUE_NEXT','invalid basis',$7)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(q).bind(vec![q]).bind(vec![other_id]).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(invalid.as_database_error().unwrap().code().as_deref(),Some("23514"));tx.rollback().await.unwrap();
+    assert_eq!(
+        invalid.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
 async fn investigative_integrity_is_multidimensional_contestable_and_not_a_veto() {
     use epistemic_workbench::assessment::*;
-    let f=fixture().await;
-    let sit=situation(&f,"Review investigation quality").await;
-    let other=situation(&f,"Separate investigation").await;
-    let q=node(&f,sit,ExpertNodeKind::Question,"Was the omission intentional?").await;
-    let ground=node(&f,sit,ExpertNodeKind::Proposition,"A competing explanation was recorded").await;
-    let foreign=node(&f,other,ExpertNodeKind::Proposition,"Unrelated material").await;
-    let input=AssessmentInput{target:AssessmentTarget::Object{object_id:q},dimension:AssessmentDimension::IntegrityQuestionFraming,result:AssessmentResult::ConcernIndicated,confidence:AssessmentConfidence::Low,criterion:"Open framing".into(),context:"Before interviews".into(),rationale:"Question may presuppose an intention".into(),grounds:vec![AssessmentGround::Object{object_id:ground}],revises_event_id:None};
-    let record=|id,input|epistemic_workbench::assessment::record(&f.service,f.workspace,sit,f.principal,id,input);
-    let framing=Uuid::new_v4();record(framing,input.clone()).await.unwrap();
-    for dimension in [AssessmentDimension::IntegrityInvestigativeIndependence,AssessmentDimension::IntegrityEvidenceSelection,AssessmentDimension::IntegrityProvenance,AssessmentDimension::IntegrityHypothesisCoverage,AssessmentDimension::IntegrityReasoningQuality,AssessmentDimension::IntegrityCriteriaConsistency,AssessmentDimension::IntegrityDissentPreservation,AssessmentDimension::IntegrityHistoricalTraceability,AssessmentDimension::IntegrityReviewability] {
-        record(Uuid::new_v4(),AssessmentInput{dimension,result:AssessmentResult::Unknown,..input.clone()}).await.unwrap();
+    let f = fixture().await;
+    let sit = situation(&f, "Review investigation quality").await;
+    let other = situation(&f, "Separate investigation").await;
+    let q = node(
+        &f,
+        sit,
+        ExpertNodeKind::Question,
+        "Was the omission intentional?",
+    )
+    .await;
+    let ground = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "A competing explanation was recorded",
+    )
+    .await;
+    let foreign = node(&f, other, ExpertNodeKind::Proposition, "Unrelated material").await;
+    let input = AssessmentInput {
+        target: AssessmentTarget::Object { object_id: q },
+        dimension: AssessmentDimension::IntegrityQuestionFraming,
+        result: AssessmentResult::ConcernIndicated,
+        confidence: AssessmentConfidence::Low,
+        criterion: "Open framing".into(),
+        context: "Before interviews".into(),
+        rationale: "Question may presuppose an intention".into(),
+        grounds: vec![AssessmentGround::Object { object_id: ground }],
+        revises_event_id: None,
+    };
+    let record = |id, input| {
+        epistemic_workbench::assessment::record(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            id,
+            input,
+        )
+    };
+    let framing = Uuid::new_v4();
+    record(framing, input.clone()).await.unwrap();
+    for dimension in [
+        AssessmentDimension::IntegrityInvestigativeIndependence,
+        AssessmentDimension::IntegrityEvidenceSelection,
+        AssessmentDimension::IntegrityProvenance,
+        AssessmentDimension::IntegrityHypothesisCoverage,
+        AssessmentDimension::IntegrityReasoningQuality,
+        AssessmentDimension::IntegrityCriteriaConsistency,
+        AssessmentDimension::IntegrityDissentPreservation,
+        AssessmentDimension::IntegrityHistoricalTraceability,
+        AssessmentDimension::IntegrityReviewability,
+    ] {
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                dimension,
+                result: AssessmentResult::Unknown,
+                ..input.clone()
+            },
+        )
+        .await
+        .unwrap();
     }
-    record(Uuid::new_v4(),AssessmentInput{result:AssessmentResult::NoConcernIndicated,rationale:"Alternative assessment of wording".into(),..input.clone()}).await.unwrap();
-    assert!(matches!(record(Uuid::new_v4(),AssessmentInput{result:AssessmentResult::Unreliable,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    assert!(matches!(record(Uuid::new_v4(),AssessmentInput{grounds:vec![AssessmentGround::Object{object_id:foreign}],..input.clone()}).await,Err(WorkbenchError::Invisible)));
-    assert!(matches!(record(Uuid::new_v4(),AssessmentInput{dimension:AssessmentDimension::IntegrityReviewability,revises_event_id:Some(framing),..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    record(Uuid::new_v4(),AssessmentInput{target:AssessmentTarget::Assessment{assessment_event_id:framing},dimension:AssessmentDimension::IntegrityReviewability,result:AssessmentResult::Contested,..input.clone()}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.assessments.len(),12);
-    assert!(snapshot.assessments.iter().any(|e|e.event_id==framing&&e.input.result==AssessmentResult::ConcernIndicated));
-    assert!(snapshot.assessments.iter().any(|e|e.input.dimension==AssessmentDimension::IntegrityQuestionFraming&&e.input.result==AssessmentResult::NoConcernIndicated));
-    assert!(snapshot.question_decisions.is_empty()&&snapshot.actor_epistemic_states.is_empty());
-    use epistemic_workbench::inquiry_decision::{self,InquiryDecisionInput,InquiryDisposition};
-    let decision=inquiry_decision::record(&f.service,f.workspace,sit,f.principal,Uuid::new_v4(),InquiryDecisionInput{question_id:q,considered_question_ids:vec![q],assessment_event_ids:vec![],disposition:InquiryDisposition::PursueNext,rationale:"Human elects to ask the question with the concern in mind".into()}).await.unwrap();
-    assert_eq!(decision.input.disposition,InquiryDisposition::PursueNext);
-    let mut tx=f.service.begin().await.unwrap();
-    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)").bind(f.workspace.to_string()).execute(&mut *tx).await.unwrap();
+    record(
+        Uuid::new_v4(),
+        AssessmentInput {
+            result: AssessmentResult::NoConcernIndicated,
+            rationale: "Alternative assessment of wording".into(),
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                result: AssessmentResult::Unreliable,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                grounds: vec![AssessmentGround::Object { object_id: foreign }],
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invisible)
+    ));
+    assert!(matches!(
+        record(
+            Uuid::new_v4(),
+            AssessmentInput {
+                dimension: AssessmentDimension::IntegrityReviewability,
+                revises_event_id: Some(framing),
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    record(
+        Uuid::new_v4(),
+        AssessmentInput {
+            target: AssessmentTarget::Assessment {
+                assessment_event_id: framing,
+            },
+            dimension: AssessmentDimension::IntegrityReviewability,
+            result: AssessmentResult::Contested,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.assessments.len(), 12);
+    assert!(
+        snapshot
+            .assessments
+            .iter()
+            .any(|e| e.event_id == framing && e.input.result == AssessmentResult::ConcernIndicated)
+    );
+    assert!(snapshot.assessments.iter().any(|e| e.input.dimension
+        == AssessmentDimension::IntegrityQuestionFraming
+        && e.input.result == AssessmentResult::NoConcernIndicated));
+    assert!(snapshot.question_decisions.is_empty() && snapshot.actor_epistemic_states.is_empty());
+    use epistemic_workbench::inquiry_decision::{self, InquiryDecisionInput, InquiryDisposition};
+    let decision = inquiry_decision::record(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        Uuid::new_v4(),
+        InquiryDecisionInput {
+            question_id: q,
+            considered_question_ids: vec![q],
+            assessment_event_ids: vec![],
+            disposition: InquiryDisposition::PursueNext,
+            rationale: "Human elects to ask the question with the concern in mind".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(decision.input.disposition, InquiryDisposition::PursueNext);
+    let mut tx = f.service.begin().await.unwrap();
+    sqlx::query("SELECT set_config('niccolo.workspace_id',$1,true)")
+        .bind(f.workspace.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let error=sqlx::query("INSERT INTO niccolo.epistemic_assessment_events(workspace_id,situation_id,event_id,target_object_id,dimension,result,confidence,criterion,context,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,'INTEGRITY_QUESTION_FRAMING','RELIABLE','LOW','criterion','context','rationale',$5)").bind(f.workspace).bind(sit).bind(Uuid::new_v4()).bind(q).bind(f.principal).execute(&mut *tx).await.unwrap_err();
-    assert_eq!(error.as_database_error().unwrap().code().as_deref(),Some("23514"));tx.rollback().await.unwrap();
+    assert_eq!(
+        error.as_database_error().unwrap().code().as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
 }
 
 #[tokio::test]
@@ -3859,38 +8798,157 @@ async fn multidimensional_assessments_preserve_revision_and_disagreement() {
 #[tokio::test]
 async fn compromise_containment_recovery_are_independent_and_selective() {
     use epistemic_workbench::assessment::*;
-    let f=fixture().await;
-    let sit=situation(&f,"Review a possibly compromised ledger").await;
-    let premise=node(&f,sit,ExpertNodeKind::Proposition,"Reported ledger entry").await;
-    let alternate=node(&f,sit,ExpertNodeKind::Proposition,"Independently reported receipt").await;
-    let conclusion=node(&f,sit,ExpertNodeKind::Hypothesis,"Payment occurred").await;
-    let mut routes=vec![];
-    for ground in [premise,alternate]{
-        let argument_id=Uuid::new_v4();let grounding_set_id=Uuid::new_v4();
-        epistemic_workbench::create_argument(&f.service,f.workspace,sit,f.principal,argument_id,conclusion,ArgumentMode::Abductive,"Explicit route").await.unwrap();
-        epistemic_workbench::create_grounding_set(&f.service,f.workspace,sit,f.principal,argument_id,grounding_set_id,GroundingEffect::Supports,GroundingAdequacy::Partial,"Explicit ground",&[NewGroundingMember{member_id:Uuid::new_v4(),role:GroundingMemberRole::Premise,ground_object_id:Some(ground),evidence_id:None,rationale:"Reported observation".into()}]).await.unwrap();
-        routes.push((argument_id,grounding_set_id));
+    let f = fixture().await;
+    let sit = situation(&f, "Review a possibly compromised ledger").await;
+    let premise = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Reported ledger entry",
+    )
+    .await;
+    let alternate = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "Independently reported receipt",
+    )
+    .await;
+    let conclusion = node(&f, sit, ExpertNodeKind::Hypothesis, "Payment occurred").await;
+    let mut routes = vec![];
+    for ground in [premise, alternate] {
+        let argument_id = Uuid::new_v4();
+        let grounding_set_id = Uuid::new_v4();
+        epistemic_workbench::create_argument(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            argument_id,
+            conclusion,
+            ArgumentMode::Abductive,
+            "Explicit route",
+        )
+        .await
+        .unwrap();
+        epistemic_workbench::create_grounding_set(
+            &f.service,
+            f.workspace,
+            sit,
+            f.principal,
+            argument_id,
+            grounding_set_id,
+            GroundingEffect::Supports,
+            GroundingAdequacy::Partial,
+            "Explicit ground",
+            &[NewGroundingMember {
+                member_id: Uuid::new_v4(),
+                role: GroundingMemberRole::Premise,
+                ground_object_id: Some(ground),
+                evidence_id: None,
+                rationale: "Reported observation".into(),
+            }],
+        )
+        .await
+        .unwrap();
+        routes.push((argument_id, grounding_set_id));
     }
-    let before=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    let input=AssessmentInput{target:AssessmentTarget::Object{object_id:premise},dimension:AssessmentDimension::MaterialCompromise,result:AssessmentResult::ConcernIndicated,confidence:AssessmentConfidence::Low,criterion:"Ledger integrity".into(),context:"Current review".into(),rationale:"Possible missing entries".into(),grounds:vec![],revises_event_id:None};
-    let assess=|id,item|record(&f.service,f.workspace,sit,f.principal,id,item);
-    let compromise=Uuid::new_v4();let containment=Uuid::new_v4();let recovery=Uuid::new_v4();
-    assess(compromise,input.clone()).await.unwrap();
-    let containment_input=AssessmentInput{dimension:AssessmentDimension::RelianceContainment,result:AssessmentResult::PauseIndicated,..input.clone()};
-    assess(containment,containment_input.clone()).await.unwrap();
-    assess(recovery,AssessmentInput{dimension:AssessmentDimension::RecoveryReadiness,result:AssessmentResult::RecoveryNotReady,..input.clone()}).await.unwrap();
-    assert!(matches!(assess(Uuid::new_v4(),AssessmentInput{dimension:AssessmentDimension::RecoveryReadiness,result:AssessmentResult::PauseIndicated,..input.clone()}).await,Err(WorkbenchError::Invalid)));
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.nodes,before.nodes);assert_eq!(snapshot.arguments,before.arguments);assert_eq!(snapshot.grounding_sets,before.grounding_sets);assert!(snapshot.assessment_dependencies.is_empty());
-    let dep=Uuid::new_v4();
-    record_dependency(&f.service,f.workspace,sit,f.principal,dep,DependencyInput{argument_id:routes[0].0,grounding_set_id:routes[0].1,assessment_event_id:containment,rationale:"Review reliance on the ledger".into()}).await.unwrap();
-    let revision=Uuid::new_v4();
-    assess(revision,AssessmentInput{result:AssessmentResult::LimitIndicated,revises_event_id:Some(containment),..containment_input}).await.unwrap();
-    let snapshot=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert_eq!(snapshot.assessments.len(),4);assert_eq!(snapshot.assessment_dependencies.len(),1);
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let input = AssessmentInput {
+        target: AssessmentTarget::Object { object_id: premise },
+        dimension: AssessmentDimension::MaterialCompromise,
+        result: AssessmentResult::ConcernIndicated,
+        confidence: AssessmentConfidence::Low,
+        criterion: "Ledger integrity".into(),
+        context: "Current review".into(),
+        rationale: "Possible missing entries".into(),
+        grounds: vec![],
+        revises_event_id: None,
+    };
+    let assess = |id, item| record(&f.service, f.workspace, sit, f.principal, id, item);
+    let compromise = Uuid::new_v4();
+    let containment = Uuid::new_v4();
+    let recovery = Uuid::new_v4();
+    assess(compromise, input.clone()).await.unwrap();
+    let containment_input = AssessmentInput {
+        dimension: AssessmentDimension::RelianceContainment,
+        result: AssessmentResult::PauseIndicated,
+        ..input.clone()
+    };
+    assess(containment, containment_input.clone())
+        .await
+        .unwrap();
+    assess(
+        recovery,
+        AssessmentInput {
+            dimension: AssessmentDimension::RecoveryReadiness,
+            result: AssessmentResult::RecoveryNotReady,
+            ..input.clone()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        assess(
+            Uuid::new_v4(),
+            AssessmentInput {
+                dimension: AssessmentDimension::RecoveryReadiness,
+                result: AssessmentResult::PauseIndicated,
+                ..input.clone()
+            }
+        )
+        .await,
+        Err(WorkbenchError::Invalid)
+    ));
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.nodes, before.nodes);
+    assert_eq!(snapshot.arguments, before.arguments);
+    assert_eq!(snapshot.grounding_sets, before.grounding_sets);
+    assert!(snapshot.assessment_dependencies.is_empty());
+    let dep = Uuid::new_v4();
+    record_dependency(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        dep,
+        DependencyInput {
+            argument_id: routes[0].0,
+            grounding_set_id: routes[0].1,
+            assessment_event_id: containment,
+            rationale: "Review reliance on the ledger".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let revision = Uuid::new_v4();
+    assess(
+        revision,
+        AssessmentInput {
+            result: AssessmentResult::LimitIndicated,
+            revises_event_id: Some(containment),
+            ..containment_input
+        },
+    )
+    .await
+    .unwrap();
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.assessments.len(), 4);
+    assert_eq!(snapshot.assessment_dependencies.len(), 1);
     assert!(snapshot.assessment_dependencies[0].requires_review);
-    assert_eq!(snapshot.assessment_dependencies[0].current_assessment_event_id,revision);
-    assert_eq!(snapshot.nodes,before.nodes);assert_eq!(snapshot.arguments,before.arguments);assert_eq!(snapshot.grounding_sets,before.grounding_sets);
+    assert_eq!(
+        snapshot.assessment_dependencies[0].current_assessment_event_id,
+        revision
+    );
+    assert_eq!(snapshot.nodes, before.nodes);
+    assert_eq!(snapshot.arguments, before.arguments);
+    assert_eq!(snapshot.grounding_sets, before.grounding_sets);
     assert!(snapshot.question_decisions.is_empty());
 }
 
@@ -4486,71 +9544,307 @@ async fn pinned_assessment_revisions_require_selective_review_without_rewriting_
 
 #[tokio::test]
 async fn information_gap_support_is_visible_without_inferring_absence_or_misconduct() {
-    let f=fixture().await;
-    let sit=situation(&f,"Review a gap used as support").await;
-    let hypothesis=node(&f,sit,ExpertNodeKind::Hypothesis,"A payment record may have been concealed").await;
-    let unrelated=node(&f,sit,ExpertNodeKind::Hypothesis,"Another explanation").await;
-    let gap=node(&f,sit,ExpertNodeKind::InformationGap,"Whether the relevant ledger interval was collected").await;
-    let fref=&f;
-    let route=|conclusion,effect,role|async move {
-        let arg=Uuid::new_v4();let set=Uuid::new_v4();
-        epistemic_workbench::create_argument(&fref.service,fref.workspace,sit,fref.principal,arg,conclusion,ArgumentMode::Abductive,"Authored route only").await.unwrap();
-        epistemic_workbench::create_grounding_set(&fref.service,fref.workspace,sit,fref.principal,arg,set,effect,GroundingAdequacy::Partial,"Gap considered in this context",&[NewGroundingMember{member_id:Uuid::new_v4(),role,ground_object_id:Some(gap),evidence_id:None,rationale:"Possible gap relevance".into()}]).await.unwrap();
-        epistemic_workbench::GroundingRouteRef{argument_id:arg,grounding_set_id:set}
+    let f = fixture().await;
+    let sit = situation(&f, "Review a gap used as support").await;
+    let hypothesis = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "A payment record may have been concealed",
+    )
+    .await;
+    let unrelated = node(&f, sit, ExpertNodeKind::Hypothesis, "Another explanation").await;
+    let gap = node(
+        &f,
+        sit,
+        ExpertNodeKind::InformationGap,
+        "Whether the relevant ledger interval was collected",
+    )
+    .await;
+    let fref = &f;
+    let route = |conclusion, effect, role| async move {
+        let arg = Uuid::new_v4();
+        let set = Uuid::new_v4();
+        epistemic_workbench::create_argument(
+            &fref.service,
+            fref.workspace,
+            sit,
+            fref.principal,
+            arg,
+            conclusion,
+            ArgumentMode::Abductive,
+            "Authored route only",
+        )
+        .await
+        .unwrap();
+        epistemic_workbench::create_grounding_set(
+            &fref.service,
+            fref.workspace,
+            sit,
+            fref.principal,
+            arg,
+            set,
+            effect,
+            GroundingAdequacy::Partial,
+            "Gap considered in this context",
+            &[NewGroundingMember {
+                member_id: Uuid::new_v4(),
+                role,
+                ground_object_id: Some(gap),
+                evidence_id: None,
+                rationale: "Possible gap relevance".into(),
+            }],
+        )
+        .await
+        .unwrap();
+        epistemic_workbench::GroundingRouteRef {
+            argument_id: arg,
+            grounding_set_id: set,
+        }
     };
-    route(unrelated,GroundingEffect::Supports,GroundingMemberRole::Context).await;
-    route(unrelated,GroundingEffect::Challenges,GroundingMemberRole::Premise).await;
-    let before=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert!(before.reasoning_diagnostics.iter().all(|d|d.information_gap_supports.is_empty()));
-    let support=route(hypothesis,GroundingEffect::Supports,GroundingMemberRole::Premise).await;
-    let after=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    let diagnostic=after.reasoning_diagnostics.iter().find(|d|d.conclusion_object_id==hypothesis).unwrap();
-    assert_eq!(diagnostic.information_gap_supports.len(),1);
-    assert_eq!(diagnostic.information_gap_supports[0].gap_object_id,gap);
-    assert_eq!(diagnostic.information_gap_supports[0].supporting_routes,vec![support]);
+    route(
+        unrelated,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Context,
+    )
+    .await;
+    route(
+        unrelated,
+        GroundingEffect::Challenges,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert!(
+        before
+            .reasoning_diagnostics
+            .iter()
+            .all(|d| d.information_gap_supports.is_empty())
+    );
+    let support = route(
+        hypothesis,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let diagnostic = after
+        .reasoning_diagnostics
+        .iter()
+        .find(|d| d.conclusion_object_id == hypothesis)
+        .unwrap();
+    assert_eq!(diagnostic.information_gap_supports.len(), 1);
+    assert_eq!(diagnostic.information_gap_supports[0].gap_object_id, gap);
+    assert_eq!(
+        diagnostic.information_gap_supports[0].supporting_routes,
+        vec![support]
+    );
     assert!(diagnostic.contradictory_supports.is_empty());
-    assert!(after.reasoning_diagnostics.iter().find(|d|d.conclusion_object_id==unrelated).unwrap().information_gap_supports.is_empty());
-    assert!(after.assessments.is_empty()&&after.question_decisions.is_empty());
+    assert!(
+        after
+            .reasoning_diagnostics
+            .iter()
+            .find(|d| d.conclusion_object_id == unrelated)
+            .unwrap()
+            .information_gap_supports
+            .is_empty()
+    );
+    assert!(after.assessments.is_empty() && after.question_decisions.is_empty());
 }
 
 #[tokio::test]
 async fn contradictory_support_is_an_exact_structural_review_candidate_not_a_verdict() {
-    let f=fixture().await;
-    let sit=situation(&f,"Examine potential self-sealing reasoning").await;
-    let hypothesis=node(&f,sit,ExpertNodeKind::Hypothesis,"The record was intentionally concealed").await;
-    let left=node(&f,sit,ExpertNodeKind::Proposition,"The ledger was made available").await;
-    let right=node(&f,sit,ExpertNodeKind::Proposition,"The ledger was not made available").await;
-    let unrelated=node(&f,sit,ExpertNodeKind::Hypothesis,"An unrelated account").await;
-    let fref=&f;
-    let route=|conclusion,ground,effect,role|async move {
-        let arg=Uuid::new_v4(); let set=Uuid::new_v4();
-        epistemic_workbench::create_argument(&fref.service,fref.workspace,sit,fref.principal,arg,conclusion,ArgumentMode::Abductive,"An explicitly authored route").await.unwrap();
-        epistemic_workbench::create_grounding_set(&fref.service,fref.workspace,sit,fref.principal,arg,set,effect,GroundingAdequacy::Partial,"Attributed support",&[NewGroundingMember{member_id:Uuid::new_v4(),role,ground_object_id:Some(ground),evidence_id:None,rationale:"Explicit ground".into()}]).await.unwrap();
-        epistemic_workbench::GroundingRouteRef{argument_id:arg,grounding_set_id:set}
+    let f = fixture().await;
+    let sit = situation(&f, "Examine potential self-sealing reasoning").await;
+    let hypothesis = node(
+        &f,
+        sit,
+        ExpertNodeKind::Hypothesis,
+        "The record was intentionally concealed",
+    )
+    .await;
+    let left = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The ledger was made available",
+    )
+    .await;
+    let right = node(
+        &f,
+        sit,
+        ExpertNodeKind::Proposition,
+        "The ledger was not made available",
+    )
+    .await;
+    let unrelated = node(&f, sit, ExpertNodeKind::Hypothesis, "An unrelated account").await;
+    let fref = &f;
+    let route = |conclusion, ground, effect, role| async move {
+        let arg = Uuid::new_v4();
+        let set = Uuid::new_v4();
+        epistemic_workbench::create_argument(
+            &fref.service,
+            fref.workspace,
+            sit,
+            fref.principal,
+            arg,
+            conclusion,
+            ArgumentMode::Abductive,
+            "An explicitly authored route",
+        )
+        .await
+        .unwrap();
+        epistemic_workbench::create_grounding_set(
+            &fref.service,
+            fref.workspace,
+            sit,
+            fref.principal,
+            arg,
+            set,
+            effect,
+            GroundingAdequacy::Partial,
+            "Attributed support",
+            &[NewGroundingMember {
+                member_id: Uuid::new_v4(),
+                role,
+                ground_object_id: Some(ground),
+                evidence_id: None,
+                rationale: "Explicit ground".into(),
+            }],
+        )
+        .await
+        .unwrap();
+        epistemic_workbench::GroundingRouteRef {
+            argument_id: arg,
+            grounding_set_id: set,
+        }
     };
-    let a=route(hypothesis,left,GroundingEffect::Supports,GroundingMemberRole::Premise).await;
-    let b=route(hypothesis,right,GroundingEffect::Supports,GroundingMemberRole::Premise).await;
-    let _context=route(unrelated,left,GroundingEffect::Supports,GroundingMemberRole::Context).await;
-    let _actual=route(unrelated,right,GroundingEffect::Supports,GroundingMemberRole::Premise).await;
-    let _opposition=route(unrelated,left,GroundingEffect::Challenges,GroundingMemberRole::Premise).await;
-    let before=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    assert!(before.reasoning_diagnostics.iter().all(|d|d.contradictory_supports.is_empty()));
-    let relation=epistemic_workbench::create_relation(&f.service,f.workspace,sit,f.principal,Uuid::new_v4(),RelationFamily::Semantic,RelationKind::Contradicts,left,right,"The two alternatives are incompatible in the same context").await.unwrap();
-    let after=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    let diagnostic=after.reasoning_diagnostics.iter().find(|d|d.conclusion_object_id==hypothesis).unwrap();
-    assert_eq!(diagnostic.contradictory_supports.len(),1);
-    let candidate=&diagnostic.contradictory_supports[0];
-    assert_eq!(candidate.relation_id,relation.relation_id);
-    assert_eq!(candidate.left_supporting_routes,vec![if relation.left_object_id==left{a}else{b}]);
-    assert_eq!(candidate.right_supporting_routes,vec![if relation.right_object_id==right{b}else{a}]);
-    assert!(after.reasoning_diagnostics.iter().find(|d|d.conclusion_object_id==unrelated).unwrap().contradictory_supports.is_empty());
-    assert!(after.assessments.is_empty()&&after.question_decisions.is_empty());
-    let gap=node(&f,sit,ExpertNodeKind::InformationGap,"Whether another collection path was searched").await;
-    let gap_route=route(hypothesis,gap,GroundingEffect::Supports,GroundingMemberRole::Premise).await;
-    let combined=epistemic_workbench::snapshot(&f.service,f.workspace,sit).await.unwrap();
-    let d=combined.reasoning_diagnostics.iter().find(|d|d.conclusion_object_id==hypothesis).unwrap();
-    assert_eq!(d.contradictory_supports.len(),1);
-    assert_eq!(d.information_gap_supports[0].supporting_routes,vec![gap_route]);
+    let a = route(
+        hypothesis,
+        left,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let b = route(
+        hypothesis,
+        right,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let _context = route(
+        unrelated,
+        left,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Context,
+    )
+    .await;
+    let _actual = route(
+        unrelated,
+        right,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let _opposition = route(
+        unrelated,
+        left,
+        GroundingEffect::Challenges,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let before = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert!(
+        before
+            .reasoning_diagnostics
+            .iter()
+            .all(|d| d.contradictory_supports.is_empty())
+    );
+    let relation = epistemic_workbench::create_relation(
+        &f.service,
+        f.workspace,
+        sit,
+        f.principal,
+        Uuid::new_v4(),
+        RelationFamily::Semantic,
+        RelationKind::Contradicts,
+        left,
+        right,
+        "The two alternatives are incompatible in the same context",
+    )
+    .await
+    .unwrap();
+    let after = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let diagnostic = after
+        .reasoning_diagnostics
+        .iter()
+        .find(|d| d.conclusion_object_id == hypothesis)
+        .unwrap();
+    assert_eq!(diagnostic.contradictory_supports.len(), 1);
+    let candidate = &diagnostic.contradictory_supports[0];
+    assert_eq!(candidate.relation_id, relation.relation_id);
+    assert_eq!(
+        candidate.left_supporting_routes,
+        vec![if relation.left_object_id == left {
+            a
+        } else {
+            b
+        }]
+    );
+    assert_eq!(
+        candidate.right_supporting_routes,
+        vec![if relation.right_object_id == right {
+            b
+        } else {
+            a
+        }]
+    );
+    assert!(
+        after
+            .reasoning_diagnostics
+            .iter()
+            .find(|d| d.conclusion_object_id == unrelated)
+            .unwrap()
+            .contradictory_supports
+            .is_empty()
+    );
+    assert!(after.assessments.is_empty() && after.question_decisions.is_empty());
+    let gap = node(
+        &f,
+        sit,
+        ExpertNodeKind::InformationGap,
+        "Whether another collection path was searched",
+    )
+    .await;
+    let gap_route = route(
+        hypothesis,
+        gap,
+        GroundingEffect::Supports,
+        GroundingMemberRole::Premise,
+    )
+    .await;
+    let combined = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    let d = combined
+        .reasoning_diagnostics
+        .iter()
+        .find(|d| d.conclusion_object_id == hypothesis)
+        .unwrap();
+    assert_eq!(d.contradictory_supports.len(), 1);
+    assert_eq!(
+        d.information_gap_supports[0].supporting_routes,
+        vec![gap_route]
+    );
     assert!(combined.assessments.is_empty());
 }
 

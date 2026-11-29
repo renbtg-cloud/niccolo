@@ -7,52 +7,52 @@ use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
+#[path = "epistemic_action_decision.rs"]
+pub mod action_decision;
+#[path = "epistemic_action_recommendation.rs"]
+pub mod action_recommendation;
+#[path = "epistemic_actor_act.rs"]
+pub mod actor_act;
+#[path = "epistemic_actor_state.rs"]
+pub mod actor_state;
+#[path = "epistemic_artifact_dependence.rs"]
+pub(crate) mod artifact_dependence;
 #[path = "epistemic_assessment.rs"]
 pub mod assessment;
-#[path = "epistemic_inquiry_response.rs"]
-pub mod inquiry_response;
+#[path = "epistemic_chronology.rs"]
+pub mod chronology;
+#[path = "epistemic_chronology_probe.rs"]
+pub mod chronology_probe;
+#[path = "epistemic_chronology_snapshot.rs"]
+pub mod chronology_snapshot;
+#[path = "epistemic_detail_exposure.rs"]
+pub mod detail_exposure;
+#[path = "epistemic_event_order.rs"]
+pub mod event_order;
+#[path = "epistemic_exposure_order.rs"]
+pub mod exposure_order;
 #[path = "epistemic_inquiry_decision.rs"]
 pub mod inquiry_decision;
 #[path = "epistemic_inquiry_decision_review.rs"]
 pub mod inquiry_decision_review;
-#[path = "epistemic_action_recommendation.rs"]
-pub mod action_recommendation;
-#[path = "epistemic_action_decision.rs"]
-pub mod action_decision;
-#[path = "epistemic_intervention.rs"]
-pub mod intervention;
-#[path = "epistemic_actor_state.rs"]
-pub mod actor_state;
-#[path = "epistemic_public_prominence.rs"]
-pub mod public_prominence;
-#[path = "epistemic_detail_exposure.rs"]
-pub mod detail_exposure;
-#[path = "epistemic_shared_exposure.rs"]
-pub mod shared_exposure;
-#[path = "epistemic_shared_exposure_snapshot.rs"]
-pub mod shared_exposure_snapshot;
-#[path = "epistemic_shared_exposure_queries.rs"]
-pub mod shared_exposure_queries;
-#[path = "epistemic_exposure_order.rs"]
-pub mod exposure_order;
-#[path = "epistemic_event_order.rs"]
-pub mod event_order;
-#[path = "epistemic_chronology.rs"]
-pub mod chronology;
-#[path = "epistemic_chronology_snapshot.rs"]
-pub mod chronology_snapshot;
-#[path = "epistemic_chronology_probe.rs"]
-pub mod chronology_probe;
-#[path = "epistemic_artifact_dependence.rs"]
-pub(crate) mod artifact_dependence;
-#[path = "epistemic_route_use.rs"]
-pub mod route_use;
-#[path = "epistemic_normative_assessment.rs"]
-pub mod normative_assessment;
-#[path = "epistemic_actor_act.rs"]
-pub mod actor_act;
+#[path = "epistemic_inquiry_response.rs"]
+pub mod inquiry_response;
 #[path = "epistemic_interpretation_dependency.rs"]
 pub mod interpretation_dependency;
+#[path = "epistemic_intervention.rs"]
+pub mod intervention;
+#[path = "epistemic_normative_assessment.rs"]
+pub mod normative_assessment;
+#[path = "epistemic_public_prominence.rs"]
+pub mod public_prominence;
+#[path = "epistemic_route_use.rs"]
+pub mod route_use;
+#[path = "epistemic_shared_exposure.rs"]
+pub mod shared_exposure;
+#[path = "epistemic_shared_exposure_queries.rs"]
+pub mod shared_exposure_queries;
+#[path = "epistemic_shared_exposure_snapshot.rs"]
+pub mod shared_exposure_snapshot;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkbenchError {
@@ -760,8 +760,14 @@ fn question_inquiries(
                 n.object_id,
                 QuestionInquiryView {
                     question_object_id: n.object_id,
-                    selection_criteria: assessment::AssessmentDimension::QUESTION_SELECTION_CRITERIA
-                        .into_iter().map(|dimension| InquiryCriterionView {dimension, current_events: vec![]}).collect(),
+                    selection_criteria:
+                        assessment::AssessmentDimension::QUESTION_SELECTION_CRITERIA
+                            .into_iter()
+                            .map(|dimension| InquiryCriterionView {
+                                dimension,
+                                current_events: vec![],
+                            })
+                            .collect(),
                     ..Default::default()
                 },
             )
@@ -804,7 +810,11 @@ fn question_inquiries(
                 .current_discriminatory_power_events
                 .push(event.event_id),
             dimension if dimension.is_question_selection_criterion() => {
-                if let Some(criterion) = question.selection_criteria.iter_mut().find(|c| c.dimension == dimension) {
+                if let Some(criterion) = question
+                    .selection_criteria
+                    .iter_mut()
+                    .find(|c| c.dimension == dimension)
+                {
                     criterion.current_events.push(event.event_id);
                 }
             }
@@ -1068,7 +1078,8 @@ pub async fn link_artifact_provenance(
     .bind(actor)
     .execute(&mut *tx)
     .await?
-    .rows_affected() == 1;
+    .rows_affected()
+        == 1;
     if !inserted {
         let prior: Option<(String, Uuid)> = sqlx::query_as(
             "SELECT rationale,recorded_by FROM niccolo.workbench_artifact_provenance
@@ -1082,7 +1093,9 @@ pub async fn link_artifact_provenance(
         .await?;
         match prior {
             None => return Err(WorkbenchError::Invisible),
-            Some((note, by)) if note != rationale || by != actor => return Err(WorkbenchError::Conflict),
+            Some((note, by)) if note != rationale || by != actor => {
+                return Err(WorkbenchError::Conflict);
+            }
             Some(_) => (),
         }
     }
@@ -1107,7 +1120,8 @@ pub async fn create_node(
     let mut tx = scoped(pool, workspace, false).await?;
     let node = create_node_in_tx(
         &mut tx, workspace, situation, actor, object_id, kind, text, rationale,
-    ).await?;
+    )
+    .await?;
     tx.commit().await?;
     Ok(node)
 }
@@ -1134,8 +1148,7 @@ pub(crate) async fn create_node_in_tx(
     if !situation_visible(tx, workspace, situation).await? {
         return Err(WorkbenchError::Invisible);
     }
-    let object_inserted =
-        ensure_object(tx, workspace, object_id, kind.db_value(), actor).await?;
+    let object_inserted = ensure_object(tx, workspace, object_id, kind.db_value(), actor).await?;
     let mut request_replayed = !object_inserted;
     if kind == ExpertNodeKind::Proposition {
         sqlx::query(
@@ -1267,9 +1280,18 @@ pub async fn create_relation(
 ) -> Result<ExpertRelation, WorkbenchError> {
     let mut tx = scoped(pool, workspace, false).await?;
     let relation = create_relation_in_tx(
-        &mut tx, workspace, situation, actor, relation_id, family, kind,
-        left_object_id, right_object_id, rationale,
-    ).await?;
+        &mut tx,
+        workspace,
+        situation,
+        actor,
+        relation_id,
+        family,
+        kind,
+        left_object_id,
+        right_object_id,
+        rationale,
+    )
+    .await?;
     tx.commit().await?;
     Ok(relation)
 }
@@ -2214,8 +2236,14 @@ fn reasoning_diagnostics(
         conclusion_by_argument.insert(argument.argument_id, argument.conclusion_object_id);
     }
     let mut contradictions_by_left = BTreeMap::<Uuid, Vec<&ExpertRelation>>::new();
-    for relation in relations.iter().filter(|r| r.kind == RelationKind::Contradicts) {
-        contradictions_by_left.entry(relation.left_object_id).or_default().push(relation);
+    for relation in relations
+        .iter()
+        .filter(|r| r.kind == RelationKind::Contradicts)
+    {
+        contradictions_by_left
+            .entry(relation.left_object_id)
+            .or_default()
+            .push(relation);
     }
     let gap_ids: BTreeSet<_> = nodes
         .iter()
@@ -2250,8 +2278,13 @@ fn reasoning_diagnostics(
                         .or_default()
                         .insert(route_ref);
                 }
-                if set.effect == GroundingEffect::Supports && let Some(id) = member.ground_object_id {
-                    supporting_ground_routes.entry(id).or_default().insert(route_ref);
+                if set.effect == GroundingEffect::Supports
+                    && let Some(id) = member.ground_object_id
+                {
+                    supporting_ground_routes
+                        .entry(id)
+                        .or_default()
+                        .insert(route_ref);
                 }
             }
             let cycle_matches = grounding_cycles.iter().filter(|cycle| {
@@ -2316,7 +2349,8 @@ fn reasoning_diagnostics(
         let mut contradictory_supports = Vec::new();
         for (left, left_routes) in &supporting_ground_routes {
             for relation in contradictions_by_left.get(left).into_iter().flatten() {
-                if let Some(right_routes) = supporting_ground_routes.get(&relation.right_object_id) {
+                if let Some(right_routes) = supporting_ground_routes.get(&relation.right_object_id)
+                {
                     contradictory_supports.push(ContradictorySupportDiagnostic {
                         relation_id: relation.relation_id,
                         left_object_id: *left,
@@ -2474,8 +2508,7 @@ fn authored_object_impacts(
             impact.unreached_parallel_route_count = grounding_sets
                 .iter()
                 .filter(|set| {
-                    conclusions.get(&set.argument_id).copied()
-                        == Some(impact.conclusion_object_id)
+                    conclusions.get(&set.argument_id).copied() == Some(impact.conclusion_object_id)
                         && !reached_routes.contains(&(set.argument_id, set.grounding_set_id))
                 })
                 .count();
@@ -2818,13 +2851,25 @@ pub async fn snapshot(
     }
     let applicability = latest_route_applicability(&mut tx, workspace, situation).await?;
     let assessments = assessment::list_in_snapshot(&mut tx, workspace, situation, None).await?;
-    let question_decisions = inquiry_decision::list_in_snapshot(&mut tx, workspace, situation).await?;
-    let question_decision_basis_changes = inquiry_decision_review::changes_in_snapshot(&mut tx, workspace, situation, &question_decisions, &assessments).await?;
-    let action_recommendations = action_recommendation::list_in_snapshot(&mut tx, workspace, situation).await?;
+    let question_decisions =
+        inquiry_decision::list_in_snapshot(&mut tx, workspace, situation).await?;
+    let question_decision_basis_changes = inquiry_decision_review::changes_in_snapshot(
+        &mut tx,
+        workspace,
+        situation,
+        &question_decisions,
+        &assessments,
+    )
+    .await?;
+    let action_recommendations =
+        action_recommendation::list_in_snapshot(&mut tx, workspace, situation).await?;
     let action_decisions = action_decision::list_in_snapshot(&mut tx, workspace, situation).await?;
-    let (intervention_records, intervention_causal_assessments) = intervention::list_in_snapshot(&mut tx, workspace, situation).await?;
-    let actor_epistemic_states = actor_state::list_in_snapshot(&mut tx, workspace, situation).await?;
-    let normative_assessments = normative_assessment::list_in_snapshot(&mut tx, workspace, situation).await?;
+    let (intervention_records, intervention_causal_assessments) =
+        intervention::list_in_snapshot(&mut tx, workspace, situation).await?;
+    let actor_epistemic_states =
+        actor_state::list_in_snapshot(&mut tx, workspace, situation).await?;
+    let normative_assessments =
+        normative_assessment::list_in_snapshot(&mut tx, workspace, situation).await?;
     let actor_epistemic_acts = actor_act::list_in_snapshot(&mut tx, workspace, situation).await?;
     let question_responses =
         inquiry_response::list_in_snapshot(&mut tx, workspace, situation, None).await?;
@@ -2852,7 +2897,11 @@ pub async fn snapshot(
     .await?;
     let mut reassessment_impacts =
         selective_reassessment_impacts(&relations, &arguments, &grounding_sets, &applicability);
-    let recommendation_basis_impacts = action_recommendation::basis_impacts(&action_recommendations, &relations, &reassessment_impacts);
+    let recommendation_basis_impacts = action_recommendation::basis_impacts(
+        &action_recommendations,
+        &relations,
+        &reassessment_impacts,
+    );
     let review_rows: Vec<ReassessmentReviewRow> = sqlx::query_as(
         "SELECT trigger_relation_id,argument_id,grounding_set_id,review_event_id,disposition,note,recorded_by_principal_id \
          FROM niccolo.epistemic_reassessment_review_events \
@@ -3041,13 +3090,15 @@ pub async fn snapshot(
     .fetch_all(&mut *tx)
     .await?
     .into_iter()
-    .map(|(draft_id, provider, model, object_ids, relation_ids)| WorkbenchDraftSource {
-        draft_id,
-        provider,
-        model,
-        object_ids,
-        relation_ids,
-    })
+    .map(
+        |(draft_id, provider, model, object_ids, relation_ids)| WorkbenchDraftSource {
+            draft_id,
+            provider,
+            model,
+            object_ids,
+            relation_ids,
+        },
+    )
     .collect();
     let artifact_provenance: Vec<ArtifactProvenance> = sqlx::query_as(
         "SELECT p.object_id,r.artifact_id,p.representation_id,a.label,r.scope_locator,
@@ -3075,12 +3126,15 @@ pub async fn snapshot(
     })
     .collect();
     if !artifact_provenance.is_empty() {
-        let mut report = artifact_dependence::reviews_in(&mut tx, workspace, situation, None, None).await?;
+        let mut report =
+            artifact_dependence::reviews_in(&mut tx, workspace, situation, None, None).await?;
         for diagnostic in &mut reasoning_diagnostics {
-            diagnostic.artifact_dependence_reviews = report.reviews
+            diagnostic.artifact_dependence_reviews = report
+                .reviews
                 .remove(&diagnostic.conclusion_object_id)
                 .unwrap_or_default();
-            diagnostic.shared_artifact_origins = report.shared_origins
+            diagnostic.shared_artifact_origins = report
+                .shared_origins
                 .remove(&diagnostic.conclusion_object_id)
                 .unwrap_or_default();
         }
@@ -3693,7 +3747,10 @@ mod tests {
             .unwrap();
         assert_eq!(assumption_analysis.route_impacts.len(), 2);
         assert_eq!(assumption_analysis.route_impacts[0].depth, 1);
-        assert_eq!(assumption_analysis.route_impacts[0].non_context_member_count, 2);
+        assert_eq!(
+            assumption_analysis.route_impacts[0].non_context_member_count,
+            2
+        );
         assert!(assumption_analysis.route_impacts[0].source_is_direct_ground);
         assert_eq!(
             assumption_analysis.route_impacts[0].unreached_parallel_route_count,
@@ -3712,7 +3769,10 @@ mod tests {
             assumption_analysis.reached_conclusion_object_ids,
             vec![hypothesis, finding]
         );
-        assert_eq!(assumption_analysis.contradicted_object_ids, vec![other_ground]);
+        assert_eq!(
+            assumption_analysis.contradicted_object_ids,
+            vec![other_ground]
+        );
         assert!(!assumption_analysis.establishes_truth);
         assert!(!assumption_analysis.directional_effects_are_aggregated);
         assert!(!assumption_analysis.treats_assumption_as_fact);
@@ -3758,8 +3818,8 @@ mod tests {
             created_by: Uuid::nil(),
             replayed: false,
         };
-        let make_set = |argument_id, grounding_set_id, member_id, ground_object_id| {
-            GroundingSetView {
+        let make_set =
+            |argument_id, grounding_set_id, member_id, ground_object_id| GroundingSetView {
                 argument_id,
                 grounding_set_id,
                 effect: GroundingEffect::Supports,
@@ -3775,8 +3835,7 @@ mod tests {
                     recorded_by: Uuid::nil(),
                 }],
                 replayed: false,
-            }
-        };
+            };
         let arguments = vec![
             make_argument(Uuid::from_u128(511), hypothesis),
             make_argument(Uuid::from_u128(512), assumption),

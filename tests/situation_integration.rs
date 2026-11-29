@@ -179,7 +179,9 @@ async fn incremental_source_changes_future_snapshot_not_past_snapshot() {
     let f = setup().await;
     let situation = Uuid::new_v4();
     create(&f, situation, &f.writer, "Understand the disagreement").await;
-    let added = attach_historical_source(&f, situation, f.document).await.unwrap();
+    let added = attach_historical_source(&f, situation, f.document)
+        .await
+        .unwrap();
     assert!(!added.replayed);
     assert_eq!(added.snapshot.revision, 2);
     assert_eq!(added.snapshot.sources, [f.document]);
@@ -193,7 +195,9 @@ async fn incremental_source_changes_future_snapshot_not_past_snapshot() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(old["source_document_ids"], json!([]));
 
-    let replay = attach_historical_source(&f, situation, f.document).await.unwrap();
+    let replay = attach_historical_source(&f, situation, f.document)
+        .await
+        .unwrap();
     assert_eq!(replay.snapshot, added.snapshot);
     assert!(replay.replayed);
 
@@ -643,7 +647,10 @@ async fn new_situation_tables_are_forced_rls_and_have_all_api_gates() {
 async fn pdf_transcription_round_trips_as_human_context_without_a_source_record() {
     let f = setup().await;
     let situation = Uuid::new_v4();
-    assert_eq!(create(&f, situation, &f.writer, "What changed?").await.0, StatusCode::CREATED);
+    assert_eq!(
+        create(&f, situation, &f.writer, "What changed?").await.0,
+        StatusCode::CREATED
+    );
     let path = situation_path(f.workspace, situation);
     let contribution_id = Uuid::new_v4();
     let transcription = "User transcription from PDF “Relatório.pdf”, pages 12–14, section “Resultados” (original unavailable to Niccolò, whitespace normalized): “A equipe registrou a decisão.”";
@@ -652,11 +659,21 @@ async fn pdf_transcription_round_trips_as_human_context_without_a_source_record(
     for expected in [StatusCode::CREATED, StatusCode::OK] {
         let (status, _) = call(
             f.router.clone(),
-            request("POST", write_path.clone(), Some(&f.writer), Some(body.clone())),
-        ).await;
+            request(
+                "POST",
+                write_path.clone(),
+                Some(&f.writer),
+                Some(body.clone()),
+            ),
+        )
+        .await;
         assert_eq!(status, expected);
     }
-    let (status, snapshot) = call(f.router.clone(), request("GET", path, Some(&f.reader), None)).await;
+    let (status, snapshot) = call(
+        f.router.clone(),
+        request("GET", path, Some(&f.reader), None),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(snapshot["source_document_ids"], json!([]));
     assert_eq!(snapshot["revision"], 2);
@@ -704,9 +721,14 @@ async fn historical_pdf_remains_listed_without_exposing_its_original() {
     let situation_url = situation_path(f.workspace, situation);
     for (source, expected) in [
         (f.document, json!([])),
-        (document, json!([{"document_id": document, "locator": "original.pdf"}])),
+        (
+            document,
+            json!([{"document_id": document, "locator": "original.pdf"}]),
+        ),
     ] {
-        attach_historical_source(&f, situation, source).await.unwrap();
+        attach_historical_source(&f, situation, source)
+            .await
+            .unwrap();
         let (status, snapshot) = call(
             f.router.clone(),
             request("GET", situation_url.clone(), Some(&f.reader), None),
@@ -718,9 +740,17 @@ async fn historical_pdf_remains_listed_without_exposing_its_original() {
 
     let source = format!("/v1/workspaces/{}/sources/{document}", f.workspace);
     for suffix in ["original", "pdf-preview"] {
-        let response = f.router.clone().oneshot(request(
-            "GET", format!("{source}/{suffix}"), Some(&f.writer), None,
-        )).await.unwrap();
+        let response = f
+            .router
+            .clone()
+            .oneshot(request(
+                "GET",
+                format!("{source}/{suffix}"),
+                Some(&f.writer),
+                None,
+            ))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }

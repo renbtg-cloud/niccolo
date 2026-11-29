@@ -316,7 +316,8 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
         })
         .collect();
     let circular_ids = |result: &Value| -> Result<BTreeSet<Uuid>, WorkbenchError> {
-        result.get("circular_artifact_relationship_ids")
+        result
+            .get("circular_artifact_relationship_ids")
             .map(|ids| serde_json::from_value(ids.clone()).map_err(json_error))
             .transpose()
             .map(Option::unwrap_or_default)
@@ -332,8 +333,14 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
         witness_review_changes,
         relationship_status_changes,
         recorded_derivation_replacements,
-        circular_relationships_added: current_circular.difference(&prior_circular).copied().collect(),
-        circular_relationships_removed: prior_circular.difference(&current_circular).copied().collect(),
+        circular_relationships_added: current_circular
+            .difference(&prior_circular)
+            .copied()
+            .collect(),
+        circular_relationships_removed: prior_circular
+            .difference(&current_circular)
+            .copied()
+            .collect(),
     })
 }
 

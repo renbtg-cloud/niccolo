@@ -142,7 +142,13 @@ async fn unknown_agentic_intent_is_rejected_before_submission() {
         request["input"] = json!({"human_intent":"ABOUT_TO_ACT"});
         let (status, _, response) = invoke(
             s.router.clone(),
-            req("POST", &path(&s, operation, suffix), &s.token, Some(request), None),
+            req(
+                "POST",
+                &path(&s, operation, suffix),
+                &s.token,
+                Some(request),
+                None,
+            ),
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -159,11 +165,16 @@ async fn unknown_agentic_intent_is_rejected_before_submission() {
     request["input"] = json!({"human_intent":null});
     let (status, _, _) = invoke(
         s.router.clone(),
-        req("POST", &path(&s, operation, "/sync"), &s.token, Some(request), None),
+        req(
+            "POST",
+            &path(&s, operation, "/sync"),
+            &s.token,
+            Some(request),
+            None,
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-
 }
 
 #[tokio::test]
@@ -201,7 +212,13 @@ async fn agentic_plan_creation_reports_conflict_after_cancellation() {
     assert_eq!(status, StatusCode::OK);
     let (status, _, response) = invoke(
         s.router.clone(),
-        req("POST", &path(&s, operation, "/agentic"), &s.token, None, None),
+        req(
+            "POST",
+            &path(&s, operation, "/agentic"),
+            &s.token,
+            None,
+            None,
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -478,8 +495,7 @@ async fn v316_v325_agentic_plan_is_inspectable_through_bff() {
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED);
-    let deadline =
-        tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         let (status, _, plan) = invoke(
             s.router.clone(),
@@ -615,7 +631,11 @@ async fn v431_v440_about_to_act_or_say_forces_explicit_human_boundary() {
     );
     assert_eq!(step(&plan, "PREPARE_HANDOFF").unwrap()["state"], "PENDING");
     let gate = human["step_id"].as_str().unwrap();
-    let endpoint = path(&s, operation, &format!("/agentic/steps/{gate}/human-response"));
+    let endpoint = path(
+        &s,
+        operation,
+        &format!("/agentic/steps/{gate}/human-response"),
+    );
     let (status, _, replacement) = invoke(
         s.router.clone(),
         req(
@@ -632,7 +652,6 @@ async fn v431_v440_about_to_act_or_say_forces_explicit_human_boundary() {
     let next_gate = step(&replacement["controller"], "REQUEST_HUMAN_DECISION").unwrap();
     assert_eq!(next_gate["requires_human"], true);
     assert_eq!(next_gate["state"], "PENDING");
-
 }
 
 #[tokio::test]
@@ -657,7 +676,11 @@ async fn concurrent_http_stop_replays_return_the_same_human_resolution() {
     let gate = step(&plan, "REQUEST_HUMAN_DECISION").unwrap()["step_id"]
         .as_str()
         .unwrap();
-    let endpoint = path(&s, operation, &format!("/agentic/steps/{gate}/human-response"));
+    let endpoint = path(
+        &s,
+        operation,
+        &format!("/agentic/steps/{gate}/human-response"),
+    );
     let response_id = Uuid::new_v4();
     let submit = || {
         invoke(
@@ -680,13 +703,17 @@ async fn concurrent_http_stop_replays_return_the_same_human_resolution() {
         "SELECT count(*) FROM niccolo.bff_operation_events
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3 AND event_kind='CANCELLED'",
     )
-    .bind(s.workspace).bind(s.situation).bind(operation)
-    .fetch_one(&s.admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(operation)
+    .fetch_one(&s.admin)
+    .await
+    .unwrap();
     assert_eq!(event_count, 1);
 
-    let other_writer = authz::provision_token(
-        &s.admin, Uuid::new_v4(), s.workspace, true, true, 1,
-    ).await.unwrap();
+    let other_writer = authz::provision_token(&s.admin, Uuid::new_v4(), s.workspace, true, true, 1)
+        .await
+        .unwrap();
     let (status, _, denied_replay) = invoke(
         s.router.clone(),
         req(
@@ -700,7 +727,6 @@ async fn concurrent_http_stop_replays_return_the_same_human_resolution() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(denied_replay.get("resolution").is_none());
-
 
     let (status, _, _) = invoke(
         s.router.clone(),

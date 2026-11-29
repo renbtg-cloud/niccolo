@@ -117,8 +117,12 @@ pub enum AssessmentResult {
 
 impl AssessmentDimension {
     pub const QUESTION_SELECTION_CRITERIA: [Self; 6] = [
-        Self::AcquisitionCost, Self::Accessibility, Self::ContaminationRisk,
-        Self::Urgency, Self::AuthorizationStatus, Self::InvestigationCoverage,
+        Self::AcquisitionCost,
+        Self::Accessibility,
+        Self::ContaminationRisk,
+        Self::Urgency,
+        Self::AuthorizationStatus,
+        Self::InvestigationCoverage,
     ];
     pub fn accepts(self, result: AssessmentResult) -> bool {
         use AssessmentResult::*;
@@ -137,11 +141,18 @@ impl AssessmentDimension {
                     Open | PartiallyAddressed | Supported | Unresolved | Unresolvable
                 ),
                 Self::AcquisitionCost => matches!(result, LowCost | ModerateCost | HighCost),
-                Self::Accessibility => matches!(result, Accessible | PartiallyAccessible | Inaccessible),
+                Self::Accessibility => {
+                    matches!(result, Accessible | PartiallyAccessible | Inaccessible)
+                }
                 Self::ContaminationRisk => matches!(result, LowRisk | ModerateRisk | HighRisk),
                 Self::Urgency => matches!(result, Urgent | TimeSensitive | Deferrable),
-                Self::AuthorizationStatus => matches!(result, AuthorizationReported | AuthorizationRequired | AuthorizationDenied),
-                Self::InvestigationCoverage => matches!(result, Unexamined | PartiallyExamined | Examined),
+                Self::AuthorizationStatus => matches!(
+                    result,
+                    AuthorizationReported | AuthorizationRequired | AuthorizationDenied
+                ),
+                Self::InvestigationCoverage => {
+                    matches!(result, Unexamined | PartiallyExamined | Examined)
+                }
                 Self::IntegrityInvestigativeIndependence
                 | Self::IntegrityEvidenceSelection
                 | Self::IntegrityProvenance
@@ -152,14 +163,31 @@ impl AssessmentDimension {
                 | Self::IntegrityDissentPreservation
                 | Self::IntegrityHistoricalTraceability
                 | Self::IntegrityReviewability
-                | Self::MaterialCompromise => matches!(result, NoConcernIndicated | ConcernIndicated | CompromiseIndicated),
-                Self::RelianceContainment => matches!(result, PauseIndicated | LimitIndicated | NoPauseIndicated),
-                Self::RecoveryReadiness => matches!(result, RecoveryReady | RecoveryPartial | RecoveryNotReady),
-                Self::RecommendationAppropriateness | Self::DecisionContemporaneousReasonableness | Self::DecisionActualCircumstancesAdequacy | Self::DecisionReasonablyObtainableInformation => matches!(result, Adequate | Inadequate | PartiallyAdequate),
+                | Self::MaterialCompromise => matches!(
+                    result,
+                    NoConcernIndicated | ConcernIndicated | CompromiseIndicated
+                ),
+                Self::RelianceContainment => {
+                    matches!(result, PauseIndicated | LimitIndicated | NoPauseIndicated)
+                }
+                Self::RecoveryReadiness => {
+                    matches!(result, RecoveryReady | RecoveryPartial | RecoveryNotReady)
+                }
+                Self::RecommendationAppropriateness
+                | Self::DecisionContemporaneousReasonableness
+                | Self::DecisionActualCircumstancesAdequacy
+                | Self::DecisionReasonablyObtainableInformation => {
+                    matches!(result, Adequate | Inadequate | PartiallyAdequate)
+                }
                 Self::ObjectionNovelty => matches!(result, Novel | PartiallyNovel | Duplicative),
-                Self::ObjectionMateriality => matches!(result, Material | LimitedMateriality | Immaterial),
+                Self::ObjectionMateriality => {
+                    matches!(result, Material | LimitedMateriality | Immaterial)
+                }
                 Self::ObjectionReviewCost => matches!(result, LowCost | ModerateCost | HighCost),
-                Self::ObjectionAttentionDisposition => matches!(result, ReviewNow | DeferReview | Monitor | NoFurtherReviewIndicated),
+                Self::ObjectionAttentionDisposition => matches!(
+                    result,
+                    ReviewNow | DeferReview | Monitor | NoFurtherReviewIndicated
+                ),
             }
     }
 
@@ -168,11 +196,17 @@ impl AssessmentDimension {
     }
 
     pub fn is_decision_perspective(self) -> bool {
-        matches!(self, Self::DecisionContemporaneousReasonableness | Self::DecisionActualCircumstancesAdequacy | Self::DecisionReasonablyObtainableInformation)
+        matches!(
+            self,
+            Self::DecisionContemporaneousReasonableness
+                | Self::DecisionActualCircumstancesAdequacy
+                | Self::DecisionReasonablyObtainableInformation
+        )
     }
 
     fn accepts_action_target(self, target: &AssessmentTarget) -> bool {
-        (self == Self::RecommendationAppropriateness) == matches!(target, AssessmentTarget::Recommendation { .. })
+        (self == Self::RecommendationAppropriateness)
+            == matches!(target, AssessmentTarget::Recommendation { .. })
             && self.is_decision_perspective() == matches!(target, AssessmentTarget::Decision { .. })
     }
 }
@@ -205,8 +239,12 @@ pub enum AssessmentTarget {
     Assessment {
         assessment_event_id: Uuid,
     },
-    Recommendation { recommendation_id: Uuid },
-    Decision { decision_id: Uuid },
+    Recommendation {
+        recommendation_id: Uuid,
+    },
+    Decision {
+        decision_id: Uuid,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -750,9 +788,15 @@ type TargetColumns = [Option<Uuid>; 8];
 impl AssessmentTarget {
     fn columns(&self) -> TargetColumns {
         match *self {
-            Self::Object { object_id } => [Some(object_id), None, None, None, None, None, None, None],
-            Self::Evidence { evidence_id } => [None, Some(evidence_id), None, None, None, None, None, None],
-            Self::Relation { relation_id } => [None, None, Some(relation_id), None, None, None, None, None],
+            Self::Object { object_id } => {
+                [Some(object_id), None, None, None, None, None, None, None]
+            }
+            Self::Evidence { evidence_id } => {
+                [None, Some(evidence_id), None, None, None, None, None, None]
+            }
+            Self::Relation { relation_id } => {
+                [None, None, Some(relation_id), None, None, None, None, None]
+            }
             Self::Route {
                 argument_id,
                 grounding_set_id,
@@ -768,27 +812,80 @@ impl AssessmentTarget {
             ],
             Self::Assessment {
                 assessment_event_id,
-            } => [None, None, None, None, None, Some(assessment_event_id), None, None],
-            Self::Recommendation { recommendation_id } => [None, None, None, None, None, None, Some(recommendation_id), None],
-            Self::Decision { decision_id } => [None, None, None, None, None, None, None, Some(decision_id)],
+            } => [
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(assessment_event_id),
+                None,
+                None,
+            ],
+            Self::Recommendation { recommendation_id } => [
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(recommendation_id),
+                None,
+            ],
+            Self::Decision { decision_id } => {
+                [None, None, None, None, None, None, None, Some(decision_id)]
+            }
         }
     }
     fn from_columns(c: TargetColumns) -> Result<Self, WorkbenchError> {
         match c {
-            [Some(object_id), None, None, None, None, None, None, None] => Ok(Self::Object { object_id }),
-            [None, Some(evidence_id), None, None, None, None, None, None] => Ok(Self::Evidence { evidence_id }),
-            [None, None, Some(relation_id), None, None, None, None, None] => Ok(Self::Relation { relation_id }),
-            [None, None, None, Some(argument_id), Some(grounding_set_id), None, None, None] => {
-                Ok(Self::Route {
-                    argument_id,
-                    grounding_set_id,
-                })
+            [Some(object_id), None, None, None, None, None, None, None] => {
+                Ok(Self::Object { object_id })
             }
-            [None, None, None, None, None, Some(assessment_event_id), None, None] => Ok(Self::Assessment {
+            [None, Some(evidence_id), None, None, None, None, None, None] => {
+                Ok(Self::Evidence { evidence_id })
+            }
+            [None, None, Some(relation_id), None, None, None, None, None] => {
+                Ok(Self::Relation { relation_id })
+            }
+            [
+                None,
+                None,
+                None,
+                Some(argument_id),
+                Some(grounding_set_id),
+                None,
+                None,
+                None,
+            ] => Ok(Self::Route {
+                argument_id,
+                grounding_set_id,
+            }),
+            [
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(assessment_event_id),
+                None,
+                None,
+            ] => Ok(Self::Assessment {
                 assessment_event_id,
             }),
-            [None, None, None, None, None, None, Some(recommendation_id), None] => Ok(Self::Recommendation { recommendation_id }),
-            [None, None, None, None, None, None, None, Some(decision_id)] => Ok(Self::Decision { decision_id }),
+            [
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(recommendation_id),
+                None,
+            ] => Ok(Self::Recommendation { recommendation_id }),
+            [None, None, None, None, None, None, None, Some(decision_id)] => {
+                Ok(Self::Decision { decision_id })
+            }
             _ => Err(WorkbenchError::Invalid),
         }
     }
@@ -861,7 +958,11 @@ pub(super) async fn list_in_snapshot(
                 Ok(AssessmentEvent {
                     event_id,
                     input: AssessmentInput {
-                        target: AssessmentTarget::from_columns(target_columns.try_into().map_err(|_| WorkbenchError::Invalid)?)?,
+                        target: AssessmentTarget::from_columns(
+                            target_columns
+                                .try_into()
+                                .map_err(|_| WorkbenchError::Invalid)?,
+                        )?,
                         dimension: parse(dimension)?,
                         result: parse(result)?,
                         confidence: parse(confidence)?,
@@ -908,14 +1009,20 @@ pub async fn record(
     if !input.target.visible(&mut tx, workspace, situation).await? {
         return Err(WorkbenchError::Invisible);
     }
-    if input.dimension == AssessmentDimension::GapResolution || input.dimension.is_question_selection_criterion() {
+    if input.dimension == AssessmentDimension::GapResolution
+        || input.dimension.is_question_selection_criterion()
+    {
         let AssessmentTarget::Object { object_id } = input.target else {
             return Err(WorkbenchError::Invalid);
         };
         if object_available_in_situation(&mut tx, workspace, situation, object_id)
             .await?
             .as_deref()
-            != Some(if input.dimension == AssessmentDimension::GapResolution { "INFORMATION_GAP" } else { "QUESTION" })
+            != Some(if input.dimension == AssessmentDimension::GapResolution {
+                "INFORMATION_GAP"
+            } else {
+                "QUESTION"
+            })
         {
             return Err(WorkbenchError::Invalid);
         }
@@ -962,7 +1069,16 @@ pub async fn record(
             return Err(WorkbenchError::Invalid);
         }
     }
-    let [o, e, r, a, g, target_assessment, target_recommendation, target_decision] = input.target.columns();
+    let [
+        o,
+        e,
+        r,
+        a,
+        g,
+        target_assessment,
+        target_recommendation,
+        target_decision,
+    ] = input.target.columns();
     let inserted = sqlx::query("INSERT INTO niccolo.epistemic_assessment_events(workspace_id,situation_id,event_id,revises_event_id,target_object_id,target_evidence_id,target_relation_id,target_argument_id,target_grounding_set_id,target_assessment_event_id,target_recommendation_id,target_decision_id,dimension,result,confidence,criterion,context,rationale,recorded_by_principal_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) ON CONFLICT DO NOTHING")
         .bind(workspace).bind(situation).bind(event_id).bind(input.revises_event_id).bind(o).bind(e).bind(r).bind(a).bind(g).bind(target_assessment).bind(target_recommendation).bind(target_decision).bind(code(input.dimension)).bind(code(input.result)).bind(code(input.confidence)).bind(&input.criterion).bind(&input.context).bind(&input.rationale).bind(actor).execute(&mut *tx).await?.rows_affected()==1;
     if inserted {

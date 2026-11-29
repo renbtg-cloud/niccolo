@@ -7,12 +7,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-#[path = "artifact_representation_transfer.rs"]
-pub mod representation_transfer;
 #[path = "artifact_relationship_catalog.rs"]
 pub mod relationship_catalog;
 #[path = "artifact_relationship_history.rs"]
 pub mod relationship_history;
+#[path = "artifact_representation_transfer.rs"]
+pub mod representation_transfer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtifactError {
@@ -302,7 +302,14 @@ type StoredRepresentation = (
     Uuid,
 );
 type StoredRelationship = (
-    Uuid, Uuid, Option<Uuid>, Option<Uuid>, String, Option<String>, Uuid, Option<String>,
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    Option<Uuid>,
+    String,
+    Option<String>,
+    Uuid,
+    Option<String>,
 );
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -993,23 +1000,34 @@ pub(crate) async fn record_dated_relationship(
     available_on: Option<&str>,
 ) -> Result<bool, ArtifactError> {
     let mut tx = scoped(pool, workspace, false).await?;
-    let inserted = record_scoped_relationship_in(&mut tx, workspace, situation, input, scope, available_on)
-        .await?;
+    let inserted =
+        record_scoped_relationship_in(&mut tx, workspace, situation, input, scope, available_on)
+            .await?;
     if inserted {
-        checkpoint(&mut tx,workspace,situation,input.recorded_by,"ARTIFACT_RELATIONSHIP_ADDED").await?;
+        checkpoint(
+            &mut tx,
+            workspace,
+            situation,
+            input.recorded_by,
+            "ARTIFACT_RELATIONSHIP_ADDED",
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(!inserted)
 }
 
 async fn record_scoped_relationship_in(
-    tx: &mut Transaction<'_, Postgres>, workspace: Uuid, situation: Uuid,
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
     input: &ArtifactRelationshipInput,
     scope: ArtifactRelationshipScope,
     available_on: Option<&str>,
 ) -> Result<bool, ArtifactError> {
     if !valid_relationship(input)
-        || available_on.is_some_and(|day| !crate::epistemic_workbench::public_prominence::calendar_date(day))
+        || available_on
+            .is_some_and(|day| !crate::epistemic_workbench::public_prominence::calendar_date(day))
     {
         return Err(ArtifactError::Invalid);
     }

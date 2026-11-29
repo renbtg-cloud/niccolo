@@ -118,7 +118,10 @@ async fn seed_document(f: &Setup, fragments: usize) -> (Uuid, Vec<Uuid>) {
     let lines = (0..fragments)
         .map(|ordinal| format!("fragment {ordinal}"))
         .collect::<Vec<_>>();
-    let fragments = lines.iter().map(|line| ("Alice", line.as_str())).collect::<Vec<_>>();
+    let fragments = lines
+        .iter()
+        .map(|line| ("Alice", line.as_str()))
+        .collect::<Vec<_>>();
     let ids = historical_sources::seed(
         &f.admin,
         f.workspace,

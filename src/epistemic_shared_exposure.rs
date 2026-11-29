@@ -71,7 +71,8 @@ const RELATIONSHIP_VERSIONS: &str = "FROM niccolo.situation_artifact_relationshi
     LEFT JOIN niccolo.artifact_relationship_withdrawals p
       ON (p.workspace_id,p.situation_id,p.replacement_relationship_id) =
          (r.workspace_id,r.situation_id,r.relationship_id)";
-const SCOPED_DERIVATION: &str = "r.relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
+const SCOPED_DERIVATION: &str =
+    "r.relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
     AND r.subject_representation_id IS NOT NULL AND r.object_representation_id IS NOT NULL";
 
 fn decode_relationship(row: sqlx::postgres::PgRow) -> Result<SelectedRelationship, WorkbenchError> {
@@ -233,7 +234,11 @@ async fn chosen_relationships(
     }
     let mut unavailable = Vec::new();
     records.retain(|record| {
-        if record.available_on.as_deref().is_some_and(|day| day > known_through) {
+        if record
+            .available_on
+            .as_deref()
+            .is_some_and(|day| day > known_through)
+        {
             unavailable.push(record.relationship_id);
             false
         } else {

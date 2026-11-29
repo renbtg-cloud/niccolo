@@ -333,14 +333,22 @@ pub async fn lineage(
         .await?
         .ok_or(WorkbenchError::Invisible)?;
     let paths = correction_history::paths(
-        &mut tx, correction_history::Stream::EventOrder, workspace, situation, report, cutoff,
+        &mut tx,
+        correction_history::Stream::EventOrder,
+        workspace,
+        situation,
+        report,
+        cutoff,
     )
     .await?;
     let terminal_withdrawal = if let Some(terminal) = paths.terminal(report) {
         withdrawal(&mut tx, workspace, situation, terminal, cutoff)
             .await?
             .filter(|entry| entry.replacement_report_id.is_none())
-            .map(|withdrawal| TerminalWithdrawal { report_id: terminal, withdrawal })
+            .map(|withdrawal| TerminalWithdrawal {
+                report_id: terminal,
+                withdrawal,
+            })
     } else {
         None
     };

@@ -109,7 +109,10 @@ impl model_adapter::ReasoningModel for HypothesisInventingModel {
                         "rationale":"Plausibility does not grant authorship."
                     }]}
                 }),
-                "ASSESS_CONTEXT" | "CHECK_ASSUMPTIONS" | "CHECK_ALTERNATIVES" | "PROPOSE_CLARIFICATION" => json!({
+                "ASSESS_CONTEXT"
+                | "CHECK_ASSUMPTIONS"
+                | "CHECK_ALTERNATIVES"
+                | "PROPOSE_CLARIFICATION" => json!({
                     "purpose":request.purpose,
                     "status":"ok",
                     "niccolo_update":{}
@@ -779,33 +782,65 @@ async fn review_hides_deferred_and_completed_source_requests_until_reopened() {
     };
     let request_id = Uuid::new_v4();
     authz::with_auth_digest("test-digest".into(), async {
-        human_handoff::propose_source_request(&app, scope, &SourceRequestInput {
-            request_id,
-            text: "Look for the original exchange".into(),
-            source_kind: "message".into(),
-            rationale: "It may establish the order of events".into(),
-            proposed_by: s.principal,
-        }).await.unwrap();
+        human_handoff::propose_source_request(
+            &app,
+            scope,
+            &SourceRequestInput {
+                request_id,
+                text: "Look for the original exchange".into(),
+                source_kind: "message".into(),
+                rationale: "It may establish the order of events".into(),
+                proposed_by: s.principal,
+            },
+        )
+        .await
+        .unwrap();
         for (state, live, reasoning) in [
             ("DEFERRED", false, true),
             ("REOPENED", true, true),
             ("ACCEPTED", true, true),
             ("COMPLETED", false, false),
         ] {
-            human_handoff::append_source_request_event(&app, scope, request_id, &SourceRequestEvent {
-                event_id: Uuid::new_v4(),
-                kind: state.into(),
-                note: "User decision".into(),
-                recorded_by: s.principal,
-            }).await.unwrap();
-            let dashboard = niccolo_evidence::bff_dashboard::get(&app, scope, None).await.unwrap();
-            assert_eq!(dashboard.proactive.leads.iter().any(|lead| lead.id == request_id), live);
+            human_handoff::append_source_request_event(
+                &app,
+                scope,
+                request_id,
+                &SourceRequestEvent {
+                    event_id: Uuid::new_v4(),
+                    kind: state.into(),
+                    note: "User decision".into(),
+                    recorded_by: s.principal,
+                },
+            )
+            .await
+            .unwrap();
+            let dashboard = niccolo_evidence::bff_dashboard::get(&app, scope, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                dashboard
+                    .proactive
+                    .leads
+                    .iter()
+                    .any(|lead| lead.id == request_id),
+                live
+            );
             let packet = reasoning_packet::build(&app, scope).await.unwrap();
-            assert_eq!(packet.proactive_leads.leads.iter().any(|lead| lead.id == request_id), reasoning);
-            let signals = agentic_policy::signals(&app, s.workspace, s.situation, s.analysis).await.unwrap();
+            assert_eq!(
+                packet
+                    .proactive_leads
+                    .leads
+                    .iter()
+                    .any(|lead| lead.id == request_id),
+                reasoning
+            );
+            let signals = agentic_policy::signals(&app, s.workspace, s.situation, s.analysis)
+                .await
+                .unwrap();
             assert_eq!(signals.source_requests > 0, state != "COMPLETED");
         }
-    }).await;
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -1274,7 +1309,7 @@ async fn v1281_v1320_model_reported_context_usage_rejects_non_frozen_contributio
         }],
         evidence_gaps: vec![],
         clarifications: vec![],
-            source_queries: vec![],
+        source_queries: vec![],
     };
     let result = authz::with_auth_digest("test-digest".into(), async {
         niccolo_evidence::reasoning_updates::apply(&app, scope, s.principal, &invalid).await
@@ -1329,7 +1364,7 @@ async fn candidate_interpretation_replay_conflict_preserves_original_non_fact_st
         assumptions: vec![],
         evidence_gaps: vec![],
         clarifications: vec![],
-            source_queries: vec![],
+        source_queries: vec![],
     };
     authz::with_auth_digest("test-digest".into(), async {
         let applied =

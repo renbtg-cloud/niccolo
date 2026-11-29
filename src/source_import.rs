@@ -200,15 +200,20 @@ fn looks_like_datetime(dt: &str, legacy: bool) -> bool {
         return false;
     };
     if seconds.is_some_and(|seconds| {
-        legacy || seconds.len() != 2
+        legacy
+            || seconds.len() != 2
             || !seconds.bytes().all(|byte| byte.is_ascii_digit())
             || seconds.parse::<u8>().map_or(true, |value| value >= 60)
     }) {
         return false;
     }
-    if ![day, month, year, hour, minute].iter().all(|v| {
-        !v.is_empty() && v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit())
-    }) || hour.len() != 2 || minute.len() != 2 || year.len() < 2 {
+    if ![day, month, year, hour, minute]
+        .iter()
+        .all(|v| !v.is_empty() && v.len() <= 4 && v.bytes().all(|b| b.is_ascii_digit()))
+        || hour.len() != 2
+        || minute.len() != 2
+        || year.len() < 2
+    {
         return false;
     }
     let (Ok(day), Ok(month), Ok(year), Ok(hour), Ok(minute)) = (

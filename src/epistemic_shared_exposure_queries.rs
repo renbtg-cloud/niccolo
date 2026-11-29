@@ -134,7 +134,9 @@ pub async fn next_checks(
                 Disposition::ExposureWithdrawnAtCutoff => {
                     Some(FollowUp::CheckReplacementExposure {
                         witness_actor_id,
-                        replacement_record_id: review.exposure_withdrawal.as_ref()
+                        replacement_record_id: review
+                            .exposure_withdrawal
+                            .as_ref()
                             .and_then(|entry| entry.replacement_record_id),
                     })
                 }
@@ -172,7 +174,10 @@ pub async fn next_checks(
     );
     if !comparison.circular_artifact_relationship_ids.is_empty() {
         checks.push(FollowUp::CheckCircularDerivation {
-            relationship_ids: comparison.circular_artifact_relationship_ids.into_iter().collect(),
+            relationship_ids: comparison
+                .circular_artifact_relationship_ids
+                .into_iter()
+                .collect(),
         });
     }
     Ok(NextChecks { checks })

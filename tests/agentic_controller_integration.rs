@@ -3,13 +3,16 @@ use niccolo_evidence::{
     agentic_controller::{self, StepInput},
     agentic_runtime,
     bff_operations::{self, NewOperation, OperationScope},
-    model_adapter::{self, InvocationPolicy, InvocationScope, ModelError, ModelFuture, ModelRequest, ModelResponse, ReasoningModel},
     model_adapter::DeterministicModel,
+    model_adapter::{
+        self, InvocationPolicy, InvocationScope, ModelError, ModelFuture, ModelRequest,
+        ModelResponse, ReasoningModel,
+    },
     operation_budget::{self, BudgetError},
 };
 use serde_json::json;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use sqlx::{PgPool, postgres::PgPoolOptions};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use uuid::Uuid;
 #[derive(Clone, Copy)]
 struct Seed {
@@ -96,11 +99,7 @@ fn step(id: Uuid, n: i32, kind: &str, human: bool, deps: Vec<Uuid>) -> StepInput
         depends_on: deps,
     }
 }
-async fn last_step_event(
-    admin: &PgPool,
-    scope: OperationScope,
-    step_id: Uuid,
-) -> (String, String) {
+async fn last_step_event(admin: &PgPool, scope: OperationScope, step_id: Uuid) -> (String, String) {
     sqlx::query_as(
         "SELECT event_kind,note FROM niccolo.agentic_step_events
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3 AND step_id=$4
@@ -123,8 +122,12 @@ struct ReportedUsageModel {
 }
 
 impl ReasoningModel for ReportedUsageModel {
-    fn provider(&self) -> &str { "over-budget-fixture" }
-    fn model(&self) -> &str { "static-response" }
+    fn provider(&self) -> &str {
+        "over-budget-fixture"
+    }
+    fn model(&self) -> &str {
+        "static-response"
+    }
     fn invoke<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
@@ -142,8 +145,12 @@ impl ReasoningModel for ReportedUsageModel {
 
 struct NoUsageModel;
 impl ReasoningModel for NoUsageModel {
-    fn provider(&self) -> &str { "usage-omitting-fixture" }
-    fn model(&self) -> &str { "static-response" }
+    fn provider(&self) -> &str {
+        "usage-omitting-fixture"
+    }
+    fn model(&self) -> &str {
+        "static-response"
+    }
     fn invoke<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
         Box::pin(async {
             Ok(ModelResponse {
@@ -165,14 +172,20 @@ async fn successful_model_call_without_usage_is_flagged_as_unaccounted() {
     let scope = op(&app, s, 10).await;
     let step_id = Uuid::new_v4();
     let (revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal,
+        &app,
+        scope,
+        s.principal,
         &[step(step_id, 1, "SYNTHESIZE", false, vec![])],
     )
     .await
     .unwrap();
     model_adapter::invoke_recorded(
         &app,
-        InvocationScope { operation: scope, plan_revision: revision, step_id },
+        InvocationScope {
+            operation: scope,
+            plan_revision: revision,
+            step_id,
+        },
         s.principal,
         &NoUsageModel,
         &ModelRequest {
@@ -215,7 +228,10 @@ async fn assert_invalid_provider_attribution(effective_model: &'static str) {
             .is_err()
     );
     assert_eq!(model.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(bff_operations::get(&app, scope).await.unwrap().state, "FAILED");
+    assert_eq!(
+        bff_operations::get(&app, scope).await.unwrap().state,
+        "FAILED"
+    );
     let (status, effective_model): (String, Option<String>) = sqlx::query_as(
         "SELECT status,effective_model FROM niccolo.model_invocations
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
@@ -239,8 +255,12 @@ async fn malformed_provider_response_retains_reported_token_usage() {
     struct MalformedProvider;
 
     impl ReasoningModel for MalformedProvider {
-        fn provider(&self) -> &str { "fixture" }
-        fn model(&self) -> &str { "malformed" }
+        fn provider(&self) -> &str {
+            "fixture"
+        }
+        fn model(&self) -> &str {
+            "malformed"
+        }
 
         fn invoke<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
             Box::pin(async {
@@ -258,8 +278,13 @@ async fn malformed_provider_response_retains_reported_token_usage() {
     let scope = op(&app, s, 10).await;
     let step_id = Uuid::new_v4();
     let (plan_revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
-    ).await.unwrap();
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
+    )
+    .await
+    .unwrap();
     let request = ModelRequest {
         purpose: "INSPECT_SOURCES".into(),
         input: json!({}),
@@ -267,19 +292,31 @@ async fn malformed_provider_response_retains_reported_token_usage() {
     };
     let result = model_adapter::invoke_recorded_with_policy(
         &app,
-        InvocationScope { operation: scope, plan_revision, step_id },
+        InvocationScope {
+            operation: scope,
+            plan_revision,
+            step_id,
+        },
         s.principal,
         &MalformedProvider,
         &request,
-        InvocationPolicy { max_attempts: 3, ..Default::default() },
-    ).await;
+        InvocationPolicy {
+            max_attempts: 3,
+            ..Default::default()
+        },
+    )
+    .await;
     assert!(matches!(result, Err(ModelError::InvalidResponse { .. })));
     let row: (String, i32) = sqlx::query_as(
         "SELECT status,attempt_count FROM niccolo.model_invocations
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation)
-    .fetch_one(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
     assert_eq!(row, ("FAILED".into(), 1));
     let budget = operation_budget::view(&app, scope).await.unwrap();
     assert_eq!(budget.used_total_tokens, 25);
@@ -362,7 +399,11 @@ async fn model_token_budget_breach_is_not_retried_or_misreported() {
     };
     let result = model_adapter::invoke_recorded_with_policy(
         &app,
-        InvocationScope { operation: scope, plan_revision: revision, step_id },
+        InvocationScope {
+            operation: scope,
+            plan_revision: revision,
+            step_id,
+        },
         s.principal,
         &model,
         &ModelRequest {
@@ -370,7 +411,11 @@ async fn model_token_budget_breach_is_not_retried_or_misreported() {
             input: json!({}),
             output_contract: json!({}),
         },
-        InvocationPolicy { timeout_ms: 5_000, max_attempts: 4, max_total_tokens: Some(100) },
+        InvocationPolicy {
+            timeout_ms: 5_000,
+            max_attempts: 4,
+            max_total_tokens: Some(100),
+        },
     )
     .await;
     assert!(matches!(result, Err(ModelError::Budget)));
@@ -458,7 +503,10 @@ async fn runtime_rejects_a_response_over_the_remaining_operation_budget() {
     assert_eq!(budget.stop_reasons, ["TOKEN_LIMIT"]);
     assert_eq!(
         last_step_event(&admin, scope, second).await,
-        ("FAILED".into(), "model reported usage above the remaining operation token allowance".into())
+        (
+            "FAILED".into(),
+            "model reported usage above the remaining operation token allowance".into()
+        )
     );
 }
 
@@ -484,9 +532,14 @@ async fn oversized_provider_diagnostic_does_not_strand_the_worker_operation() {
     let s = seed(&admin).await;
     let scope = op(&app, s, 32).await;
     assert!(
-        niccolo_evidence::bff_executor::execute(&app, scope, s.principal, &ExcessiveDiagnosticModel)
-            .await
-            .is_err()
+        niccolo_evidence::bff_executor::execute(
+            &app,
+            scope,
+            s.principal,
+            &ExcessiveDiagnosticModel
+        )
+        .await
+        .is_err()
     );
     let view = bff_operations::get(&app, scope).await.unwrap();
     assert_eq!(view.state, "FAILED");
@@ -553,7 +606,10 @@ async fn late_provider_response_does_not_publish_after_invocation_recovery() {
     let scope = op(&app, s, 10).await;
     let step_id = Uuid::new_v4();
     let (revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
     )
     .await
     .unwrap();
@@ -577,10 +633,9 @@ async fn late_provider_response_does_not_publish_after_invocation_recovery() {
                 .execute(&admin)
                 .await
                 .unwrap();
-                let view =
-                    agentic_controller::recover_stale_started(&app, scope, s.principal, 120)
-                        .await
-                        .unwrap();
+                let view = agentic_controller::recover_stale_started(&app, scope, s.principal, 120)
+                    .await
+                    .unwrap();
                 assert_eq!(view.ready_step_ids, [step_id]);
                 model.release.notify_one();
             },
@@ -590,7 +645,9 @@ async fn late_provider_response_does_not_publish_after_invocation_recovery() {
     .unwrap();
     assert!(matches!(
         result,
-        Err(agentic_runtime::RuntimeError::Model(ModelError::InvocationNoLongerActive))
+        Err(agentic_runtime::RuntimeError::Model(
+            ModelError::InvocationNoLongerActive
+        ))
     ));
     let (status, code, response, attribution): (String, String, Option<String>, Option<String>) =
         sqlx::query_as(
@@ -603,7 +660,10 @@ async fn late_provider_response_does_not_publish_after_invocation_recovery() {
         .fetch_one(&admin)
         .await
         .unwrap();
-    assert_eq!((status.as_str(), code.as_str()), ("FAILED", "RECOVERY_STALE"));
+    assert_eq!(
+        (status.as_str(), code.as_str()),
+        ("FAILED", "RECOVERY_STALE")
+    );
     assert_eq!((response, attribution), (None, None));
     let view = agentic_controller::view(&app, scope).await.unwrap();
     assert_eq!(view.ready_step_ids, [step_id]);
@@ -628,16 +688,18 @@ async fn superseded_plan_does_not_retry_after_provider_failure() {
 async fn operation_deadline_caps_provider_attempts_and_prevents_retries() {
     let (admin, app) = pools().await;
     let s = seed(&admin).await;
-    let deadline: String = sqlx::query_scalar(
-        "SELECT (clock_timestamp() + interval '2 seconds')::text",
-    )
-    .fetch_one(&admin)
-    .await
-    .unwrap();
+    let deadline: String =
+        sqlx::query_scalar("SELECT (clock_timestamp() + interval '2 seconds')::text")
+            .fetch_one(&admin)
+            .await
+            .unwrap();
     let scope = op_with_deadline(&app, s, 10, Some(deadline)).await;
     let step_id = Uuid::new_v4();
     let (plan_revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
     )
     .await
     .unwrap();
@@ -651,23 +713,37 @@ async fn operation_deadline_caps_provider_attempts_and_prevents_retries() {
         std::time::Duration::from_secs(5),
         model_adapter::invoke_recorded_with_policy(
             &app,
-            InvocationScope { operation: scope, plan_revision, step_id },
+            InvocationScope {
+                operation: scope,
+                plan_revision,
+                step_id,
+            },
             s.principal,
             &model,
             &request,
-            InvocationPolicy { max_attempts: 2, ..Default::default() },
+            InvocationPolicy {
+                max_attempts: 2,
+                ..Default::default()
+            },
         ),
     )
     .await
     .expect("provider attempt must respect the operation deadline");
-    assert!(matches!(result, Err(ModelError::Timeout | ModelError::Deadline)));
+    assert!(matches!(
+        result,
+        Err(ModelError::Timeout | ModelError::Deadline)
+    ));
     assert_eq!(model.calls.load(Ordering::SeqCst), 1);
     let row: (String, i32) = sqlx::query_as(
         "SELECT error_code,attempt_count FROM niccolo.model_invocations
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation)
-    .fetch_one(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
     assert_eq!(row, ("TIMEOUT".into(), 1));
 }
 
@@ -684,14 +760,22 @@ async fn assert_retry_stops(interruption: RetryInterruption) {
     let scope = op(&app, s, 10).await;
     let step_id = Uuid::new_v4();
     let (plan_revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
     )
     .await
     .unwrap();
     if !matches!(interruption, RetryInterruption::Replan) {
-        agentic_controller::start_step(&app, scope, step_id, s.principal).await.unwrap();
+        agentic_controller::start_step(&app, scope, step_id, s.principal)
+            .await
+            .unwrap();
     }
-    let model = GatedResponseModel { fail: true, ..Default::default() };
+    let model = GatedResponseModel {
+        fail: true,
+        ..Default::default()
+    };
     let request = ModelRequest {
         purpose: "INSPECT_SOURCES".into(),
         input: json!({}),
@@ -701,11 +785,18 @@ async fn assert_retry_stops(interruption: RetryInterruption) {
         tokio::join!(
             model_adapter::invoke_recorded_with_policy(
                 &app,
-                InvocationScope { operation: scope, plan_revision, step_id },
+                InvocationScope {
+                    operation: scope,
+                    plan_revision,
+                    step_id
+                },
                 s.principal,
                 &model,
                 &request,
-                InvocationPolicy { max_attempts: 2, ..Default::default() },
+                InvocationPolicy {
+                    max_attempts: 2,
+                    ..Default::default()
+                },
             ),
             async {
                 model.started.notified().await;
@@ -717,10 +808,17 @@ async fn assert_retry_stops(interruption: RetryInterruption) {
                              WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3
                                AND plan_revision=$4 AND step_id=$5 AND event_kind='STARTED'",
                         )
-                        .bind(s.workspace).bind(s.situation).bind(scope.operation)
-                        .bind(plan_revision).bind(step_id).execute(&admin).await.unwrap();
+                        .bind(s.workspace)
+                        .bind(s.situation)
+                        .bind(scope.operation)
+                        .bind(plan_revision)
+                        .bind(step_id)
+                        .execute(&admin)
+                        .await
+                        .unwrap();
                         agentic_controller::recover_stale_started(&app, scope, s.principal, 120)
-                            .await.unwrap();
+                            .await
+                            .unwrap();
                     }
                     RetryInterruption::Cancellation => {
                         let op = bff_operations::get(&app, scope).await.unwrap();
@@ -753,8 +851,12 @@ async fn assert_retry_stops(interruption: RetryInterruption) {
             "SELECT status FROM niccolo.model_invocations
              WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
         )
-        .bind(s.workspace).bind(s.situation).bind(scope.operation)
-        .fetch_one(&admin).await.unwrap();
+        .bind(s.workspace)
+        .bind(s.situation)
+        .bind(scope.operation)
+        .fetch_one(&admin)
+        .await
+        .unwrap();
         assert_eq!(status, "FAILED");
     }
     assert_eq!(model.calls.load(Ordering::SeqCst), 1);
@@ -768,9 +870,11 @@ async fn superseded_plan_cannot_reserve_a_model_invocation() {
     let step_id = Uuid::new_v4();
     let steps = [step(step_id, 1, "INSPECT_SOURCES", false, vec![])];
     let (old, _) = agentic_controller::create_plan(&app, scope, s.principal, &steps)
-        .await.unwrap();
+        .await
+        .unwrap();
     let (current, _) = agentic_controller::create_plan(&app, scope, s.principal, &steps)
-        .await.unwrap();
+        .await
+        .unwrap();
     let model = ReportedUsageModel {
         calls: AtomicUsize::new(0),
         prompt_tokens: 2,
@@ -783,18 +887,41 @@ async fn superseded_plan_cannot_reserve_a_model_invocation() {
         output_contract: json!({}),
     };
     let stale = model_adapter::invoke_recorded(
-        &app, InvocationScope { operation: scope, plan_revision: old, step_id },
-        s.principal, &model, &request,
-    ).await;
+        &app,
+        InvocationScope {
+            operation: scope,
+            plan_revision: old,
+            step_id,
+        },
+        s.principal,
+        &model,
+        &request,
+    )
+    .await;
     assert!(matches!(stale, Err(ModelError::InvocationNoLongerActive)));
     assert_eq!(model.calls.load(Ordering::SeqCst), 0);
     let current = model_adapter::invoke_recorded(
-        &app, InvocationScope { operation: scope, plan_revision: current, step_id },
-        s.principal, &model, &request,
-    ).await.unwrap();
+        &app,
+        InvocationScope {
+            operation: scope,
+            plan_revision: current,
+            step_id,
+        },
+        s.principal,
+        &model,
+        &request,
+    )
+    .await
+    .unwrap();
     assert_eq!(current.status, "SUCCEEDED");
     assert_eq!(model.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(operation_budget::view(&app, scope).await.unwrap().used_invocations, 1);
+    assert_eq!(
+        operation_budget::view(&app, scope)
+            .await
+            .unwrap()
+            .used_invocations,
+        1
+    );
 }
 
 #[tokio::test]
@@ -804,7 +931,10 @@ async fn expired_operation_cannot_reserve_a_model_invocation() {
     let scope = op_with_deadline(&app, s, 10, Some("-infinity".into())).await;
     let step_id = Uuid::new_v4();
     let (plan_revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
     )
     .await
     .unwrap();
@@ -816,7 +946,11 @@ async fn expired_operation_cannot_reserve_a_model_invocation() {
     };
     let result = model_adapter::invoke_recorded(
         &app,
-        InvocationScope { operation: scope, plan_revision, step_id },
+        InvocationScope {
+            operation: scope,
+            plan_revision,
+            step_id,
+        },
         s.principal,
         &model,
         &ModelRequest {
@@ -828,7 +962,13 @@ async fn expired_operation_cannot_reserve_a_model_invocation() {
     .await;
     assert!(matches!(result, Err(ModelError::Deadline)));
     assert_eq!(model.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(operation_budget::view(&app, scope).await.unwrap().used_invocations, 0);
+    assert_eq!(
+        operation_budget::view(&app, scope)
+            .await
+            .unwrap()
+            .used_invocations,
+        0
+    );
 }
 
 #[tokio::test]
@@ -838,8 +978,13 @@ async fn closed_operation_cannot_reserve_a_new_model_invocation() {
     let scope = op(&app, s, 10).await;
     let step_id = Uuid::new_v4();
     let (plan_revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
-    ).await.unwrap();
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "INSPECT_SOURCES", false, vec![])],
+    )
+    .await
+    .unwrap();
     let op = bff_operations::get(&app, scope).await.unwrap();
     bff_operations::cancel(&app, scope, op.state_version, s.principal, "stop")
         .await
@@ -852,7 +997,11 @@ async fn closed_operation_cannot_reserve_a_new_model_invocation() {
     };
     let result = model_adapter::invoke_recorded(
         &app,
-        InvocationScope { operation: scope, plan_revision, step_id },
+        InvocationScope {
+            operation: scope,
+            plan_revision,
+            step_id,
+        },
         s.principal,
         &model,
         &ModelRequest {
@@ -860,10 +1009,17 @@ async fn closed_operation_cannot_reserve_a_new_model_invocation() {
             input: json!({}),
             output_contract: json!({}),
         },
-    ).await;
+    )
+    .await;
     assert!(matches!(result, Err(ModelError::InvocationNoLongerActive)));
     assert_eq!(model.calls.load(Ordering::SeqCst), 0);
-    assert_eq!(operation_budget::view(&app, scope).await.unwrap().used_invocations, 0);
+    assert_eq!(
+        operation_budget::view(&app, scope)
+            .await
+            .unwrap()
+            .used_invocations,
+        0
+    );
 }
 
 #[tokio::test]
@@ -873,8 +1029,13 @@ async fn runtime_skips_postprocessing_when_model_returns_after_cancellation() {
     let scope = op(&app, s, 10).await;
     let step_id = Uuid::new_v4();
     agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(step_id, 1, "SYNTHESIZE", false, vec![])],
-    ).await.unwrap();
+        &app,
+        scope,
+        s.principal,
+        &[step(step_id, 1, "SYNTHESIZE", false, vec![])],
+    )
+    .await
+    .unwrap();
     let model = GatedResponseModel::default();
     let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         tokio::join!(
@@ -888,7 +1049,9 @@ async fn runtime_skips_postprocessing_when_model_returns_after_cancellation() {
                 model.release.notify_one();
             }
         )
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     let outcome = outcome.unwrap();
     assert_eq!(outcome.state, "CANCELLED");
     assert!(outcome.terminal);
@@ -957,9 +1120,8 @@ async fn runtime_bounds_model_wait_by_the_operation_deadline() {
     .await
     .unwrap();
     let model = PendingModel::default();
-    let (result, pending_budget) = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        async {
+    let (result, pending_budget) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
             tokio::join!(
                 agentic_runtime::run_until_boundary(&app, scope, s.principal, &model),
                 async {
@@ -967,10 +1129,9 @@ async fn runtime_bounds_model_wait_by_the_operation_deadline() {
                     operation_budget::view(&app, scope).await.unwrap()
                 },
             )
-        },
-    )
-    .await
-    .expect("the operation deadline should bound the model wait");
+        })
+        .await
+        .expect("the operation deadline should bound the model wait");
     assert_eq!(pending_budget.used_invocations, 1);
     assert_eq!(pending_budget.unreported_token_usage_invocations, 1);
     assert!(!pending_budget.token_usage_complete);
@@ -1055,10 +1216,22 @@ async fn dense_plan_roundtrips_all_dependencies_and_ready_steps() {
     let s = seed(&admin).await;
     let scope = op(&app, s, 64).await;
     let ids: Vec<_> = (0..64).map(|_| Uuid::new_v4()).collect();
-    let steps: Vec<_> = ids.iter().enumerate().map(|(index, &id)| {
-        step(id, (index + 1) as i32, "CHECK_ASSUMPTIONS", false, ids[..index].to_vec())
-    }).collect();
-    agentic_controller::create_plan(&app, scope, s.principal, &steps).await.unwrap();
+    let steps: Vec<_> = ids
+        .iter()
+        .enumerate()
+        .map(|(index, &id)| {
+            step(
+                id,
+                (index + 1) as i32,
+                "CHECK_ASSUMPTIONS",
+                false,
+                ids[..index].to_vec(),
+            )
+        })
+        .collect();
+    agentic_controller::create_plan(&app, scope, s.principal, &steps)
+        .await
+        .unwrap();
     let view = agentic_controller::view(&app, scope).await.unwrap();
     assert_eq!(view.steps.len(), ids.len());
     assert_eq!(view.ready_step_ids, [ids[0]]);
@@ -1069,10 +1242,19 @@ async fn dense_plan_roundtrips_all_dependencies_and_ready_steps() {
         assert_eq!(persisted.depends_on, expected);
     }
 
-    agentic_controller::start_step(&app, scope, ids[0], s.principal).await.unwrap();
+    agentic_controller::start_step(&app, scope, ids[0], s.principal)
+        .await
+        .unwrap();
     let view = agentic_controller::finish_step(
-        &app, scope, ids[0], s.principal, "SUCCEEDED", "first condition checked",
-    ).await.unwrap();
+        &app,
+        scope,
+        ids[0],
+        s.principal,
+        "SUCCEEDED",
+        "first condition checked",
+    )
+    .await
+    .unwrap();
     assert_eq!(view.ready_step_ids, [ids[1]]);
     assert_eq!(view.budget_used, 1);
 }
@@ -1087,7 +1269,13 @@ async fn equivalent_plan_edge_order_produces_the_same_digest() {
     let mut plan = vec![
         step(prerequisites[0], 1, "INSPECT_SOURCES", false, vec![]),
         step(prerequisites[1], 2, "CHECK_ASSUMPTIONS", false, vec![]),
-        step(Uuid::new_v4(), 3, "SYNTHESIZE", false, prerequisites.to_vec()),
+        step(
+            Uuid::new_v4(),
+            3,
+            "SYNTHESIZE",
+            false,
+            prerequisites.to_vec(),
+        ),
     ];
     let (_, first) = agentic_controller::create_plan(&app, scope, s.principal, &plan)
         .await
@@ -1139,8 +1327,12 @@ async fn an_active_step_prevents_replacement_until_its_outcome_is_recorded() {
     let id = Uuid::new_v4();
     let original = [step(id, 1, "INSPECT_SOURCES", false, vec![])];
     let replacement = [step(id, 1, "CHECK_ASSUMPTIONS", false, vec![])];
-    agentic_controller::create_plan(&app, scope, s.principal, &original).await.unwrap();
-    agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+    agentic_controller::create_plan(&app, scope, s.principal, &original)
+        .await
+        .unwrap();
+    agentic_controller::start_step(&app, scope, id, s.principal)
+        .await
+        .unwrap();
     assert!(matches!(
         agentic_controller::create_plan(&app, scope, s.principal, &replacement).await,
         Err(agentic_controller::ControllerError::StateConflict)
@@ -1151,8 +1343,9 @@ async fn an_active_step_prevents_replacement_until_its_outcome_is_recorded() {
     agentic_controller::finish_step(&app, scope, id, s.principal, "SUCCEEDED", "completed")
         .await
         .unwrap();
-    let (revision, _) =
-        agentic_controller::create_plan(&app, scope, s.principal, &replacement).await.unwrap();
+    let (revision, _) = agentic_controller::create_plan(&app, scope, s.principal, &replacement)
+        .await
+        .unwrap();
     assert_eq!(revision, 2);
 }
 
@@ -1182,7 +1375,8 @@ async fn cancelled_operation_cannot_acquire_a_new_plan() {
     ));
     let model = DeterministicModel::new("fixture", "unused").unwrap();
     let outcome = agentic_runtime::run_until_boundary(&app, scope, s.principal, &model)
-        .await.unwrap();
+        .await
+        .unwrap();
     assert!(outcome.terminal);
     assert_eq!(outcome.state, "CANCELLED");
     assert_eq!(outcome.completed_steps, 0);
@@ -1196,17 +1390,33 @@ async fn concurrent_followups_from_one_completed_plan_share_one_revision() {
     let id = Uuid::new_v4();
     let initial = [step(id, 1, "INSPECT_SOURCES", false, vec![])];
     let (revision, _) = agentic_controller::create_plan(&app, scope, s.principal, &initial)
-        .await.unwrap();
-    agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+        .await
+        .unwrap();
+    agentic_controller::start_step(&app, scope, id, s.principal)
+        .await
+        .unwrap();
     agentic_controller::finish_step(&app, scope, id, s.principal, "SUCCEEDED", "done")
-        .await.unwrap();
-    let followup = [step(Uuid::new_v4(), 1, "REQUEST_HUMAN_DECISION", true, vec![])];
+        .await
+        .unwrap();
+    let followup = [step(
+        Uuid::new_v4(),
+        1,
+        "REQUEST_HUMAN_DECISION",
+        true,
+        vec![],
+    )];
     let (first, second) = tokio::join!(
         agentic_controller::append_followup_plan(&app, scope, s.principal, &followup, revision),
         agentic_controller::append_followup_plan(&app, scope, s.principal, &followup, revision),
     );
     assert_ne!(first.unwrap(), second.unwrap());
-    assert_eq!(agentic_controller::view(&app, scope).await.unwrap().plan_revision, 2);
+    assert_eq!(
+        agentic_controller::view(&app, scope)
+            .await
+            .unwrap()
+            .plan_revision,
+        2
+    );
 }
 
 #[tokio::test]
@@ -1217,25 +1427,45 @@ async fn superseded_plan_cannot_complete_the_operation() {
     let id = Uuid::new_v4();
     let steps = [step(id, 1, "INSPECT_SOURCES", false, vec![])];
     let (old, _) = agentic_controller::create_plan(&app, scope, s.principal, &steps)
-        .await.unwrap();
-    agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+        .await
+        .unwrap();
+    agentic_controller::start_step(&app, scope, id, s.principal)
+        .await
+        .unwrap();
     agentic_controller::finish_step(&app, scope, id, s.principal, "SUCCEEDED", "done")
-        .await.unwrap();
+        .await
+        .unwrap();
     let (current, _) = agentic_controller::create_plan(&app, scope, s.principal, &steps)
-        .await.unwrap();
+        .await
+        .unwrap();
     let result = json!({"plan_revision": old});
-    assert!(!agentic_controller::complete_plan(&app, scope, s.principal, old, &result)
-        .await.unwrap());
-    assert!(!agentic_controller::complete_plan(&app, scope, s.principal, current, &result)
-        .await.unwrap());
-    assert_eq!(bff_operations::get(&app, scope).await.unwrap().state, "RUNNING");
+    assert!(
+        !agentic_controller::complete_plan(&app, scope, s.principal, old, &result)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !agentic_controller::complete_plan(&app, scope, s.principal, current, &result)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        bff_operations::get(&app, scope).await.unwrap().state,
+        "RUNNING"
+    );
 
-    agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+    agentic_controller::start_step(&app, scope, id, s.principal)
+        .await
+        .unwrap();
     agentic_controller::finish_step(&app, scope, id, s.principal, "SUCCEEDED", "done")
-        .await.unwrap();
+        .await
+        .unwrap();
     let result = json!({"plan_revision": current});
-    assert!(agentic_controller::complete_plan(&app, scope, s.principal, current, &result)
-        .await.unwrap());
+    assert!(
+        agentic_controller::complete_plan(&app, scope, s.principal, current, &result)
+            .await
+            .unwrap()
+    );
     let operation = bff_operations::get(&app, scope).await.unwrap();
     assert_eq!(operation.state, "SUCCEEDED");
     assert_eq!(operation.result, Some(result));
@@ -1248,12 +1478,18 @@ async fn stale_plan_selection_cannot_start_a_reused_step_id() {
     let scope = op(&app, s, 10).await;
     let id = Uuid::new_v4();
     let (old, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(id, 1, "INSPECT_SOURCES", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(id, 1, "INSPECT_SOURCES", false, vec![])],
     )
     .await
     .unwrap();
     let (current, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(id, 1, "CHECK_ASSUMPTIONS", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(id, 1, "CHECK_ASSUMPTIONS", false, vec![])],
     )
     .await
     .unwrap();
@@ -1261,7 +1497,13 @@ async fn stale_plan_selection_cannot_start_a_reused_step_id() {
         agentic_controller::start_step_at_revision(&app, scope, id, s.principal, old).await,
         Err(agentic_controller::ControllerError::PlanChanged)
     ));
-    assert_eq!(agentic_controller::view(&app, scope).await.unwrap().budget_used, 0);
+    assert_eq!(
+        agentic_controller::view(&app, scope)
+            .await
+            .unwrap()
+            .budget_used,
+        0
+    );
     let view = agentic_controller::start_step_at_revision(&app, scope, id, s.principal, current)
         .await
         .unwrap();
@@ -1276,7 +1518,10 @@ async fn concurrent_first_step_starts_transition_the_operation_once() {
     let scope = op(&app, s, 1).await;
     let id = Uuid::new_v4();
     agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(id, 1, "INSPECT_SOURCES", false, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(id, 1, "INSPECT_SOURCES", false, vec![])],
     )
     .await
     .unwrap();
@@ -1286,12 +1531,21 @@ async fn concurrent_first_step_starts_transition_the_operation_once() {
     );
     assert!(matches!(
         (a, b),
-        (Ok(_), Err(agentic_controller::ControllerError::BudgetExhausted))
-            | (Err(agentic_controller::ControllerError::BudgetExhausted), Ok(_))
+        (
+            Ok(_),
+            Err(agentic_controller::ControllerError::BudgetExhausted)
+        ) | (
+            Err(agentic_controller::ControllerError::BudgetExhausted),
+            Ok(_)
+        )
     ));
     let events = bff_operations::events(&app, scope, 0, 20).await.unwrap();
     assert_eq!(
-        events.events.iter().map(|event| event.kind.as_str()).collect::<Vec<_>>(),
+        events
+            .events
+            .iter()
+            .map(|event| event.kind.as_str())
+            .collect::<Vec<_>>(),
         ["QUEUED", "RUNNING"]
     );
     let current = agentic_controller::view(&app, scope).await.unwrap();
@@ -1332,13 +1586,22 @@ async fn concurrent_step_starts_share_one_plan_budget_and_do_not_start_twice() {
             other => panic!("expected one successful start, got {other:?}"),
         };
         if distinct_steps {
-            assert!(matches!(err, agentic_controller::ControllerError::BudgetExhausted));
+            assert!(matches!(
+                err,
+                agentic_controller::ControllerError::BudgetExhausted
+            ));
         } else {
             assert!(matches!(err, agentic_controller::ControllerError::NotReady));
         }
         let view = agentic_controller::view(&app, scope).await.unwrap();
         assert_eq!(view.budget_used, 1);
-        assert_eq!(view.steps.iter().filter(|step| step.state == "STARTED").count(), 1);
+        assert_eq!(
+            view.steps
+                .iter()
+                .filter(|step| step.state == "STARTED")
+                .count(),
+            1
+        );
     }
 }
 
@@ -1362,13 +1625,26 @@ async fn concurrent_step_finishes_record_one_outcome() {
     for invalid in ["invalid\0note".to_owned(), "á".repeat(4097)] {
         assert!(matches!(
             agentic_controller::finish_step(
-                &app, scope, step_id, s.principal, "SUCCEEDED", &invalid,
-            ).await,
+                &app,
+                scope,
+                step_id,
+                s.principal,
+                "SUCCEEDED",
+                &invalid,
+            )
+            .await,
             Err(agentic_controller::ControllerError::Invalid)
         ));
     }
     let (success, failure) = tokio::join!(
-        agentic_controller::finish_step(&app, scope, step_id, s.principal, "SUCCEEDED", "completed"),
+        agentic_controller::finish_step(
+            &app,
+            scope,
+            step_id,
+            s.principal,
+            "SUCCEEDED",
+            "completed"
+        ),
         agentic_controller::finish_step(&app, scope, step_id, s.principal, "FAILED", "failed"),
     );
     let outcome = match (success, failure) {
@@ -1439,10 +1715,7 @@ async fn v211_v214_plan_is_versioned_hashed_and_rejects_cycles() {
     );
     let mut invalid_label = step(y, 2, "SYNTHESIZE", false, vec![x]);
     invalid_label.label = "invalid\0label".into();
-    for invalid in [
-        step(y, 2, "SYNTHESIZE", false, vec![x, x]),
-        invalid_label,
-    ] {
+    for invalid in [step(y, 2, "SYNTHESIZE", false, vec![x, x]), invalid_label] {
         assert!(matches!(
             agentic_controller::create_plan(
                 &p,
@@ -1524,7 +1797,9 @@ async fn recovery_requeues_only_stale_steps_in_plan_order() {
         .await
         .unwrap();
     for id in ids {
-        agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+        agentic_controller::start_step(&app, scope, id, s.principal)
+            .await
+            .unwrap();
     }
     sqlx::query(
         "UPDATE niccolo.agentic_step_events
@@ -1532,8 +1807,14 @@ async fn recovery_requeues_only_stale_steps_in_plan_order() {
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3
            AND plan_revision=$4 AND step_id=ANY($5) AND event_kind='STARTED'",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation)
-    .bind(revision).bind(&ids[..2]).execute(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .bind(revision)
+    .bind(&ids[..2])
+    .execute(&admin)
+    .await
+    .unwrap();
     let view = agentic_controller::recover_stale_started(&app, scope, s.principal, 120)
         .await
         .unwrap();
@@ -1545,8 +1826,13 @@ async fn recovery_requeues_only_stale_steps_in_plan_order() {
            AND plan_revision=$4 AND event_kind='RETRY_READY'
          ORDER BY event_seq",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation)
-    .bind(revision).fetch_all(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .bind(revision)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
     assert_eq!(recovery_order, ids[..2]);
 }
 
@@ -1557,18 +1843,28 @@ async fn cancelled_operation_does_not_record_a_new_human_pause() {
     let scope = op(&app, s, 10).await;
     let id = Uuid::new_v4();
     agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(id, 1, "REQUEST_HUMAN_DECISION", true, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(id, 1, "REQUEST_HUMAN_DECISION", true, vec![])],
     )
     .await
     .unwrap();
-    agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+    agentic_controller::start_step(&app, scope, id, s.principal)
+        .await
+        .unwrap();
     let current = bff_operations::get(&app, scope).await.unwrap();
     bff_operations::cancel(&app, scope, current.state_version, s.principal, "cancelled")
         .await
         .unwrap();
     assert!(matches!(
         agentic_controller::finish_step(
-            &app, scope, id, s.principal, "WAITING_FOR_HUMAN", "review required",
+            &app,
+            scope,
+            id,
+            s.principal,
+            "WAITING_FOR_HUMAN",
+            "review required",
         )
         .await,
         Err(agentic_controller::ControllerError::Operation(
@@ -1591,7 +1887,10 @@ async fn cancelled_operation_does_not_record_a_new_human_pause() {
         .await
         .unwrap();
     assert_eq!(last_step_event(&admin, scope, id).await.0, "STARTED");
-    assert_eq!(bff_operations::get(&app, scope).await.unwrap().state, "CANCELLED");
+    assert_eq!(
+        bff_operations::get(&app, scope).await.unwrap().state,
+        "CANCELLED"
+    );
 }
 
 #[tokio::test]
@@ -1601,26 +1900,43 @@ async fn failed_resume_keeps_the_operation_and_step_paused() {
     let scope = op(&app, s, 10).await;
     let id = Uuid::new_v4();
     agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(id, 1, "REQUEST_HUMAN_DECISION", true, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(id, 1, "REQUEST_HUMAN_DECISION", true, vec![])],
     )
     .await
     .unwrap();
-    agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+    agentic_controller::start_step(&app, scope, id, s.principal)
+        .await
+        .unwrap();
     agentic_controller::finish_step(&app, scope, id, s.principal, "WAITING_FOR_HUMAN", "review")
         .await
         .unwrap();
 
-    let err = agentic_controller::resume_step(&app, scope, id, s.principal, &"a".repeat(4097))
-        .await;
-    assert!(matches!(err, Err(agentic_controller::ControllerError::Database(_))));
-    assert_eq!(last_step_event(&admin, scope, id).await.0, "WAITING_FOR_HUMAN");
-    assert_eq!(bff_operations::get(&app, scope).await.unwrap().state, "WAITING_FOR_HUMAN");
+    let err =
+        agentic_controller::resume_step(&app, scope, id, s.principal, &"a".repeat(4097)).await;
+    assert!(matches!(
+        err,
+        Err(agentic_controller::ControllerError::Database(_))
+    ));
+    assert_eq!(
+        last_step_event(&admin, scope, id).await.0,
+        "WAITING_FOR_HUMAN"
+    );
+    assert_eq!(
+        bff_operations::get(&app, scope).await.unwrap().state,
+        "WAITING_FOR_HUMAN"
+    );
 
     let resumed = agentic_controller::resume_step(&app, scope, id, s.principal, "approved")
         .await
         .unwrap();
     assert_eq!(resumed.steps[0].state, "STARTED");
-    assert_eq!(bff_operations::get(&app, scope).await.unwrap().state, "RUNNING");
+    assert_eq!(
+        bff_operations::get(&app, scope).await.unwrap().state,
+        "RUNNING"
+    );
 }
 
 #[tokio::test]
@@ -1631,26 +1947,51 @@ async fn a_legacy_pending_human_response_can_still_finish() {
     let gate = Uuid::new_v4();
     let response = Uuid::new_v4();
     let (revision, _) = agentic_controller::create_plan(
-        &app, scope, s.principal, &[step(gate, 1, "REQUEST_HUMAN_DECISION", true, vec![])],
+        &app,
+        scope,
+        s.principal,
+        &[step(gate, 1, "REQUEST_HUMAN_DECISION", true, vec![])],
     )
     .await
     .unwrap();
-    agentic_controller::start_step(&app, scope, gate, s.principal).await.unwrap();
-    agentic_controller::finish_step(&app, scope, gate, s.principal, "WAITING_FOR_HUMAN", "review")
+    agentic_controller::start_step(&app, scope, gate, s.principal)
         .await
         .unwrap();
+    agentic_controller::finish_step(
+        &app,
+        scope,
+        gate,
+        s.principal,
+        "WAITING_FOR_HUMAN",
+        "review",
+    )
+    .await
+    .unwrap();
     sqlx::query(
         "INSERT INTO niccolo.agentic_human_responses
              (workspace_id,situation_id,operation_id,plan_revision,step_id,response_id,
               decision,response_text,actor_principal_id)
          VALUES($1,$2,$3,$4,$5,$6,'STOP','',$7)",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation).bind(revision)
-    .bind(gate).bind(response).bind(s.principal)
-    .execute(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .bind(revision)
+    .bind(gate)
+    .bind(response)
+    .bind(s.principal)
+    .execute(&admin)
+    .await
+    .unwrap();
 
     let outcome = agentic_controller::resolve_human_boundary(
-        &app, scope, gate, response, s.principal, "STOP", "",
+        &app,
+        scope,
+        gate,
+        response,
+        s.principal,
+        "STOP",
+        "",
     )
     .await
     .unwrap();
@@ -1660,8 +2001,12 @@ async fn a_legacy_pending_human_response_can_still_finish() {
          FROM niccolo.agentic_human_responses
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation)
-    .fetch_all(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
     assert_eq!(recorded, [(None, None)]);
 }
 
@@ -1680,21 +2025,48 @@ async fn deferred_replan_leaves_the_human_response_and_pause_retryable() {
             step(gate, 1, "REQUEST_HUMAN_DECISION", true, vec![]),
             step(active, 2, "INSPECT_SOURCES", false, vec![]),
         ],
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     for id in [gate, active] {
-        agentic_controller::start_step(&app, scope, id, s.principal).await.unwrap();
+        agentic_controller::start_step(&app, scope, id, s.principal)
+            .await
+            .unwrap();
     }
-    agentic_controller::finish_step(&app, scope, gate, s.principal, "WAITING_FOR_HUMAN", "review")
-        .await
-        .unwrap();
+    agentic_controller::finish_step(
+        &app,
+        scope,
+        gate,
+        s.principal,
+        "WAITING_FOR_HUMAN",
+        "review",
+    )
+    .await
+    .unwrap();
 
     let response = Uuid::new_v4();
     let result = agentic_controller::resolve_human_boundary(
-        &app, scope, gate, response, s.principal, "REPLAN", "use a different approach",
-    ).await;
-    assert!(matches!(result, Err(agentic_controller::ControllerError::StateConflict)));
-    assert_eq!(bff_operations::get(&app, scope).await.unwrap().state, "WAITING_FOR_HUMAN");
-    assert_eq!(last_step_event(&admin, scope, gate).await.0, "WAITING_FOR_HUMAN");
+        &app,
+        scope,
+        gate,
+        response,
+        s.principal,
+        "REPLAN",
+        "use a different approach",
+    )
+    .await;
+    assert!(matches!(
+        result,
+        Err(agentic_controller::ControllerError::StateConflict)
+    ));
+    assert_eq!(
+        bff_operations::get(&app, scope).await.unwrap().state,
+        "WAITING_FOR_HUMAN"
+    );
+    assert_eq!(
+        last_step_event(&admin, scope, gate).await.0,
+        "WAITING_FOR_HUMAN"
+    );
     let responses: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM niccolo.agentic_human_responses
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
@@ -1711,8 +2083,16 @@ async fn deferred_replan_leaves_the_human_response_and_pause_retryable() {
         .await
         .unwrap();
     let result = agentic_controller::resolve_human_boundary(
-        &app, scope, gate, response, s.principal, "REPLAN", "use a different approach",
-    ).await.unwrap();
+        &app,
+        scope,
+        gate,
+        response,
+        s.principal,
+        "REPLAN",
+        "use a different approach",
+    )
+    .await
+    .unwrap();
     assert_eq!(result.plan_revision, 2);
     assert_eq!(result.operation_state, "RUNNING");
     assert!(result.human_response_persisted);
@@ -1722,21 +2102,46 @@ async fn deferred_replan_leaves_the_human_response_and_pause_retryable() {
          FROM niccolo.agentic_human_responses
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3 AND response_id=$4",
     )
-    .bind(s.workspace).bind(s.situation).bind(scope.operation).bind(response)
-    .fetch_one(&admin).await.unwrap();
+    .bind(s.workspace)
+    .bind(s.situation)
+    .bind(scope.operation)
+    .bind(response)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
     assert_eq!(recorded, ("RUNNING".into(), 2));
     let replay = agentic_controller::resolve_human_boundary(
-        &app, scope, gate, response, s.principal, "REPLAN", "use a different approach",
-    ).await.unwrap();
+        &app,
+        scope,
+        gate,
+        response,
+        s.principal,
+        "REPLAN",
+        "use a different approach",
+    )
+    .await
+    .unwrap();
     assert_eq!(replay, result);
     assert!(matches!(
         agentic_controller::resolve_human_boundary(
-            &app, scope, gate, response, s.principal, "REPLAN", "different response",
-        ).await,
+            &app,
+            scope,
+            gate,
+            response,
+            s.principal,
+            "REPLAN",
+            "different response",
+        )
+        .await,
         Err(agentic_controller::ControllerError::StateConflict)
     ));
-    assert_eq!(agentic_controller::view(&app, scope).await.unwrap().plan_revision, 2);
-
+    assert_eq!(
+        agentic_controller::view(&app, scope)
+            .await
+            .unwrap()
+            .plan_revision,
+        2
+    );
 }
 
 #[tokio::test]

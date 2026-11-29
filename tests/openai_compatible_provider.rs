@@ -82,10 +82,16 @@ async fn openai_compatible_provider_posts_structured_request_and_parses_json_con
     .unwrap();
 
     let response = model.invoke(&request()).await.unwrap();
-    assert_eq!(response.value["niccolo_artifact"]["answer_text"], "provisional");
+    assert_eq!(
+        response.value["niccolo_artifact"]["answer_text"],
+        "provisional"
+    );
     assert_eq!(response.prompt_tokens, Some(17));
     assert_eq!(response.completion_tokens, Some(9));
-    assert_eq!(response.effective_provider.as_deref(), Some("mock-provider"));
+    assert_eq!(
+        response.effective_provider.as_deref(),
+        Some("mock-provider")
+    );
     assert_eq!(
         response.effective_model.as_deref(),
         Some("mock-model-reported")
@@ -112,9 +118,9 @@ async fn openai_compatible_provider_posts_structured_request_and_parses_json_con
 
 #[tokio::test]
 async fn openai_compatible_provider_reports_status_without_copying_error_body() {
-    let (endpoint, server) = one_shot_server("429 Too Many Requests", "{\"error\":\"rate limited\"}");
-    let model =
-        OpenAiCompatibleModel::new("mock-provider", "model", &endpoint, "token").unwrap();
+    let (endpoint, server) =
+        one_shot_server("429 Too Many Requests", "{\"error\":\"rate limited\"}");
+    let model = OpenAiCompatibleModel::new("mock-provider", "model", &endpoint, "token").unwrap();
     let error = model.invoke(&request()).await.unwrap_err();
     assert_eq!(error.to_string(), "model invocation failed: HTTP 429");
     let _ = server.join().unwrap();
@@ -155,8 +161,12 @@ fn openai_compatible_provider_allows_plain_http_only_on_loopback() {
 async fn malformed_success_response_does_not_route_the_request_to_another_model() {
     use std::sync::Arc;
 
-    let (endpoint, server) = one_shot_server("200 OK", r#"{"choices":[{"message":{"content":"private invalid text"}}],"usage":{"prompt_tokens":17,"completion_tokens":8}}"#);
-    let primary = Arc::new(OpenAiCompatibleModel::new("primary", "configured", &endpoint, "token").unwrap());
+    let (endpoint, server) = one_shot_server(
+        "200 OK",
+        r#"{"choices":[{"message":{"content":"private invalid text"}}],"usage":{"prompt_tokens":17,"completion_tokens":8}}"#,
+    );
+    let primary =
+        Arc::new(OpenAiCompatibleModel::new("primary", "configured", &endpoint, "token").unwrap());
     let fallback = Arc::new(DeterministicModel::new("fallback", "test-model").unwrap());
     let router = FailoverModel::new(primary, fallback);
     let request = ModelRequest {
@@ -166,11 +176,14 @@ async fn malformed_success_response_does_not_route_the_request_to_another_model(
     };
     let error = router.invoke(&request).await.unwrap_err();
     server.join().unwrap();
-    assert!(matches!(error, ModelError::InvalidResponse {
-        reason: "message content is not JSON",
-        prompt_tokens: Some(17),
-        completion_tokens: Some(8)
-    }));
+    assert!(matches!(
+        error,
+        ModelError::InvalidResponse {
+            reason: "message content is not JSON",
+            prompt_tokens: Some(17),
+            completion_tokens: Some(8)
+        }
+    ));
     assert!(!error.to_string().contains("private invalid text"));
 }
 
@@ -226,7 +239,10 @@ async fn failover_preserves_attribution_reported_by_the_answering_provider() {
     let failover = FailoverModel::new(Arc::new(UnavailableModel), Arc::new(RoutedProvider));
     for (router, used_fallback) in [(direct, false), (failover, true)] {
         let response = router.invoke(&request).await.unwrap();
-        assert_eq!(response.effective_provider.as_deref(), Some("upstream-provider"));
+        assert_eq!(
+            response.effective_provider.as_deref(),
+            Some("upstream-provider")
+        );
         assert_eq!(response.effective_model.as_deref(), Some("actual-model"));
         assert_eq!(response.fallback_used, used_fallback);
     }
@@ -259,7 +275,10 @@ async fn failover_uses_another_provider_only_for_retryable_errors() {
     };
     let fallback = Arc::new(DeterministicModel::new("fallback", "test-model").unwrap());
     let permanent = FailoverModel::new(Arc::new(RejectingProvider(401)), fallback.clone());
-    assert!(matches!(permanent.invoke(&request).await, Err(ModelError::HttpStatus(401))));
+    assert!(matches!(
+        permanent.invoke(&request).await,
+        Err(ModelError::HttpStatus(401))
+    ));
     let transient = FailoverModel::new(Arc::new(RejectingProvider(503)), fallback);
     assert!(transient.invoke(&request).await.unwrap().fallback_used);
 }

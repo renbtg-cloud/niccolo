@@ -99,10 +99,7 @@ pub async fn propose_source_request(
     scope: AnalysisScope,
     r: &SourceRequestInput,
 ) -> Result<bool, HandoffError> {
-    if !valid(&r.text)
-        || !valid_label(&r.source_kind)
-        || !valid(&r.rationale)
-    {
+    if !valid(&r.text) || !valid_label(&r.source_kind) || !valid(&r.rationale) {
         return Err(HandoffError::Invalid);
     }
     let mut tx = scoped(pool, scope.workspace, false).await?;
@@ -119,12 +116,14 @@ pub async fn propose_source_request(
         .bind(r.request_id)
         .fetch_optional(&mut *tx)
         .await?;
-        if stored != Some((
-            r.text.clone(),
-            r.source_kind.clone(),
-            r.rationale.clone(),
-            r.proposed_by,
-        )) {
+        if stored
+            != Some((
+                r.text.clone(),
+                r.source_kind.clone(),
+                r.rationale.clone(),
+                r.proposed_by,
+            ))
+        {
             return Err(HandoffError::Conflict);
         }
     }
@@ -254,36 +253,41 @@ pub async fn source_requests(
     tx.commit().await?;
     let mut events = BTreeMap::<Uuid, Vec<SourceRequestEventView>>::new();
     for (request_id, event_no, event_id, kind, note, recorded_by, recorded_at) in event_rows {
-        events.entry(request_id).or_default().push(SourceRequestEventView {
-            event_no,
-            event_id,
-            kind,
-            note,
-            recorded_by,
-            recorded_at,
-        });
+        events
+            .entry(request_id)
+            .or_default()
+            .push(SourceRequestEventView {
+                event_no,
+                event_id,
+                kind,
+                note,
+                recorded_by,
+                recorded_at,
+            });
     }
     Ok(rows
         .into_iter()
-        .map(|(request_id, text, source_kind, rationale, proposed_by, proposed_at)| {
-            let events = events.remove(&request_id).unwrap_or_default();
-            let state = events
-                .last()
-                .map(|event| event.kind.clone())
-                .unwrap_or_else(|| "PROPOSED".into());
-            SourceRequestView {
-                request_id,
-                text,
-                source_kind,
-                rationale,
-                proposed_by,
-                proposed_at,
-                state,
-                events,
-                accepted_means_fetched: false,
-                completion_establishes_evidence: false,
-            }
-        })
+        .map(
+            |(request_id, text, source_kind, rationale, proposed_by, proposed_at)| {
+                let events = events.remove(&request_id).unwrap_or_default();
+                let state = events
+                    .last()
+                    .map(|event| event.kind.clone())
+                    .unwrap_or_else(|| "PROPOSED".into());
+                SourceRequestView {
+                    request_id,
+                    text,
+                    source_kind,
+                    rationale,
+                    proposed_by,
+                    proposed_at,
+                    state,
+                    events,
+                    accepted_means_fetched: false,
+                    completion_establishes_evidence: false,
+                }
+            },
+        )
         .collect())
 }
 

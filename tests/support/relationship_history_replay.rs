@@ -105,13 +105,25 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     assert_eq!(current["withdrawal"]["available_on"], "2026-11-26");
     assert_eq!(current["subject_artifact_id"], json!(derived));
     let withdrawn_chain = case
-        .case_request(&format!("{item}/correction-history?known_through=2026-11-26"), None)
+        .case_request(
+            &format!("{item}/correction-history?known_through=2026-11-26"),
+            None,
+        )
         .await;
     assert_eq!(withdrawn_chain["successors"], json!([]));
-    assert_eq!(withdrawn_chain["terminal_withdrawal"]["relationship_id"], json!(relationship));
-    assert_eq!(withdrawn_chain["terminal_withdrawal"]["rationale"], current["withdrawal"]["rationale"]);
+    assert_eq!(
+        withdrawn_chain["terminal_withdrawal"]["relationship_id"],
+        json!(relationship)
+    );
+    assert_eq!(
+        withdrawn_chain["terminal_withdrawal"]["rationale"],
+        current["withdrawal"]["rationale"]
+    );
     let before_withdrawal = case
-        .case_request(&format!("{item}/correction-history?known_through=2026-11-25"), None)
+        .case_request(
+            &format!("{item}/correction-history?known_through=2026-11-25"),
+            None,
+        )
         .await;
     assert!(before_withdrawal.get("terminal_withdrawal").is_none());
     let alternate = Uuid::new_v4();
@@ -158,7 +170,12 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     assert_eq!(
         invoke(
             case.router.clone(),
-            request("POST", &correction_path, &case.token, Some(missing_endpoint)),
+            request(
+                "POST",
+                &correction_path,
+                &case.token,
+                Some(missing_endpoint)
+            ),
         )
         .await
         .0,
@@ -572,8 +589,11 @@ async fn recording_relationship() -> (super::Setup, Uuid, serde_json::Value) {
         "subject_artifact_id": subject, "object_artifact_id": object,
         "relationship_type": "CLAIMED_TO_BE_DERIVED_FROM",
     });
-    case.case_request(&format!("artifact-relationships/{original}"), Some(link.clone()))
-        .await;
+    case.case_request(
+        &format!("artifact-relationships/{original}"),
+        Some(link.clone()),
+    )
+    .await;
     (case, original, link)
 }
 
@@ -590,18 +610,30 @@ async fn simultaneous_identical_corrections_create_one_replacement() {
         "/v1/workspaces/{}/situations/{}/artifact-relationships/{original}/correct",
         case.workspace, case.situation
     );
-    let send = || invoke(
-        case.router.clone(), request("POST", &path, &case.token, Some(correction.clone())),
-    );
+    let send = || {
+        invoke(
+            case.router.clone(),
+            request("POST", &path, &case.token, Some(correction.clone())),
+        )
+    };
     let (first, second) = tokio::join!(send(), send());
     let statuses = [first.0, second.0];
-    assert!(statuses.contains(&StatusCode::CREATED), "{first:?} {second:?}");
+    assert!(
+        statuses.contains(&StatusCode::CREATED),
+        "{first:?} {second:?}"
+    );
     assert!(statuses.contains(&StatusCode::OK), "{first:?} {second:?}");
-    let history = case.case_request(
-        &format!("artifact-relationships/{original}/correction-history"), None,
-    ).await;
+    let history = case
+        .case_request(
+            &format!("artifact-relationships/{original}/correction-history"),
+            None,
+        )
+        .await;
     assert_eq!(history["successors"].as_array().unwrap().len(), 1);
-    assert_eq!(history["successors"][0]["next_relationship_id"], json!(replacement));
+    assert_eq!(
+        history["successors"][0]["next_relationship_id"],
+        json!(replacement)
+    );
 }
 
 #[tokio::test]
@@ -633,12 +665,19 @@ async fn simultaneous_competing_corrections_leave_no_orphan_replacement() {
     let original_view = case
         .case_request(&format!("artifact-relationships/{original}"), None)
         .await;
-    assert_eq!(original_view["withdrawal"]["replacement_relationship_id"], json!(winner));
+    assert_eq!(
+        original_view["withdrawal"]["replacement_relationship_id"],
+        json!(winner)
+    );
     let loser_path = format!(
         "/v1/workspaces/{}/situations/{}/artifact-relationships/{loser}",
         case.workspace, case.situation
     );
-    let (status, _) = invoke(case.router.clone(), request("GET", &loser_path, &case.token, None)).await;
+    let (status, _) = invoke(
+        case.router.clone(),
+        request("GET", &loser_path, &case.token, None),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
@@ -648,7 +687,11 @@ async fn correction_history_truncates_only_when_another_visible_transition_exist
     let mut prior = original;
     for number in 1..=33 {
         let replacement = Uuid::new_v4();
-        let date = if number == 33 { "2026-11-29" } else { "2026-11-28" };
+        let date = if number == 33 {
+            "2026-11-29"
+        } else {
+            "2026-11-28"
+        };
         case.case_request(
             &format!("artifact-relationships/{prior}/correct"),
             Some(json!({
@@ -656,12 +699,15 @@ async fn correction_history_truncates_only_when_another_visible_transition_exist
                 "replacement":link,
                 "withdrawal":{"available_on":date,"rationale":"Updated source attribution."}
             })),
-        ).await;
+        )
+        .await;
         prior = replacement;
     }
 
     let history = format!("artifact-relationships/{original}/correction-history");
-    let as_of = case.case_request(&format!("{history}?known_through=2026-11-28"), None).await;
+    let as_of = case
+        .case_request(&format!("{history}?known_through=2026-11-28"), None)
+        .await;
     assert_eq!(as_of["successors"].as_array().unwrap().len(), 32);
     assert_eq!(as_of["truncated"], false);
     let unbounded = case.case_request(&history, None).await;
@@ -669,7 +715,12 @@ async fn correction_history_truncates_only_when_another_visible_transition_exist
     assert_eq!(unbounded["successors_truncated"], true);
     assert_eq!(unbounded["predecessors_truncated"], false);
 
-    let from_tail = case.case_request(&format!("artifact-relationships/{prior}/correction-history"), None).await;
+    let from_tail = case
+        .case_request(
+            &format!("artifact-relationships/{prior}/correction-history"),
+            None,
+        )
+        .await;
     assert_eq!(from_tail["predecessors"].as_array().unwrap().len(), 32);
     assert_eq!(from_tail["predecessors_truncated"], true);
     assert_eq!(from_tail["successors_truncated"], false);
@@ -680,29 +731,57 @@ async fn dated_assertion_enters_relationship_history_at_its_declared_cutoff() {
     let (case, _, mut input) = recording_relationship().await;
     let relationship = Uuid::new_v4();
     let item = format!("artifact-relationships/{relationship}");
-    let base = format!("/v1/workspaces/{}/situations/{}/{item}", case.workspace, case.situation);
+    let base = format!(
+        "/v1/workspaces/{}/situations/{}/{item}",
+        case.workspace, case.situation
+    );
     let send = |method, uri: String, body| {
-        invoke(case.router.clone(), request(method, &uri, &case.token, body))
+        invoke(
+            case.router.clone(),
+            request(method, &uri, &case.token, body),
+        )
     };
     input["available_on"] = json!("2026-11-26");
-    assert_eq!(send("POST", base.clone(), Some(input.clone())).await.0, StatusCode::CREATED);
-    assert_eq!(send("POST", base.clone(), Some(input.clone())).await.0, StatusCode::OK);
+    assert_eq!(
+        send("POST", base.clone(), Some(input.clone())).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send("POST", base.clone(), Some(input.clone())).await.0,
+        StatusCode::OK
+    );
     input["available_on"] = json!("2026-11-25");
-    assert_eq!(send("POST", base.clone(), Some(input)).await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        send("POST", base.clone(), Some(input)).await.0,
+        StatusCode::CONFLICT
+    );
 
     for suffix in ["", "/correction-history"] {
         assert_eq!(
-            send("GET", format!("{base}{suffix}?known_through=2026-11-25"), None).await.0,
+            send(
+                "GET",
+                format!("{base}{suffix}?known_through=2026-11-25"),
+                None
+            )
+            .await
+            .0,
             StatusCode::NOT_FOUND,
         );
     }
-    let visible = case.case_request(&format!("{item}?known_through=2026-11-26"), None).await;
+    let visible = case
+        .case_request(&format!("{item}?known_through=2026-11-26"), None)
+        .await;
     assert_eq!(visible["available_on"], "2026-11-26");
     assert!(visible.get("introduced_on").is_none());
     assert_eq!(visible["active"], true);
-    let (status, _) = send("POST", format!("{base}/withdraw"), Some(json!({
-        "available_on":"2026-11-25", "rationale":"This event precedes the assertion."
-    }))).await;
+    let (status, _) = send(
+        "POST",
+        format!("{base}/withdraw"),
+        Some(json!({
+            "available_on":"2026-11-25", "rationale":"This event precedes the assertion."
+        })),
+    )
+    .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
@@ -716,54 +795,80 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     link["subject_artifact_id"] = object;
     link["object_artifact_id"] = json!(subject);
     link["relationship_type"] = json!("REFERENCES");
-    case.case_request(&format!("artifact-relationships/{second}"), Some(link)).await;
+    case.case_request(&format!("artifact-relationships/{second}"), Some(link))
+        .await;
     let catalog = format!("artifacts/{subject}/relationships");
     for (direction, id) in [("subject", first), ("object", second)] {
-        let page = case.case_request(&format!("{catalog}?direction={direction}"), None).await;
+        let page = case
+            .case_request(&format!("{catalog}?direction={direction}"), None)
+            .await;
         assert_eq!(page["records"].as_array().unwrap().len(), 1);
         assert_eq!(page["records"][0]["relationship_id"], json!(id));
     }
-    let references = case.case_request(
-        &format!("{catalog}?relationship_type=REFERENCES"), None,
-    ).await;
+    let references = case
+        .case_request(&format!("{catalog}?relationship_type=REFERENCES"), None)
+        .await;
     assert_eq!(references["records"].as_array().unwrap().len(), 1);
     assert_eq!(references["records"][0]["relationship_id"], json!(second));
     let page = case.case_request(&format!("{catalog}?limit=1"), None).await;
     let cursor = page["next_after"].as_str().unwrap();
     assert_eq!(page["records"].as_array().unwrap().len(), 1);
     assert_eq!(page["records"][0]["relationship_is_verified"], false);
-    let next = case.case_request(&format!("{catalog}?limit=1&after={cursor}"), None).await;
+    let next = case
+        .case_request(&format!("{catalog}?limit=1&after={cursor}"), None)
+        .await;
     assert_eq!(next["records"].as_array().unwrap().len(), 1);
     assert!(next["next_after"].is_null());
     for id in [first, second] {
         assert!(
-            [page["records"][0]["relationship_id"].clone(), next["records"][0]["relationship_id"].clone()]
-                .contains(&json!(id))
+            [
+                page["records"][0]["relationship_id"].clone(),
+                next["records"][0]["relationship_id"].clone()
+            ]
+            .contains(&json!(id))
         );
     }
     case.case_request(
         &format!("artifact-relationships/{first}/withdraw"),
         Some(json!({"available_on":"2026-11-29","rationale":"The source was misidentified."})),
-    ).await;
+    )
+    .await;
     let current = case.case_request(&catalog, None).await;
     assert_eq!(current["records"].as_array().unwrap().len(), 1);
     assert_eq!(current["records"][0]["relationship_id"], json!(second));
-    let past = case.case_request(&format!("{catalog}?known_through=2026-11-28"), None).await;
+    let past = case
+        .case_request(&format!("{catalog}?known_through=2026-11-28"), None)
+        .await;
     assert_eq!(past["records"].as_array().unwrap().len(), 2);
-    let at_withdrawal = case.case_request(&format!("{catalog}?known_through=2026-11-29"), None).await;
+    let at_withdrawal = case
+        .case_request(&format!("{catalog}?known_through=2026-11-29"), None)
+        .await;
     assert_eq!(at_withdrawal, current);
-    let all = case.case_request(&format!("{catalog}?state=all"), None).await;
+    let all = case
+        .case_request(&format!("{catalog}?state=all"), None)
+        .await;
     assert_eq!(all["records"].as_array().unwrap().len(), 2);
-    let withdrawn = case.case_request(&format!("{catalog}?state=withdrawn"), None).await;
+    let withdrawn = case
+        .case_request(&format!("{catalog}?state=withdrawn"), None)
+        .await;
     assert_eq!(withdrawn["records"].as_array().unwrap().len(), 1);
     assert_eq!(withdrawn["records"][0]["relationship_id"], json!(first));
     assert_eq!(withdrawn["records"][0]["active"], false);
-    assert_eq!(withdrawn["records"][0]["withdrawal"]["available_on"], "2026-11-29");
-    assert_eq!(withdrawn["records"][0]["withdrawal"]["rationale"], "The source was misidentified.");
+    assert_eq!(
+        withdrawn["records"][0]["withdrawal"]["available_on"],
+        "2026-11-29"
+    );
+    assert_eq!(
+        withdrawn["records"][0]["withdrawal"]["rationale"],
+        "The source was misidentified."
+    );
     assert!(current["records"][0].get("withdrawal").is_none());
-    let historical = case.case_request(
-        &format!("{catalog}?state=withdrawn&known_through=2026-11-28"), None,
-    ).await;
+    let historical = case
+        .case_request(
+            &format!("{catalog}?state=withdrawn&known_through=2026-11-28"),
+            None,
+        )
+        .await;
     assert_eq!(historical["records"], json!([]));
     let replacement = Uuid::new_v4();
     case.case_request(
@@ -774,13 +879,30 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
                 "relationship_type":"REFERENCES"},
             "withdrawal":{"available_on":"2026-11-30","rationale":"The locator was checked."}
         })),
-    ).await;
-    let history = case.case_request(&format!("{catalog}?state=all&known_through=2026-11-29"), None).await;
-    assert!(history["records"].as_array().unwrap().iter().all(|row| row["relationship_id"] != json!(replacement)));
-    let revised = case.case_request(&format!("{catalog}?known_through=2026-11-30"), None).await;
+    )
+    .await;
+    let history = case
+        .case_request(
+            &format!("{catalog}?state=all&known_through=2026-11-29"),
+            None,
+        )
+        .await;
+    assert!(
+        history["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["relationship_id"] != json!(replacement))
+    );
+    let revised = case
+        .case_request(&format!("{catalog}?known_through=2026-11-30"), None)
+        .await;
     assert_eq!(revised["records"].as_array().unwrap().len(), 1);
     assert_eq!(revised["records"][0]["relationship_id"], json!(replacement));
-    assert_eq!(revised["records"][0]["replaces_relationship_id"], json!(second));
+    assert_eq!(
+        revised["records"][0]["replaces_relationship_id"],
+        json!(second)
+    );
     assert_eq!(revised["records"][0]["available_on"], "2026-11-30");
 }
 
@@ -792,19 +914,32 @@ async fn relationship_catalog_filters_to_the_exact_passage_of_the_addressed_arti
     let subject_passage = Uuid::new_v4();
     let object_passage = Uuid::new_v4();
     for (artifact, passage) in [(&subject, subject_passage), (&object, object_passage)] {
-        case.case_request(&format!("artifacts/{artifact}/representations/{passage}"), Some(json!({
-            "representation_type":"HUMAN_TRANSCRIPTION", "producer_type":"USER",
-            "scope_locator":"first passage", "content":"The time was mentioned.",
-            "completeness_status":"PARTIAL"
-        }))).await;
+        case.case_request(
+            &format!("artifacts/{artifact}/representations/{passage}"),
+            Some(json!({
+                "representation_type":"HUMAN_TRANSCRIPTION", "producer_type":"USER",
+                "scope_locator":"first passage", "content":"The time was mentioned.",
+                "completeness_status":"PARTIAL"
+            })),
+        )
+        .await;
     }
     let relationship = Uuid::new_v4();
     link["subject_representation_id"] = json!(subject_passage);
     link["object_representation_id"] = json!(object_passage);
-    case.case_request(&format!("artifact-relationships/{relationship}"), Some(link)).await;
+    case.case_request(
+        &format!("artifact-relationships/{relationship}"),
+        Some(link),
+    )
+    .await;
 
     let catalog = format!("artifacts/{subject}/relationships");
-    let result = case.case_request(&format!("{catalog}?representation_id={subject_passage}"), None).await;
+    let result = case
+        .case_request(
+            &format!("{catalog}?representation_id={subject_passage}"),
+            None,
+        )
+        .await;
     assert_eq!(result["records"].as_array().unwrap().len(), 1);
     assert_eq!(result["records"][0]["relationship_id"], json!(relationship));
     let wrong_artifact = format!(
@@ -812,7 +947,12 @@ async fn relationship_catalog_filters_to_the_exact_passage_of_the_addressed_arti
         case.workspace, case.situation
     );
     assert_eq!(
-        invoke(case.router.clone(), request("GET", &wrong_artifact, &case.token, None)).await.0,
+        invoke(
+            case.router.clone(),
+            request("GET", &wrong_artifact, &case.token, None)
+        )
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
 }
@@ -822,16 +962,31 @@ async fn catalog_requires_attachment_to_the_addressed_situation_and_read_permiss
     let (case, _, link) = recording_relationship().await;
     let artifact = link["subject_artifact_id"].as_str().unwrap();
     let other_situation = Uuid::new_v4();
-    let foreign_path = format!("/v1/workspaces/{}/situations/{other_situation}", case.workspace);
+    let foreign_path = format!(
+        "/v1/workspaces/{}/situations/{other_situation}",
+        case.workspace
+    );
     let (status, reply) = invoke(
         case.router.clone(),
-        request("POST", &foreign_path, &case.token, Some(json!({"focus":"Unrelated inquiry"}))),
-    ).await;
+        request(
+            "POST",
+            &foreign_path,
+            &case.token,
+            Some(json!({"focus":"Unrelated inquiry"})),
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED, "{reply}");
     let (status, _) = invoke(
         case.router.clone(),
-        request("GET", &format!("{foreign_path}/artifacts/{artifact}/relationships?state=all"), &case.token, None),
-    ).await;
+        request(
+            "GET",
+            &format!("{foreign_path}/artifacts/{artifact}/relationships?state=all"),
+            &case.token,
+            None,
+        ),
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let unrelated = setup_with_focus("Another workspace").await;
     let path = format!(
@@ -839,8 +994,10 @@ async fn catalog_requires_attachment_to_the_addressed_situation_and_read_permiss
         case.workspace, case.situation
     );
     let (status, _) = invoke(
-        case.router.clone(), request("GET", &path, &unrelated.token, None),
-    ).await;
+        case.router.clone(),
+        request("GET", &path, &unrelated.token, None),
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
@@ -853,14 +1010,21 @@ async fn catalog_rejects_malformed_filters_before_querying_relationships() {
         case.workspace, case.situation
     );
     for query in [
-        "limit=0", "limit=101", "known_through=2026-02-29", "direction=reverse",
-        "state=unknown", "representation_id=no-uuid", "relationship_type=%20",
+        "limit=0",
+        "limit=101",
+        "known_through=2026-02-29",
+        "direction=reverse",
+        "state=unknown",
+        "representation_id=no-uuid",
+        "relationship_type=%20",
         "unrecognized=true",
     ] {
         let response = tower::ServiceExt::oneshot(
             case.router.clone(),
             request("GET", &format!("{path}?{query}"), &case.token, None),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{query}");
     }
 }
