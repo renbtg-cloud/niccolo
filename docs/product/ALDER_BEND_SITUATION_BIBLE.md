@@ -397,3 +397,5 @@ A lista por trecho troca a versão original pela substituta a partir da data reg
 A retirada ou correção cria uma revisão imutável da Situation. A análise antiga conserva a ligação que recebeu, e a nova revisão leva as relações ativas registradas naquele momento.
 
 O diagnóstico atual de dependência usa as relações ativas. Os diagnósticos refeitos com uma análise congelada continuam usando as ligações daquela revisão.
+
+A lista de materiais da Situation apresenta as ligações ativas. A retirada mantém a ligação acessível pelo identificador no histórico.

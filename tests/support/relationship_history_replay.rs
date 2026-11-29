@@ -291,6 +291,10 @@ async fn withdrawn_shared_provenance_does_not_contribute_to_current_reasoning() 
         })),
     )
     .await;
+    let view = case.case_request("artifacts", None).await;
+    let active = view["relationships"].as_array().unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0]["relationship_id"], json!(links[1]));
     let after = read(&case.case_request("epistemic/workbench", None).await);
     assert_eq!(after["shared_artifact_origins"], json!([]));
     assert_eq!(

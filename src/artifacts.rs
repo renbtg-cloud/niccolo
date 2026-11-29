@@ -597,8 +597,12 @@ pub async fn situation_view(
         "SELECT relationship_id,subject_artifact_id,object_artifact_id,
                 subject_representation_id,object_representation_id,relationship_type,
                 qualification,recorded_by_principal_id,recorded_at::text
-         FROM niccolo.situation_artifact_relationships
+         FROM niccolo.situation_artifact_relationships r
          WHERE workspace_id=$1 AND situation_id=$2
+           AND NOT EXISTS (
+             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+             WHERE (w.workspace_id,w.situation_id,w.relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
+           )
          ORDER BY recorded_at,relationship_id LIMIT 1001",
     )
     .bind(workspace)
