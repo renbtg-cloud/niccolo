@@ -34,6 +34,7 @@ pub struct ListQuery {
     pub event_object_id: Option<Uuid>,
     pub event_representation_id: Option<Uuid>,
     pub basis_report_id: Option<Uuid>,
+    pub selected_report_id: Option<Uuid>,
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
 }
@@ -213,6 +214,8 @@ pub async fn list(
                  jsonb_build_array(jsonb_build_object('report_id',$5::uuid)))
              OR result @> jsonb_build_object('conflicted_steps', jsonb_build_array(
                  jsonb_build_object('opposing_report_ids',jsonb_build_array($5::uuid)))))
+           AND ($7::uuid IS NULL
+             OR input @> jsonb_build_object('report_ids',jsonb_build_array($7::uuid)))
          ORDER BY snapshot_id LIMIT $6",
     )
     .bind(workspace)
@@ -221,6 +224,7 @@ pub async fn list(
     .bind(filter)
     .bind(query.basis_report_id)
     .bind(i64::from(limit) + 1)
+    .bind(query.selected_report_id)
     .fetch_all(&mut *tx)
     .await?
     .into_iter()
