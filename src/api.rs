@@ -357,6 +357,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(review_shared_exposure),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots",
+            get(list_shared_exposure_snapshots),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots/{snapshot}",
             get(get_shared_exposure_snapshot).post(record_shared_exposure_snapshot),
         )
@@ -4298,6 +4302,17 @@ async fn review_shared_exposure(
         digest.parse().expect("hexadecimal checksum"),
     );
     Ok(response)
+}
+
+async fn list_shared_exposure_snapshots(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<shared_exposure_snapshot::ListQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let page = shared_exposure_snapshot::list(&state.pool, workspace, situation, query).await?;
+    Ok(no_store(json!(page), StatusCode::OK))
 }
 
 async fn get_shared_exposure_snapshot(

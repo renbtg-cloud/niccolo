@@ -1,6 +1,8 @@
 //! Immutable investigator-selected comparisons of reported exposure.
-use super::{WorkbenchError, chronology_snapshot::result_sha256, scoped, shared_exposure};
-use serde::Serialize;
+use super::{
+    WorkbenchError, chronology_snapshot::result_sha256, scoped, shared_exposure, situation_visible,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -13,6 +15,95 @@ pub struct Snapshot {
     pub result_sha256: String,
     pub recorded_by: Uuid,
     pub recorded_at: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    conclusion_object_id: Option<Uuid>,
+    source_representation_id: Option<Uuid>,
+    after: Option<Uuid>,
+    limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+struct Summary {
+    snapshot_id: Uuid,
+    conclusion_object_id: Uuid,
+    known_through: String,
+    possible_origin_count: i32,
+    result_sha256: String,
+    recorded_by: Uuid,
+    recorded_at: String,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    records: Vec<Summary>,
+    next_after: Option<Uuid>,
+}
+
+pub async fn list(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: ListQuery,
+) -> Result<Page, WorkbenchError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let rows: Vec<(Uuid,Uuid,String,i32,String,Uuid,String)> = sqlx::query_as(
+        "SELECT snapshot_id,(input->>'conclusion_object_id')::uuid,input#>>'{reviews,0,known_through}',
+                jsonb_array_length(result->'possible_shared_origins'),result_sha256,recorded_by,
+                to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')
+         FROM niccolo.shared_exposure_snapshots
+         WHERE (workspace_id,situation_id)=($1,$2)
+           AND ($3::uuid IS NULL OR input->>'conclusion_object_id'=$3::uuid::text)
+           AND ($4::uuid IS NULL OR result->'possible_shared_origins' @>
+                jsonb_build_array(jsonb_build_object('source_representation_id',$4::uuid)))
+           AND ($5::uuid IS NULL OR snapshot_id > $5)
+         ORDER BY snapshot_id LIMIT $6",
+    ).bind(workspace).bind(situation).bind(query.conclusion_object_id)
+        .bind(query.source_representation_id).bind(query.after).bind(i64::from(limit)+1)
+        .fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    let mut records: Vec<_> = rows
+        .into_iter()
+        .map(
+            |(
+                snapshot_id,
+                conclusion_object_id,
+                known_through,
+                possible_origin_count,
+                result_sha256,
+                recorded_by,
+                recorded_at,
+            )| Summary {
+                snapshot_id,
+                conclusion_object_id,
+                known_through,
+                possible_origin_count,
+                result_sha256,
+                recorded_by,
+                recorded_at,
+            },
+        )
+        .collect();
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|record| record.snapshot_id)
+    } else {
+        None
+    };
+    Ok(Page {
+        records,
+        next_after,
+    })
 }
 
 pub(super) fn json_error(error: serde_json::Error) -> WorkbenchError {

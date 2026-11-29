@@ -370,4 +370,36 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     .await;
     assert_eq!(status, StatusCode::OK, "{replay}");
     assert_eq!(replay["snapshot"], saved);
+    let second = Uuid::new_v4();
+    let snapshots = format!("{review_path}/shared-origins/snapshots");
+    case.case_request(&format!("{snapshots}/{second}"), Some(json!({
+        "conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link],
+    }))).await;
+    let first_page = case
+        .case_request(
+            &format!("{snapshots}?conclusion_object_id={driver}&limit=1"),
+            None,
+        )
+        .await;
+    let cursor = first_page["next_after"].as_str().unwrap();
+    let next_page = case
+        .case_request(
+            &format!("{snapshots}?conclusion_object_id={driver}&limit=1&after={cursor}"),
+            None,
+        )
+        .await;
+    assert_ne!(
+        first_page["records"][0]["snapshot_id"],
+        next_page["records"][0]["snapshot_id"]
+    );
+    assert_eq!(next_page["next_after"], Value::Null);
+    let origin_page = case
+        .case_request(
+            &format!("{snapshots}?source_representation_id={paper_rep}"),
+            None,
+        )
+        .await;
+    assert_eq!(origin_page["records"].as_array().unwrap().len(), 1);
+    assert_eq!(origin_page["records"][0]["snapshot_id"], json!(saved_id));
+    assert_eq!(origin_page["records"][0]["possible_origin_count"], 1);
 }
