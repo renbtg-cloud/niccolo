@@ -21,6 +21,8 @@ pub struct Comparison {
     conclusion_object_id: Uuid,
     pub(super) reviews: Vec<detail_exposure::Review>,
     selected_artifact_relationships: Vec<SelectedRelationship>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unavailable_artifact_relationship_ids: Vec<Uuid>,
     pub(super) possible_shared_origins: Vec<PossibleOrigin>,
     other_active_supporting_routes: Vec<GroundingRouteRef>,
 }
@@ -158,9 +160,9 @@ async fn chosen_relationships(
     situation: Uuid,
     ids: &[Uuid],
     known_through: &str,
-) -> Result<Vec<SelectedRelationship>, WorkbenchError> {
+) -> Result<(Vec<SelectedRelationship>, Vec<Uuid>), WorkbenchError> {
     if ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let sql = format!(
         "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships
@@ -211,7 +213,19 @@ async fn chosen_relationships(
     for record in &mut records {
         record.withdrawal = by_id.remove(&record.relationship_id);
     }
-    Ok(records)
+    let unavailable: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT replacement_relationship_id FROM niccolo.artifact_relationship_withdrawals
+         WHERE workspace_id=$1 AND situation_id=$2 AND replacement_relationship_id=ANY($3::uuid[])
+           AND available_on > $4::text::date ORDER BY replacement_relationship_id",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(ids)
+    .bind(known_through)
+    .fetch_all(&mut **tx)
+    .await?;
+    records.retain(|record| unavailable.binary_search(&record.relationship_id).is_err());
+    Ok((records, unavailable))
 }
 
 async fn active_supporting_routes(
@@ -327,14 +341,15 @@ pub(super) async fn evaluate_in(
     {
         return Err(WorkbenchError::Invisible);
     }
-    let selected_artifact_relationships = chosen_relationships(
-        tx,
-        workspace,
-        situation,
-        &input.artifact_relationship_ids,
-        &input.reviews[0].known_through,
-    )
-    .await?;
+    let (selected_artifact_relationships, unavailable_artifact_relationship_ids) =
+        chosen_relationships(
+            tx,
+            workspace,
+            situation,
+            &input.artifact_relationship_ids,
+            &input.reviews[0].known_through,
+        )
+        .await?;
     let mut outgoing = BTreeMap::<Uuid, Vec<_>>::new();
     for link in selected_artifact_relationships
         .iter()
@@ -393,6 +408,7 @@ pub(super) async fn evaluate_in(
         conclusion_object_id: conclusion,
         reviews,
         selected_artifact_relationships,
+        unavailable_artifact_relationship_ids,
         possible_shared_origins,
         other_active_supporting_routes: active.difference(&grouped_routes).copied().collect(),
     })

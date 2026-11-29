@@ -389,3 +389,5 @@ A lista por representação inclui as derivações ativas. Com `known_through`, 
 `POST .../artifact-relationships/{relationship}/correct` grava a retirada e o substituto em uma operação. Envie `replacement_relationship_id`, `replacement` e `withdrawal`. Se duas correções disputarem a mesma ligação, apenas a que for aceita registra o substituto.
 
 Uma ligação substituta indica `replaces_relationship_id`. Se a consulta usa um corte anterior à correção, essa versão ainda não aparece.
+
+Se o investigador seleciona o identificador de uma correção que ainda não estava disponível, a comparação indica esse identificador como indisponível e usa apenas as demais ligações.

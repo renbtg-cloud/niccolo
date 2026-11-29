@@ -459,6 +459,30 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(live_links["records"], json!([]));
 
     let saved_id = Uuid::new_v4();
+    let pre_correction_id = Uuid::new_v4();
+    let replacement_id = Uuid::new_v4();
+    let relation_input = json!({
+        "subject_artifact_id":forward_artifact,"subject_representation_id":*forward_rep,
+        "object_artifact_id":paper_artifact,"object_representation_id":*paper_rep,
+        "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM",
+    });
+    case.case_request(
+        &format!("artifact-relationships/{pre_correction_id}"),
+        Some(relation_input.clone()),
+    )
+    .await;
+    case.case_request(&format!("artifact-relationships/{pre_correction_id}/correct"),Some(json!({
+        "replacement_relationship_id":replacement_id,"replacement":relation_input,
+        "withdrawal":{"available_on":"2026-11-25","rationale":"The description was corrected after checking the archive."},
+    }))).await;
+    let (status, unavailable) = compare(&reviews, &[replacement_id]).await;
+    assert_eq!(status, StatusCode::OK, "{unavailable}");
+    assert_eq!(
+        unavailable["unavailable_artifact_relationship_ids"],
+        json!([replacement_id])
+    );
+    assert_eq!(unavailable["selected_artifact_relationships"], json!([]));
+    assert_eq!(unavailable["possible_shared_origins"], json!([]));
     let snapshot_path = format!("{path}/snapshots/{saved_id}");
     let snapshot_suffix = format!("{review_path}/shared-origins/snapshots/{saved_id}");
     let archive_input = json!({"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]});
