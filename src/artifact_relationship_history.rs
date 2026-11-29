@@ -341,6 +341,15 @@ pub struct Lineage {
     truncated: bool,
     predecessors_truncated: bool,
     successors_truncated: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_withdrawal: Option<TerminalWithdrawal>,
+}
+
+#[derive(Serialize)]
+struct TerminalWithdrawal {
+    relationship_id: Uuid,
+    #[serde(flatten)]
+    withdrawal: Withdrawal,
 }
 
 #[derive(Serialize)]
@@ -406,9 +415,8 @@ pub async fn lineage(
            AND CASE WHEN c.backward THEN w.relationship_id=c.cursor ELSE w.replacement_relationship_id=c.cursor END
          WHERE c.depth>0
          ORDER BY c.backward,c.depth",
-    ).bind(workspace).bind(situation).bind(relationship).bind(query.known_through).bind(MAX_DEPTH+1)
+    ).bind(workspace).bind(situation).bind(relationship).bind(&query.known_through).bind(MAX_DEPTH+1)
       .fetch_all(&mut *tx).await?;
-    tx.commit().await?;
     let mut predecessors = Vec::new();
     let mut successors = Vec::new();
     let mut predecessors_truncated = false;
@@ -444,6 +452,27 @@ pub async fn lineage(
             recorded_by,
         });
     }
+    let terminal_withdrawal = if successors_truncated {
+        None
+    } else {
+        let terminal = successors
+            .last()
+            .map_or(relationship, |item| item.next_relationship_id);
+        load_withdrawal(&mut tx, workspace, situation, terminal)
+            .await?
+            .filter(|entry| {
+                entry.replacement_relationship_id.is_none()
+                    && query
+                        .known_through
+                        .as_ref()
+                        .is_none_or(|cutoff| entry.available_on <= *cutoff)
+            })
+            .map(|withdrawal| TerminalWithdrawal {
+                relationship_id: terminal,
+                withdrawal,
+            })
+    };
+    tx.commit().await?;
     Ok(Lineage {
         relationship_id: relationship,
         predecessors,
@@ -451,5 +480,6 @@ pub async fn lineage(
         truncated: predecessors_truncated || successors_truncated,
         predecessors_truncated,
         successors_truncated,
+        terminal_withdrawal,
     })
 }

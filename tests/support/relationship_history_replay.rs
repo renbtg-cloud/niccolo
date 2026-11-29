@@ -104,6 +104,16 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     assert_eq!(current["withdrawal"]["recorded_by"], current["recorded_by"]);
     assert_eq!(current["withdrawal"]["available_on"], "2026-11-26");
     assert_eq!(current["subject_artifact_id"], json!(derived));
+    let withdrawn_chain = case
+        .case_request(&format!("{item}/correction-history?known_through=2026-11-26"), None)
+        .await;
+    assert_eq!(withdrawn_chain["successors"], json!([]));
+    assert_eq!(withdrawn_chain["terminal_withdrawal"]["relationship_id"], json!(relationship));
+    assert_eq!(withdrawn_chain["terminal_withdrawal"]["rationale"], current["withdrawal"]["rationale"]);
+    let before_withdrawal = case
+        .case_request(&format!("{item}/correction-history?known_through=2026-11-25"), None)
+        .await;
+    assert!(before_withdrawal.get("terminal_withdrawal").is_none());
     let alternate = Uuid::new_v4();
     case.case_request(
         &format!("artifacts/{alternate}"),
