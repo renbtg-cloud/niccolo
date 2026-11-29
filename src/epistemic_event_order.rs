@@ -111,6 +111,7 @@ pub struct List {
     pub limit: Option<u16>,
     pub state: Option<ReportState>,
     pub report_kind: Option<ReportKind>,
+    pub event_role: Option<EventRole>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +126,13 @@ pub enum ReportState {
 pub enum ReportKind {
     StrictOrder,
     SameEvent,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventRole {
+    Earlier,
+    Later,
 }
 
 #[derive(Serialize)]
@@ -354,6 +362,7 @@ pub async fn list(
     let limit = filter.limit.unwrap_or(25);
     if !(1..=100).contains(&limit)
         || filter.event_object_id.is_some() != filter.event_representation_id.is_some()
+        || (filter.event_role.is_some() && filter.event_object_id.is_none())
         || filter.source_object_id.is_some() != filter.source_representation_id.is_some()
         || !calendar_date(&filter.known_through)
     {
@@ -372,12 +381,16 @@ pub async fn list(
          {HISTORY_JOINS}
          WHERE r.workspace_id=$1 AND r.situation_id=$2 AND r.available_on <= $3::text::date
            AND ($4::uuid IS NULL OR r.report_id > $4)
-           AND ($5::uuid IS NULL OR ($5,$6) IN (
-              (earlier_object_id,earlier_representation_id),(later_object_id,later_representation_id)
+           AND ($5::uuid IS NULL OR (
+             (($5,$6)=(r.earlier_object_id,r.earlier_representation_id)
+               AND $12::boolean IS DISTINCT FROM false)
+             OR (($5,$6)=(r.later_object_id,r.later_representation_id)
+               AND $12::boolean IS DISTINCT FROM true)
            ))
            AND ($7::uuid IS NULL OR (r.source_object_id,r.source_representation_id)=($7,$8))
            AND ($10::boolean IS NULL OR (w.report_id IS NULL)=$10)
            AND ($11::boolean IS NULL OR (r.same_event_rationale IS NOT NULL)=$11)
+           AND ($12::boolean IS NULL OR r.same_event_rationale IS NULL)
          ORDER BY r.report_id LIMIT $9
          ) reports ORDER BY report_id"
     );
@@ -398,6 +411,10 @@ pub async fn list(
         .bind(filter.report_kind.map(|kind| match kind {
             ReportKind::StrictOrder => false,
             ReportKind::SameEvent => true,
+        }))
+        .bind(filter.event_role.map(|role| match role {
+            EventRole::Earlier => true,
+            EventRole::Later => false,
         }))
         .fetch_all(&mut *tx)
         .await?

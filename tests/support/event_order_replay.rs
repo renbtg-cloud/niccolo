@@ -598,6 +598,13 @@ async fn alder_bend_compares_chains_using_only_selected_reports_available_at_the
         .await;
     assert_eq!(early_page["records"].as_array().unwrap().len(), 1);
     assert_eq!(early_page["records"][0]["report_id"], json!(first));
+    for (role, report) in [("earlier", first), ("later", reverse)] {
+        let result = case.case_request(
+            &format!("{PATH}?known_through=2026-11-26&{filter}&event_role={role}"), None,
+        ).await;
+        assert_eq!(result["records"].as_array().unwrap().len(), 1);
+        assert_eq!(result["records"][0]["report_id"], json!(report));
+    }
     let source_filter = |source: &Value| {
         format!(
             "source_object_id={}&source_representation_id={}",
