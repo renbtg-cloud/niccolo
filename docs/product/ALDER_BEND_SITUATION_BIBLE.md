@@ -393,3 +393,5 @@ Uma ligação substituta indica `replaces_relationship_id`. Se a consulta usa um
 Se o investigador seleciona o identificador de uma correção que ainda não estava disponível, a comparação indica esse identificador como indisponível e usa apenas as demais ligações.
 
 A lista por trecho troca a versão original pela substituta a partir da data registrada na correção. O replay confere os dois lados do corte.
+
+A retirada ou correção cria uma revisão imutável da Situation. A análise antiga conserva a ligação que recebeu, e a nova revisão leva as relações ativas registradas naquele momento.

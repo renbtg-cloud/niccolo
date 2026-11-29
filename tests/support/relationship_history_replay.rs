@@ -71,8 +71,24 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         .0,
         StatusCode::BAD_REQUEST
     );
+    let before = super::cross_case_freeze(&case, None).await;
     let (status, stored) = send(&case.token, withdrawal.clone()).await;
     assert_eq!(status, StatusCode::CREATED, "{stored}");
+    let after = super::cross_case_freeze(&case, Some(before)).await;
+    let historical = super::cross_case_packet(&case, before).await.frozen_input;
+    let current = super::cross_case_packet(&case, after).await.frozen_input;
+    assert!(
+        historical
+            .artifact_relationships
+            .iter()
+            .any(|item| item.relationship_id == relationship)
+    );
+    assert!(
+        !current
+            .artifact_relationships
+            .iter()
+            .any(|item| item.relationship_id == relationship)
+    );
     let (status, replay) = send(&case.token, withdrawal).await;
     assert_eq!(status, StatusCode::OK, "{replay}");
     let historical = case

@@ -176,6 +176,16 @@ pub async fn withdraw(
         None,
     )
     .await?;
+    if created {
+        super::checkpoint(
+            &mut tx,
+            workspace,
+            situation,
+            author,
+            "ARTIFACT_RELATIONSHIP_WITHDRAWN",
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(created)
 }
@@ -267,7 +277,7 @@ pub async fn correct(
             workspace,
             situation,
             author,
-            "ARTIFACT_RELATIONSHIP_ADDED",
+            "ARTIFACT_RELATIONSHIP_CORRECTED",
         )
         .await?;
     }

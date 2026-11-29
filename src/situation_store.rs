@@ -287,8 +287,13 @@ pub(crate) async fn checkpoint(
     .fetch_all(&mut **tx)
     .await?;
     let artifact_relationships: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT relationship_id FROM niccolo.situation_artifact_relationships
-         WHERE workspace_id=$1 AND situation_id=$2 ORDER BY relationship_id",
+        "SELECT r.relationship_id FROM niccolo.situation_artifact_relationships r
+         WHERE r.workspace_id=$1 AND r.situation_id=$2
+           AND NOT EXISTS (
+              SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+              WHERE (w.workspace_id,w.situation_id,w.relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
+           )
+         ORDER BY r.relationship_id",
     )
     .bind(workspace)
     .bind(situation)
