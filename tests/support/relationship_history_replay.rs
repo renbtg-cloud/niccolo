@@ -843,3 +843,24 @@ async fn catalog_requires_attachment_to_the_addressed_situation_and_read_permiss
     ).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn catalog_rejects_malformed_filters_before_querying_relationships() {
+    let (case, _, link) = recording_relationship().await;
+    let artifact = link["subject_artifact_id"].as_str().unwrap();
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/artifacts/{artifact}/relationships",
+        case.workspace, case.situation
+    );
+    for query in [
+        "limit=0", "limit=101", "known_through=2026-02-29", "direction=reverse",
+        "state=unknown", "representation_id=no-uuid", "relationship_type=%20",
+        "unrecognized=true",
+    ] {
+        let response = tower::ServiceExt::oneshot(
+            case.router.clone(),
+            request("GET", &format!("{path}?{query}"), &case.token, None),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{query}");
+    }
+}
