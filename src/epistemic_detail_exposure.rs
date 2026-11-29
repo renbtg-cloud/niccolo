@@ -59,7 +59,7 @@ pub struct Review {
     candidate_source: Option<DetailSource>,
     exposure: Option<public_prominence::Record>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    exposure_withdrawal: Option<public_prominence::Withdrawal>,
+    pub(super) exposure_withdrawal: Option<public_prominence::Withdrawal>,
     date_order: Option<Direction>,
     order_reports: Vec<exposure_order::Report>,
     order_reports_truncated: bool,

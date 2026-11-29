@@ -96,6 +96,8 @@ enum FollowUp {
     },
     CheckReplacementExposure {
         witness_actor_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        replacement_record_id: Option<Uuid>,
     },
     CheckIndependentBasis {
         source_representation_id: Uuid,
@@ -127,7 +129,11 @@ pub async fn next_checks(
                     Some(FollowUp::LocateExposureReportAtCutoff { witness_actor_id })
                 }
                 Disposition::ExposureWithdrawnAtCutoff => {
-                    Some(FollowUp::CheckReplacementExposure { witness_actor_id })
+                    Some(FollowUp::CheckReplacementExposure {
+                        witness_actor_id,
+                        replacement_record_id: review.exposure_withdrawal.as_ref()
+                            .and_then(|entry| entry.replacement_record_id),
+                    })
                 }
                 Disposition::ReviewCandidate | Disposition::ExposureAfterTestimony => None,
             }

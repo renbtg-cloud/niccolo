@@ -908,6 +908,15 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         &format!("{exposure_item}/correction-history?known_through=2026-11-25"), None,
     ).await;
     assert_eq!(terminal["terminal_withdrawal"]["rationale"], withdrawal["rationale"]);
+    let mut selected_old_exposure = later_inputs.clone();
+    selected_old_exposure[1]["exposure_record_id"] = json!(original_id);
+    let (status, suggestions) = next(&selected_old_exposure).await;
+    assert_eq!(status, StatusCode::OK, "{suggestions}");
+    assert!(suggestions["checks"].as_array().unwrap().contains(&json!({
+        "kind":"CHECK_REPLACEMENT_EXPOSURE",
+        "witness_actor_id":nina,
+        "replacement_record_id":corrected_id,
+    })));
     let audience = format!(
         "epistemic/public-prominence?subject_actor_id={frank}&audience_actor_id={nina}&cue=FACE&on=2026-11-19"
     );
