@@ -295,7 +295,11 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}",
-            post(record_public_prominence),
+            get(get_public_prominence).post(record_public_prominence),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}/withdraw",
+            post(withdraw_public_prominence),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare",
@@ -4033,6 +4037,38 @@ async fn list_prominence_encounters(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let page = public_prominence::encounters(&state.pool, workspace, situation, query).await?;
     Ok(no_store(json!(page), StatusCode::OK))
+}
+
+async fn get_public_prominence(
+    State(state): State<AppState>,
+    Path((workspace, situation, record)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<public_prominence::RecordQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let history = public_prominence::get(&state.pool, workspace, situation, record, query).await?;
+    Ok(no_store(json!(history), StatusCode::OK))
+}
+
+async fn withdraw_public_prominence(
+    State(state): State<AppState>,
+    Path((workspace, situation, record)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<public_prominence::WithdrawalInput>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let created =
+        public_prominence::withdraw(&state.pool, workspace, situation, author, record, input)
+            .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(no_store(
+        json!({"record_id":record,"replayed":!created}),
+        status,
+    ))
 }
 
 async fn record_public_prominence(

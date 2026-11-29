@@ -86,6 +86,154 @@ pub struct EncountersPage {
     pub next_after: Option<Uuid>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordQuery {
+    pub known_through: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithdrawalInput {
+    pub available_on: String,
+    pub rationale: String,
+}
+
+#[derive(Serialize)]
+pub struct Withdrawal {
+    pub available_on: String,
+    pub rationale: String,
+    pub recorded_by: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct RecordHistory {
+    #[serde(flatten)]
+    record: Record,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    withdrawal: Option<Withdrawal>,
+}
+
+pub(super) async fn withdrawal_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    record: Uuid,
+    known_through: Option<&str>,
+) -> Result<Option<Withdrawal>, WorkbenchError> {
+    let row: Option<(String, String, Uuid)> = sqlx::query_as(
+        "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
+         FROM niccolo.public_prominence_withdrawals
+         WHERE (workspace_id,situation_id,record_id)=($1,$2,$3)
+           AND ($4::text IS NULL OR available_on <= $4::text::date)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(record)
+    .bind(known_through)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(
+        row.map(|(available_on, rationale, recorded_by)| Withdrawal {
+            available_on,
+            rationale,
+            recorded_by,
+        }),
+    )
+}
+
+pub async fn get(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    record: Uuid,
+    query: RecordQuery,
+) -> Result<RecordHistory, WorkbenchError> {
+    if !calendar_date(&query.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let visible = find_record(&mut tx, workspace, situation, record)
+        .await?
+        .filter(|entry| entry.input.available_on <= query.known_through)
+        .ok_or(WorkbenchError::Invisible)?;
+    let withdrawal = withdrawal_in(
+        &mut tx,
+        workspace,
+        situation,
+        record,
+        Some(&query.known_through),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(RecordHistory {
+        record: visible,
+        withdrawal,
+    })
+}
+
+pub async fn withdraw(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    record: Uuid,
+    input: WithdrawalInput,
+) -> Result<bool, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, false).await?;
+    let created = withdraw_in(&mut tx, workspace, situation, author, record, &input).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+async fn withdraw_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    record: Uuid,
+    input: &WithdrawalInput,
+) -> Result<bool, WorkbenchError> {
+    let rationale = input.rationale.trim();
+    if !calendar_date(&input.available_on) || !valid_text(rationale, 4096) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let original = find_record(tx, workspace, situation, record)
+        .await?
+        .filter(|entry| entry.recorded_by == author)
+        .ok_or(WorkbenchError::Invisible)?;
+    if input.available_on < original.input.available_on {
+        return Err(WorkbenchError::Invalid);
+    }
+    let created = sqlx::query(
+        "INSERT INTO niccolo.public_prominence_withdrawals
+          (workspace_id,situation_id,record_id,available_on,rationale,recorded_by)
+         VALUES ($1,$2,$3,$4::text::date,$5,$6) ON CONFLICT DO NOTHING",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(record)
+    .bind(&input.available_on)
+    .bind(rationale)
+    .bind(author)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !created {
+        let previous = withdrawal_in(tx, workspace, situation, record, None)
+            .await?
+            .ok_or(WorkbenchError::Conflict)?;
+        if previous.available_on != input.available_on
+            || previous.rationale != rationale
+            || previous.recorded_by != author
+        {
+            return Err(WorkbenchError::Conflict);
+        }
+    }
+    Ok(created)
+}
+
 const LOOKUP_LIMIT: i64 = 100;
 const RECORD_COLUMNS: &str = "
     record_id, subject_actor_id, audience_actor_id, cue, observation, audience_scope,

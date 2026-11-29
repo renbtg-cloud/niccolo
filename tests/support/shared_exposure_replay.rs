@@ -544,4 +544,48 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .0,
         StatusCode::BAD_REQUEST
     );
+    let nina_exposure = reviews[1]["exposure_record_id"].as_str().unwrap();
+    let exposure_item = format!("epistemic/public-prominence/{nina_exposure}");
+    let withdrawal =
+        json!({"available_on":"2026-11-25","rationale":"The selected message was never opened."});
+    case.case_request(
+        &format!("{exposure_item}/withdraw"),
+        Some(withdrawal.clone()),
+    )
+    .await;
+    let scope = format!(
+        "/v1/workspaces/{}/situations/{}",
+        case.workspace, case.situation
+    );
+    let withdrawal_uri = format!("{scope}/{exposure_item}/withdraw");
+    let (status, retried) = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &withdrawal_uri,
+            &case.token,
+            Some(withdrawal.clone()),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{retried}");
+    let prior_record = case
+        .case_request(&format!("{exposure_item}?known_through=2026-11-24"), None)
+        .await;
+    assert!(prior_record.get("withdrawal").is_none());
+    let withdrawn = case
+        .case_request(&format!("{exposure_item}?known_through=2026-11-25"), None)
+        .await;
+    assert_eq!(
+        withdrawn["withdrawal"]["available_on"],
+        withdrawal["available_on"]
+    );
+    assert_eq!(
+        withdrawn["withdrawal"]["rationale"],
+        withdrawal["rationale"]
+    );
+    assert_eq!(
+        withdrawn["withdrawal"]["recorded_by"],
+        withdrawn["recorded_by"]
+    );
 }
