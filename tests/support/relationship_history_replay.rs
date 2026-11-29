@@ -145,6 +145,7 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     let (status, reply) = correct(&case.token, replacement).await;
     assert_eq!(status, StatusCode::CREATED, "{reply}");
     assert_eq!(correct(&case.token, replacement).await.0, StatusCode::OK);
+    assert_eq!(correct(&other, replacement).await.0, StatusCode::NOT_FOUND);
     let rejected = Uuid::new_v4();
     assert_eq!(correct(&case.token, rejected).await.0, StatusCode::CONFLICT);
     let path = format!(

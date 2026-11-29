@@ -169,6 +169,7 @@ pub async fn withdraw(
     input: WithdrawalInput,
 ) -> Result<bool, ArtifactError> {
     let mut tx = scoped(pool, workspace, false).await?;
+    validate_withdrawal(&mut tx, workspace, situation, relationship, author, &input).await?;
     let created = withdraw_in(
         &mut tx,
         workspace,
@@ -193,15 +194,14 @@ pub async fn withdraw(
     Ok(created)
 }
 
-async fn withdraw_in(
+async fn validate_withdrawal(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     situation: Uuid,
     relationship: Uuid,
     author: Uuid,
     input: &WithdrawalInput,
-    replacement: Option<Uuid>,
-) -> Result<bool, ArtifactError> {
+) -> Result<(), ArtifactError> {
     let rationale = input.rationale.trim();
     if !calendar_date(&input.available_on)
         || rationale.is_empty()
@@ -225,6 +225,18 @@ async fn withdraw_in(
     {
         return Err(ArtifactError::Invalid);
     }
+    Ok(())
+}
+
+async fn withdraw_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    relationship: Uuid,
+    author: Uuid,
+    input: &WithdrawalInput,
+    replacement: Option<Uuid>,
+) -> Result<bool, ArtifactError> {
     let inserted = sqlx::query(
         "INSERT INTO niccolo.artifact_relationship_withdrawals
           (workspace_id,situation_id,relationship_id,available_on,rationale,recorded_by,replacement_relationship_id)
@@ -235,7 +247,7 @@ async fn withdraw_in(
     .bind(situation)
     .bind(relationship)
     .bind(&input.available_on)
-    .bind(rationale)
+    .bind(input.rationale.trim())
     .bind(author).bind(replacement)
     .execute(&mut **tx)
     .await?
@@ -247,7 +259,7 @@ async fn withdraw_in(
             .filter(|entry| entry.recorded_by == author)
             .ok_or(ArtifactError::Invisible)?;
         if prior.available_on != input.available_on
-            || prior.rationale != rationale
+            || prior.rationale != input.rationale.trim()
             || prior.replacement_relationship_id != replacement
         {
             return Err(ArtifactError::Conflict);
@@ -271,6 +283,7 @@ pub async fn correct(
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, false).await?;
+    validate_withdrawal(&mut tx, workspace, situation, relationship, author, &withdrawal).await?;
     let created =
         super::record_scoped_relationship_in(&mut tx, workspace, situation, &replacement, scope)
             .await?;
