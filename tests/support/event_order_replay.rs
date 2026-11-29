@@ -1230,6 +1230,17 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
         .unwrap()
         .parse()
         .unwrap();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let other = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let (status, _) = invoke(
+        case.router.clone(), request("POST", &endpoint, &other, Some(correction(chosen))),
+    ).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(send(correction(chosen)).await.0, StatusCode::OK);
     let old = case
         .case_request(&format!("{PATH}/{original}?known_through=2026-11-25"), None)
