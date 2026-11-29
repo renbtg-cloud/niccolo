@@ -175,10 +175,17 @@ fn relationship_statuses(
 }
 
 #[derive(Deserialize, PartialEq, Serialize)]
+struct ExposureBasis {
+    record_id: Uuid,
+}
+
+#[derive(Deserialize, PartialEq, Serialize)]
 struct WitnessBasis {
     witness_actor_id: Uuid,
     testimony_detail: super::detail_exposure::DetailSource,
     disposition: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exposure: Option<ExposureBasis>,
 }
 
 #[derive(Serialize)]

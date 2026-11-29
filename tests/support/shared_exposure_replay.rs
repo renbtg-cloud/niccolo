@@ -329,6 +329,8 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .unwrap();
     assert_eq!(witness_changes.len(), 1);
     assert_eq!(witness_changes[0]["witness_actor_id"], json!(nina));
+    assert!(witness_changes[0]["prior"].get("exposure").is_none());
+    assert_eq!(witness_changes[0]["current"]["exposure"]["record_id"], reviews[1]["exposure_record_id"]);
     assert_eq!(
         witness_changes[0]["prior"]["disposition"],
         "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF"
