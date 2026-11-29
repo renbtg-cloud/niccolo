@@ -254,18 +254,31 @@ async fn withdraw_in(
     .rows_affected()
         == 1;
     if !inserted {
-        let prior = load_withdrawal(tx, workspace, situation, relationship)
-            .await?
-            .filter(|entry| entry.recorded_by == author)
-            .ok_or(ArtifactError::Invisible)?;
-        if prior.available_on != input.available_on
-            || prior.rationale != input.rationale.trim()
-            || prior.replacement_relationship_id != replacement
-        {
-            return Err(ArtifactError::Conflict);
-        }
+        verify_withdrawal_replay(tx, workspace, situation, relationship, author, input, replacement).await?;
     }
     Ok(inserted)
+}
+
+async fn verify_withdrawal_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    relationship: Uuid,
+    author: Uuid,
+    input: &WithdrawalInput,
+    replacement: Option<Uuid>,
+) -> Result<(), ArtifactError> {
+    let prior = load_withdrawal(tx, workspace, situation, relationship).await?;
+    if prior.is_some_and(|prior| {
+        prior.recorded_by == author
+            && prior.available_on == input.available_on
+            && prior.rationale == input.rationale.trim()
+            && prior.replacement_relationship_id == replacement
+    }) {
+        Ok(())
+    } else {
+        Err(ArtifactError::Conflict)
+    }
 }
 
 pub async fn correct(
@@ -287,6 +300,14 @@ pub async fn correct(
     let created =
         super::record_scoped_relationship_in(&mut tx, workspace, situation, &replacement, scope)
             .await?;
+    if !created {
+        verify_withdrawal_replay(
+            &mut tx, workspace, situation, relationship, author, &withdrawal, Some(replacement_id),
+        )
+        .await?;
+        tx.commit().await?;
+        return Ok(false);
+    }
     let withdrew = withdraw_in(
         &mut tx,
         workspace,
@@ -297,21 +318,19 @@ pub async fn correct(
         Some(replacement_id),
     )
     .await?;
-    if withdrew != created {
+    if !withdrew {
         return Err(ArtifactError::Conflict);
     }
-    if created {
-        super::checkpoint(
-            &mut tx,
-            workspace,
-            situation,
-            author,
-            "ARTIFACT_RELATIONSHIP_CORRECTED",
-        )
-        .await?;
-    }
+    super::checkpoint(
+        &mut tx,
+        workspace,
+        situation,
+        author,
+        "ARTIFACT_RELATIONSHIP_CORRECTED",
+    )
+    .await?;
     tx.commit().await?;
-    Ok(created)
+    Ok(true)
 }
 
 #[derive(Serialize)]

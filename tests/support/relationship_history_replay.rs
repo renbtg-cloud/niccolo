@@ -142,6 +142,19 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         )
     };
     assert_eq!(correct(&other, replacement).await.0, StatusCode::NOT_FOUND);
+    let existing = Uuid::new_v4();
+    case.case_request(
+        &format!("artifact-relationships/{existing}"),
+        Some(pending(existing)["replacement"].clone()),
+    )
+    .await;
+    assert_eq!(correct(&case.token, existing).await.0, StatusCode::CONFLICT);
+    let after_collision = case.case_request(&second_item, None).await;
+    assert_eq!(after_collision["active"], true);
+    let existing_link = case
+        .case_request(&format!("artifact-relationships/{existing}"), None)
+        .await;
+    assert!(existing_link.get("replaces_relationship_id").is_none());
     let (status, reply) = correct(&case.token, replacement).await;
     assert_eq!(status, StatusCode::CREATED, "{reply}");
     assert_eq!(correct(&case.token, replacement).await.0, StatusCode::OK);
