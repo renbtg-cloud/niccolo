@@ -3684,6 +3684,10 @@ impl From<WorkbenchError> for ApiError {
                 StatusCode::PRECONDITION_FAILED,
                 "chronology comparison changed before it could be saved",
             ),
+            WorkbenchError::SharedExposureComparisonChanged => Self(
+                StatusCode::PRECONDITION_FAILED,
+                "shared exposure comparison changed before it could be saved",
+            ),
             WorkbenchError::Privileged | WorkbenchError::Database(_) => Self(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "epistemic workbench unavailable",
@@ -4286,7 +4290,14 @@ async fn review_shared_exposure(
 ) -> Result<Response, ApiError> {
     guard(&state, &headers, workspace, Capability::Read).await?;
     let result = shared_exposure::review(&state.pool, workspace, situation, input).await?;
-    Ok(no_store(json!(result), StatusCode::OK))
+    let result = json!(result);
+    let digest = chronology_snapshot::result_sha256(&result)?;
+    let mut response = no_store(result, StatusCode::OK);
+    response.headers_mut().insert(
+        "x-niccolo-result-sha256",
+        digest.parse().expect("hexadecimal checksum"),
+    );
+    Ok(response)
 }
 
 async fn get_shared_exposure_snapshot(
@@ -4306,6 +4317,18 @@ async fn record_shared_exposure_snapshot(
     Json(input): Json<shared_exposure::Input>,
 ) -> Result<Response, ApiError> {
     let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let mut fingerprints = headers.get_all("x-niccolo-expected-result-sha256").iter();
+    let expected = fingerprints
+        .next()
+        .map(|value| value.to_str())
+        .transpose()
+        .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid shared exposure hash"))?;
+    if fingerprints.next().is_some() {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "multiple shared exposure hashes",
+        ));
+    }
     let (stored, created) = shared_exposure_snapshot::record(
         &state.pool,
         workspace,
@@ -4313,6 +4336,7 @@ async fn record_shared_exposure_snapshot(
         author,
         snapshot,
         input,
+        expected,
     )
     .await?;
     let status = if created {

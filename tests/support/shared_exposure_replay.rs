@@ -1,5 +1,6 @@
 use super::{Setup, StatusCode, Uuid, Value, case_row, invoke, json, request, setup_with_focus};
 use sqlx::postgres::PgPoolOptions;
+use tower::ServiceExt;
 
 async fn report(case: &Setup, witness: &str, text: &str) -> (Uuid, Uuid) {
     let claim = case
@@ -287,12 +288,28 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     let snapshot_path = format!("{path}/snapshots/{saved_id}");
     let snapshot_suffix = format!("{review_path}/shared-origins/snapshots/{saved_id}");
     let archive_input = json!({"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]});
+    let preview = case
+        .router
+        .clone()
+        .oneshot(request(
+            "POST",
+            &path,
+            &case.token,
+            Some(archive_input.clone()),
+        ))
+        .await
+        .unwrap();
+    let digest = preview.headers()["x-niccolo-result-sha256"].clone();
     let saved = case
         .case_request(&snapshot_suffix, Some(archive_input.clone()))
         .await["snapshot"]
         .clone();
     assert_eq!(saved["result"], shared);
     assert_eq!(saved["input"], archive_input);
+    assert_eq!(
+        saved["result_sha256"].as_str().unwrap(),
+        digest.to_str().unwrap()
+    );
     assert!(saved["recorded_at"].as_str().unwrap().ends_with('Z'));
     let changed_input = json!({"conclusion_object_id":driver,"reviews":reviews});
     assert_eq!(
@@ -314,6 +331,29 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     )
     .await;
     let after = compare(&reviews, &[origin_link]).await.1;
+    let stale_path = format!("{path}/snapshots/{}", Uuid::new_v4());
+    let mut conditional = request(
+        "POST",
+        &stale_path,
+        &case.token,
+        Some(archive_input.clone()),
+    );
+    conditional
+        .headers_mut()
+        .insert("x-niccolo-expected-result-sha256", digest);
+    assert_eq!(
+        invoke(case.router.clone(), conditional).await.0,
+        StatusCode::PRECONDITION_FAILED
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &stale_path, &case.token, None)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(after["possible_shared_origins"], json!([]));
     let remaining = after["other_active_supporting_routes"].as_array().unwrap();
     assert_eq!(remaining.len(), 2);

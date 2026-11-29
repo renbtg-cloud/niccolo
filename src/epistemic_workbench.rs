@@ -68,6 +68,8 @@ pub enum WorkbenchError {
     ExposureReviewChanged,
     #[error("chronology comparison changed")]
     ChronologyComparisonChanged,
+    #[error("shared exposure comparison changed")]
+    SharedExposureComparisonChanged,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

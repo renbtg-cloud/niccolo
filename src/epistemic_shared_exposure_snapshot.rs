@@ -78,8 +78,16 @@ pub async fn record(
     author: Uuid,
     snapshot: Uuid,
     input: shared_exposure::Input,
+    expected: Option<&str>,
 ) -> Result<(Snapshot, bool), WorkbenchError> {
-    if snapshot.is_nil() {
+    if snapshot.is_nil()
+        || expected.is_some_and(|digest| {
+            digest.len() != 64
+                || !digest
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        })
+    {
         return Err(WorkbenchError::Invalid);
     }
     let request = serde_json::to_value(&input).map_err(json_error)?;
@@ -87,6 +95,7 @@ pub async fn record(
         if saved.recorded_by != author || saved.input != request {
             return Err(WorkbenchError::Conflict);
         }
+        check_expected(expected, &saved.result_sha256)?;
         Ok(saved)
     };
     let mut read = scoped(pool, workspace, true).await?;
@@ -98,6 +107,7 @@ pub async fn record(
     read.commit().await?;
     let result = serde_json::to_value(comparison).map_err(json_error)?;
     let digest = result_sha256(&result)?;
+    check_expected(expected, &digest)?;
     let mut write = scoped(pool, workspace, false).await?;
     let created = sqlx::query(
         "INSERT INTO niccolo.shared_exposure_snapshots
@@ -122,4 +132,11 @@ pub async fn record(
     let saved = check_replay(saved)?;
     write.commit().await?;
     Ok((saved, created))
+}
+
+fn check_expected(expected: Option<&str>, actual: &str) -> Result<(), WorkbenchError> {
+    if expected.is_some_and(|digest| digest != actual) {
+        return Err(WorkbenchError::SharedExposureComparisonChanged);
+    }
+    Ok(())
 }
