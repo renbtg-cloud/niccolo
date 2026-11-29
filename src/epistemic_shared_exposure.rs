@@ -34,6 +34,8 @@ struct SelectedRelationship {
     qualification: Option<String>,
     recorded_by: Uuid,
     recorded_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    withdrawal: Option<crate::artifacts::relationship_history::Withdrawal>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +66,7 @@ fn decode_relationship(row: sqlx::postgres::PgRow) -> Result<SelectedRelationshi
         qualification: row.try_get("qualification")?,
         recorded_by: row.try_get("recorded_by")?,
         recorded_at: row.try_get("recorded_at")?,
+        withdrawal: None,
     })
 }
 
@@ -142,6 +145,7 @@ async fn chosen_relationships(
     workspace: Uuid,
     situation: Uuid,
     ids: &[Uuid],
+    known_through: &str,
 ) -> Result<Vec<SelectedRelationship>, WorkbenchError> {
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -160,7 +164,19 @@ async fn chosen_relationships(
     if rows.len() != ids.len() {
         return Err(WorkbenchError::Invisible);
     }
-    rows.into_iter().map(decode_relationship).collect()
+    let mut records = rows.into_iter().map(decode_relationship).collect::<Result<Vec<_>,_>>()?;
+    let withdrawals: Vec<(Uuid,String,String,Uuid)> = sqlx::query_as(
+        "SELECT relationship_id,to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
+         FROM niccolo.artifact_relationship_withdrawals
+         WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
+           AND available_on <= $4::text::date",
+    ).bind(workspace).bind(situation).bind(ids).bind(known_through).fetch_all(&mut **tx).await?;
+    let mut by_id: BTreeMap<_,_> = withdrawals.into_iter().map(|(id,available_on,rationale,recorded_by)|
+        (id,crate::artifacts::relationship_history::Withdrawal {available_on,rationale,recorded_by})).collect();
+    for record in &mut records {
+        record.withdrawal = by_id.remove(&record.relationship_id);
+    }
+    Ok(records)
 }
 
 async fn active_supporting_routes(
@@ -277,9 +293,10 @@ pub(super) async fn evaluate_in(
         return Err(WorkbenchError::Invisible);
     }
     let selected_artifact_relationships =
-        chosen_relationships(tx, workspace, situation, &input.artifact_relationship_ids).await?;
+        chosen_relationships(tx, workspace, situation, &input.artifact_relationship_ids,
+            &input.reviews[0].known_through).await?;
     let mut outgoing = BTreeMap::<Uuid, Vec<_>>::new();
-    for link in &selected_artifact_relationships {
+    for link in selected_artifact_relationships.iter().filter(|link| link.withdrawal.is_none()) {
         outgoing
             .entry(link.subject_representation_id)
             .or_default()

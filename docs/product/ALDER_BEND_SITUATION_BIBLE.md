@@ -381,3 +381,5 @@ O Niccolò pode mostrar de onde saiu cada alegação, quais conclusões dependem
 O autor pode registrar a retirada de uma ligação com `POST .../artifact-relationships/{relationship}/withdraw`, informando `available_on` e `rationale`. O registro de retirada preserva o vínculo original.
 
 `GET .../artifact-relationships/{relationship}` recupera a ligação original, suas pontas e autoria. `known_through` mostra se a retirada já estava disponível no corte escolhido.
+
+Uma derivação retirada aparece na comparação com a justificativa e deixa de ligar os dois trechos a partir do corte indicado. A mesma seleção em um corte anterior ainda mostra a origem possível.
