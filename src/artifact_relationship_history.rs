@@ -1,5 +1,6 @@
 //! Attributed revisions to declared relationships between externally held materials.
 use super::{ArtifactError, scoped};
+use crate::correction_history;
 use crate::epistemic_workbench::public_prominence::calendar_date;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -370,6 +371,18 @@ struct Transition {
     recorded_by: Uuid,
 }
 
+impl From<correction_history::Transition> for Transition {
+    fn from(step: correction_history::Transition) -> Self {
+        Self {
+            prior_relationship_id: step.prior,
+            next_relationship_id: step.next,
+            available_on: step.available_on,
+            rationale: step.rationale,
+            recorded_by: step.recorded_by,
+        }
+    }
+}
+
 pub async fn lineage(
     pool: &PgPool,
     workspace: Uuid,
@@ -404,70 +417,16 @@ pub async fn lineage(
     if !visible {
         return Err(ArtifactError::Invisible);
     }
-    const MAX_DEPTH: i32 = 32;
-    let rows:Vec<(bool,i32,Uuid,Uuid,String,String,Uuid)>=sqlx::query_as(
-        "WITH RECURSIVE chain(backward,depth,cursor,visited) AS (
-           SELECT backward,0,$3::uuid,ARRAY[$3::uuid] FROM (VALUES (false),(true)) directions(backward)
-           UNION ALL
-           SELECT c.backward,c.depth+1,
-                  CASE WHEN c.backward THEN w.relationship_id ELSE w.replacement_relationship_id END,
-                  c.visited || CASE WHEN c.backward THEN w.relationship_id ELSE w.replacement_relationship_id END
-           FROM chain c
-           JOIN niccolo.artifact_relationship_withdrawals w ON (w.workspace_id,w.situation_id)=($1,$2)
-            AND CASE WHEN c.backward THEN w.replacement_relationship_id=c.cursor ELSE w.relationship_id=c.cursor END
-           WHERE c.depth<$5 AND w.replacement_relationship_id IS NOT NULL
-             AND ($4::text IS NULL OR w.available_on <= $4::text::date)
-             AND NOT (CASE WHEN c.backward THEN w.relationship_id ELSE w.replacement_relationship_id END = ANY(c.visited))
-         )
-         SELECT c.backward,c.depth,w.relationship_id,w.replacement_relationship_id,
-                to_char(w.available_on,'YYYY-MM-DD'),w.rationale,w.recorded_by
-         FROM chain c JOIN niccolo.artifact_relationship_withdrawals w ON (w.workspace_id,w.situation_id)=($1,$2)
-           AND CASE WHEN c.backward THEN w.relationship_id=c.cursor ELSE w.replacement_relationship_id=c.cursor END
-         WHERE c.depth>0
-         ORDER BY c.backward,c.depth",
-    ).bind(workspace).bind(situation).bind(relationship).bind(&query.known_through).bind(MAX_DEPTH+1)
-      .fetch_all(&mut *tx).await?;
-    let mut predecessors = Vec::new();
-    let mut successors = Vec::new();
-    let mut predecessors_truncated = false;
-    let mut successors_truncated = false;
-    for (
-        backward,
-        depth,
-        prior_relationship_id,
-        next_relationship_id,
-        available_on,
-        rationale,
-        recorded_by,
-    ) in rows
-    {
-        if depth > MAX_DEPTH {
-            if backward {
-                predecessors_truncated = true;
-            } else {
-                successors_truncated = true;
-            }
-            continue;
-        }
-        let transitions = if backward {
-            &mut predecessors
-        } else {
-            &mut successors
-        };
-        transitions.push(Transition {
-            prior_relationship_id,
-            next_relationship_id,
-            available_on,
-            rationale,
-            recorded_by,
-        });
-    }
-    let terminal_withdrawal = if successors_truncated {
-        None
-    } else {
-        let terminal = successors
-            .last()
-            .map_or(relationship, |item| item.next_relationship_id);
+    let paths = correction_history::paths(
+        &mut tx,
+        correction_history::Stream::ArtifactRelationship,
+        workspace,
+        situation,
+        relationship,
+        query.known_through.as_deref(),
+    )
+    .await?;
+    let terminal_withdrawal = if let Some(terminal) = paths.terminal(relationship) {
         load_withdrawal(&mut tx, workspace, situation, terminal)
             .await?
             .filter(|entry| {
@@ -481,15 +440,17 @@ pub async fn lineage(
                 relationship_id: terminal,
                 withdrawal,
             })
+    } else {
+        None
     };
     tx.commit().await?;
     Ok(Lineage {
         relationship_id: relationship,
-        predecessors,
-        successors,
-        truncated: predecessors_truncated || successors_truncated,
-        predecessors_truncated,
-        successors_truncated,
+        predecessors: paths.predecessors.into_iter().map(Transition::from).collect(),
+        successors: paths.successors.into_iter().map(Transition::from).collect(),
+        truncated: paths.predecessors_truncated || paths.successors_truncated,
+        predecessors_truncated: paths.predecessors_truncated,
+        successors_truncated: paths.successors_truncated,
         terminal_withdrawal,
     })
 }
