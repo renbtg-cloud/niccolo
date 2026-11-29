@@ -36,6 +36,7 @@ pub struct ListQuery {
     pub basis_report_id: Option<Uuid>,
     pub selected_report_id: Option<Uuid>,
     pub withdrawn_report_id: Option<Uuid>,
+    pub unavailable_report_id: Option<Uuid>,
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
 }
@@ -255,6 +256,10 @@ pub async fn list(
              OR input @> jsonb_build_object('report_ids',jsonb_build_array($7::uuid)))
            AND ($8::uuid IS NULL OR result @> jsonb_build_object(
                'selected_withdrawals',jsonb_build_array(jsonb_build_object('report_id',$8::uuid))))
+           AND ($9::uuid IS NULL OR (
+             result @> jsonb_build_object('unavailable_report_ids',jsonb_build_array($9::uuid))
+             AND NOT result @> jsonb_build_object('withdrawn_report_ids',jsonb_build_array($9::uuid))
+           ))
          ORDER BY snapshot_id LIMIT $6",
     )
     .bind(workspace)
@@ -265,6 +270,7 @@ pub async fn list(
     .bind(i64::from(limit) + 1)
     .bind(query.selected_report_id)
     .bind(query.withdrawn_report_id)
+    .bind(query.unavailable_report_id)
     .fetch_all(&mut *tx)
     .await?
     .into_iter()

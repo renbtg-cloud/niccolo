@@ -1600,6 +1600,13 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         "{snapshots}?basis_report_id={step2}&event_object_id={object}&event_representation_id={passage}"
     ), None).await;
     assert_eq!(used_for_event, used);
+    let early_id = Uuid::new_v4();
+    let mut early_input = input.clone();
+    early_input["known_through"] = json!("2026-11-24");
+    case.case_request(&format!("{snapshots}/{early_id}"), Some(early_input)).await;
+    let unavailable = case.case_request(&format!("{snapshots}?unavailable_report_id={step2}"), None).await;
+    assert_eq!(unavailable["records"].as_array().unwrap().len(), 1);
+    assert_eq!(unavailable["records"][0]["snapshot_id"], json!(early_id));
     let wrong_passage = interview["representation_id"].as_str().unwrap();
     let none = case
         .case_request(
