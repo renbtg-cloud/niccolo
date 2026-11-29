@@ -436,6 +436,10 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         "2026-11-26"
     );
     assert_eq!(compare(&reviews, &[origin_link]).await.1, shared);
+    let follow_ups = next(&later_inputs).await.1;
+    assert!(follow_ups["checks"].as_array().unwrap().contains(&json!({
+        "kind":"CHECK_WITHDRAWN_DERIVATION","relationship_id":origin_link,
+    })));
     let historical_links = case
         .case_request(
             &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),

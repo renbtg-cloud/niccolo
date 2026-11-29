@@ -20,16 +20,16 @@ pub struct Input {
 pub struct Comparison {
     conclusion_object_id: Uuid,
     pub(super) reviews: Vec<detail_exposure::Review>,
-    selected_artifact_relationships: Vec<SelectedRelationship>,
+    pub(super) selected_artifact_relationships: Vec<SelectedRelationship>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    unavailable_artifact_relationship_ids: Vec<Uuid>,
+    pub(super) unavailable_artifact_relationship_ids: Vec<Uuid>,
     pub(super) possible_shared_origins: Vec<PossibleOrigin>,
     other_active_supporting_routes: Vec<GroundingRouteRef>,
 }
 
 #[derive(Serialize)]
-struct SelectedRelationship {
-    relationship_id: Uuid,
+pub(super) struct SelectedRelationship {
+    pub(super) relationship_id: Uuid,
     subject_representation_id: Uuid,
     object_representation_id: Uuid,
     relationship_type: String,
@@ -37,7 +37,7 @@ struct SelectedRelationship {
     recorded_by: Uuid,
     recorded_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    withdrawal: Option<crate::artifacts::relationship_history::Withdrawal>,
+    pub(super) withdrawal: Option<crate::artifacts::relationship_history::Withdrawal>,
 }
 
 #[derive(Deserialize)]

@@ -407,3 +407,5 @@ Se a suspensão vigente dependia da ligação retirada, o investigador pode volt
 Na lista de comparações gravadas, `artifact_relationship_id` localiza as leituras que selecionaram a ligação. Esse filtro inclui a ligação selecionada mesmo quando ela não aparece no caminho devolvido.
 
 As diferenças entre comparações incluem `relationship_status_changes` para ligar o resultado às mudanças de disponibilidade, retirada ou seleção de cada relação.
+
+As sugestões indicam a ligação retirada e seu substituto quando houver. Uma versão indisponível no corte gera uma checagem da disponibilidade.

@@ -77,6 +77,14 @@ pub struct NextChecks {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
 enum FollowUp {
+    CheckWithdrawnDerivation {
+        relationship_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        replacement_relationship_id: Option<Uuid>,
+    },
+    VerifyDerivationAvailability {
+        relationship_id: Uuid,
+    },
     VerifyCompetingOrders {
         witness_actor_id: Uuid,
     },
@@ -135,6 +143,24 @@ pub async fn next_checks(
                 .collect(),
         }
     }));
+    checks.extend(
+        comparison
+            .selected_artifact_relationships
+            .iter()
+            .filter_map(|link| {
+                let withdrawal = link.withdrawal.as_ref()?;
+                Some(FollowUp::CheckWithdrawnDerivation {
+                    relationship_id: link.relationship_id,
+                    replacement_relationship_id: withdrawal.replacement_relationship_id,
+                })
+            }),
+    );
+    checks.extend(
+        comparison
+            .unavailable_artifact_relationship_ids
+            .iter()
+            .map(|&relationship_id| FollowUp::VerifyDerivationAvailability { relationship_id }),
+    );
     Ok(NextChecks { checks })
 }
 
