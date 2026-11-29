@@ -1217,6 +1217,10 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
             request("POST", &endpoint, &case.token, Some(body)),
         )
     };
+    let separate = order_report(&case, &interview, &viewing, &source, "2026-11-26").await;
+    assert_eq!(send(correction(separate)).await.0, StatusCode::CONFLICT);
+    let untouched = case.case_request(&format!("{PATH}/{original}?known_through=2026-11-26"), None).await;
+    assert!(untouched.get("withdrawal").is_none());
     let (left, right) = tokio::join!(send(correction(first)), send(correction(second)));
     let (winner, rejected) = if left.0 == StatusCode::CREATED {
         (left, right)
@@ -1249,7 +1253,7 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     let page = case
         .case_request(&format!("{PATH}?known_through=2026-11-26"), None)
         .await;
-    assert_eq!(page["records"].as_array().unwrap().len(), 2);
+    assert_eq!(page["records"].as_array().unwrap().len(), 3);
     let withdrawn = super::case_row(&page, "records", "report_id", original);
     assert_eq!(
         withdrawn["withdrawal"]["replacement_report_id"],

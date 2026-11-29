@@ -493,12 +493,16 @@ pub async fn correct(
         &input.replacement,
     )
     .await?;
-    let withdrawn = withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await?;
-    if recorded != withdrawn {
+    if !recorded {
+        verify_withdrawal_replay(&mut tx, workspace, situation, report_id, &withdrawal).await?;
+        tx.commit().await?;
+        return Ok(false);
+    }
+    if !withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await? {
         return Err(WorkbenchError::Conflict);
     }
     tx.commit().await?;
-    Ok(recorded)
+    Ok(true)
 }
 
 async fn validate_withdrawal(
@@ -547,16 +551,27 @@ async fn withdraw_in(
     .rows_affected()
         == 1;
     if !created {
-        let prior = withdrawal(tx, workspace, situation, report_id, None)
-            .await?
-            .ok_or(WorkbenchError::Conflict)?;
-        if prior.available_on != input.available_on
-            || prior.rationale != input.rationale.trim()
-            || prior.recorded_by != input.recorded_by
-            || prior.replacement_report_id != input.replacement_report_id
-        {
-            return Err(WorkbenchError::Conflict);
-        }
+        verify_withdrawal_replay(tx, workspace, situation, report_id, input).await?;
     }
     Ok(created)
+}
+
+async fn verify_withdrawal_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    report_id: Uuid,
+    input: &Withdrawal,
+) -> Result<(), WorkbenchError> {
+    let prior = withdrawal(tx, workspace, situation, report_id, None)
+        .await?
+        .ok_or(WorkbenchError::Conflict)?;
+    if prior.available_on != input.available_on
+        || prior.rationale != input.rationale.trim()
+        || prior.recorded_by != input.recorded_by
+        || prior.replacement_report_id != input.replacement_report_id
+    {
+        return Err(WorkbenchError::Conflict);
+    }
+    Ok(())
 }
