@@ -71,12 +71,12 @@ pub async fn witness_omissions(
 
 #[derive(Serialize)]
 pub struct NextChecks {
-    checks: Vec<Check>,
+    checks: Vec<FollowUp>,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
-enum Check {
+enum FollowUp {
     VerifyCompetingOrders {
         witness_actor_id: Uuid,
     },
@@ -110,23 +110,23 @@ pub async fn next_checks(
             let witness_actor_id = review.witness_actor_id;
             match review.disposition {
                 Disposition::OrderConflict => {
-                    Some(Check::VerifyCompetingOrders { witness_actor_id })
+                    Some(FollowUp::VerifyCompetingOrders { witness_actor_id })
                 }
                 Disposition::OrderUncertain => {
-                    Some(Check::EstablishOrderOfExposure { witness_actor_id })
+                    Some(FollowUp::EstablishOrderOfExposure { witness_actor_id })
                 }
                 Disposition::ExposureNotAvailableAtCutoff => {
-                    Some(Check::LocateExposureReportAtCutoff { witness_actor_id })
+                    Some(FollowUp::LocateExposureReportAtCutoff { witness_actor_id })
                 }
                 Disposition::ExposureWithdrawnAtCutoff => {
-                    Some(Check::CheckReplacementExposure { witness_actor_id })
+                    Some(FollowUp::CheckReplacementExposure { witness_actor_id })
                 }
                 Disposition::ReviewCandidate | Disposition::ExposureAfterTestimony => None,
             }
         })
         .collect();
     checks.extend(comparison.possible_shared_origins.iter().map(|origin| {
-        Check::CheckIndependentBasis {
+        FollowUp::CheckIndependentBasis {
             source_representation_id: origin.source_representation_id,
             witness_actor_ids: origin
                 .participants
