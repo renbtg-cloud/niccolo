@@ -28,7 +28,7 @@ pub struct Comparison {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unused_artifact_relationship_ids: Vec<Uuid>,
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    circular_artifact_relationship_ids: BTreeSet<Uuid>,
+    pub(super) circular_artifact_relationship_ids: BTreeSet<Uuid>,
 }
 
 #[derive(Serialize)]

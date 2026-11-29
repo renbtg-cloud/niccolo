@@ -490,6 +490,17 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
             .len(),
         3
     );
+    let (status, cycle_checks) = invoke(
+        case.router.clone(),
+        request("POST", &next_path, &case.token, Some(json!({
+            "conclusion_object_id": driver, "reviews": reviews,
+            "artifact_relationship_ids": [origin_link, backward_link]
+        }))),
+    ).await;
+    assert_eq!(status, StatusCode::OK, "{cycle_checks}");
+    assert!(cycle_checks["checks"].as_array().unwrap().contains(&json!({
+        "kind":"CHECK_CIRCULAR_DERIVATION", "relationship_ids":cycle,
+    })));
     let pre_correction_id = Uuid::new_v4();
     let replacement_id = Uuid::new_v4();
     let relation_input = json!({

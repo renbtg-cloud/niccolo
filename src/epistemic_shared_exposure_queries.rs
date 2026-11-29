@@ -82,6 +82,9 @@ enum FollowUp {
         #[serde(skip_serializing_if = "Option::is_none")]
         replacement_relationship_id: Option<Uuid>,
     },
+    CheckCircularDerivation {
+        relationship_ids: Vec<Uuid>,
+    },
     VerifyDerivationAvailability {
         relationship_id: Uuid,
     },
@@ -167,6 +170,11 @@ pub async fn next_checks(
             .iter()
             .map(|&relationship_id| FollowUp::VerifyDerivationAvailability { relationship_id }),
     );
+    if !comparison.circular_artifact_relationship_ids.is_empty() {
+        checks.push(FollowUp::CheckCircularDerivation {
+            relationship_ids: comparison.circular_artifact_relationship_ids.into_iter().collect(),
+        });
+    }
     Ok(NextChecks { checks })
 }
 
