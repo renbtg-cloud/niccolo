@@ -816,3 +816,30 @@ async fn relationship_catalog_filters_to_the_exact_passage_of_the_addressed_arti
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn catalog_requires_attachment_to_the_addressed_situation_and_read_permission() {
+    let (case, _, link) = recording_relationship().await;
+    let artifact = link["subject_artifact_id"].as_str().unwrap();
+    let other_situation = Uuid::new_v4();
+    let foreign_path = format!("/v1/workspaces/{}/situations/{other_situation}", case.workspace);
+    let (status, reply) = invoke(
+        case.router.clone(),
+        request("POST", &foreign_path, &case.token, Some(json!({"focus":"Unrelated inquiry"}))),
+    ).await;
+    assert_eq!(status, StatusCode::CREATED, "{reply}");
+    let (status, _) = invoke(
+        case.router.clone(),
+        request("GET", &format!("{foreign_path}/artifacts/{artifact}/relationships?state=all"), &case.token, None),
+    ).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let unrelated = setup_with_focus("Another workspace").await;
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/artifacts/{artifact}/relationships",
+        case.workspace, case.situation
+    );
+    let (status, _) = invoke(
+        case.router.clone(), request("GET", &path, &unrelated.token, None),
+    ).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
