@@ -611,4 +611,83 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         review_after_withdrawal["current"]["other_active_supporting_routes"],
         after["other_active_supporting_routes"]
     );
+    let original_id = Uuid::new_v4();
+    let corrected_id = Uuid::new_v4();
+    let original_path = format!("epistemic/public-prominence/{original_id}");
+    let mut original_body = prior_record.clone();
+    let fields = original_body.as_object_mut().unwrap();
+    fields.remove("record_id");
+    fields.remove("recorded_by");
+    case.case_request(&original_path, Some(original_body.clone()))
+        .await;
+    let mut replacement = original_body;
+    replacement["available_on"] = json!("2026-11-26");
+    replacement["encountered_source"] = json!({"object_id":paper,"representation_id":paper_rep});
+    let correction = json!({"replacement_record_id":corrected_id,"rationale":"The witness named the newspaper rather than the forwarded copy.","replacement":replacement});
+    case.case_request(
+        &format!("{original_path}/correct"),
+        Some(correction.clone()),
+    )
+    .await;
+    let before_correction = case
+        .case_request(&format!("{original_path}?known_through=2026-11-25"), None)
+        .await;
+    assert!(before_correction.get("withdrawal").is_none());
+    let old = case
+        .case_request(&format!("{original_path}?known_through=2026-11-26"), None)
+        .await;
+    assert_eq!(
+        old["withdrawal"]["replacement_record_id"],
+        json!(corrected_id)
+    );
+    let corrected_path = format!("epistemic/public-prominence/{corrected_id}");
+    let new = case
+        .case_request(&format!("{corrected_path}?known_through=2026-11-26"), None)
+        .await;
+    assert_eq!(new["replaces_record_id"], json!(original_id));
+    assert_eq!(new["encountered_source"], replacement["encountered_source"]);
+    let (status, _) = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &format!("{scope}/{original_path}/correct"),
+            &case.token,
+            Some(correction.clone()),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let competing_id = Uuid::new_v4();
+    let mut competing = correction;
+    competing["replacement_record_id"] = json!(competing_id);
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &format!("{scope}/{original_path}/correct"),
+                &case.token,
+                Some(competing)
+            )
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request(
+                "GET",
+                &format!(
+                    "{scope}/epistemic/public-prominence/{competing_id}?known_through=2026-11-26"
+                ),
+                &case.token,
+                None
+            )
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
 }

@@ -104,6 +104,8 @@ pub struct Withdrawal {
     pub available_on: String,
     pub rationale: String,
     pub recorded_by: Uuid,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement_record_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -112,6 +114,8 @@ pub struct RecordHistory {
     record: Record,
     #[serde(skip_serializing_if = "Option::is_none")]
     withdrawal: Option<Withdrawal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaces_record_id: Option<Uuid>,
 }
 
 pub(super) async fn withdrawal_in(
@@ -121,8 +125,8 @@ pub(super) async fn withdrawal_in(
     record: Uuid,
     known_through: Option<&str>,
 ) -> Result<Option<Withdrawal>, WorkbenchError> {
-    let row: Option<(String, String, Uuid)> = sqlx::query_as(
-        "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
+    let row: Option<(String, String, Uuid, Option<Uuid>)> = sqlx::query_as(
+        "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by,replacement_record_id
          FROM niccolo.public_prominence_withdrawals
          WHERE (workspace_id,situation_id,record_id)=($1,$2,$3)
            AND ($4::text IS NULL OR available_on <= $4::text::date)",
@@ -133,13 +137,14 @@ pub(super) async fn withdrawal_in(
     .bind(known_through)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(
-        row.map(|(available_on, rationale, recorded_by)| Withdrawal {
+    Ok(row.map(
+        |(available_on, rationale, recorded_by, replacement_record_id)| Withdrawal {
             available_on,
             rationale,
             recorded_by,
-        }),
-    )
+            replacement_record_id,
+        },
+    ))
 }
 
 pub async fn get(
@@ -165,10 +170,22 @@ pub async fn get(
         Some(&query.known_through),
     )
     .await?;
+    let replaces_record_id = sqlx::query_scalar(
+        "SELECT record_id FROM niccolo.public_prominence_withdrawals
+         WHERE (workspace_id,situation_id,replacement_record_id)=($1,$2,$3)
+           AND available_on <= $4::text::date",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(record)
+    .bind(&query.known_through)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(RecordHistory {
         record: visible,
         withdrawal,
+        replaces_record_id,
     })
 }
 
@@ -181,7 +198,7 @@ pub async fn withdraw(
     input: WithdrawalInput,
 ) -> Result<bool, WorkbenchError> {
     let mut tx = scoped(pool, workspace, false).await?;
-    let created = withdraw_in(&mut tx, workspace, situation, author, record, &input).await?;
+    let created = withdraw_in(&mut tx, workspace, situation, author, record, &input, None).await?;
     tx.commit().await?;
     Ok(created)
 }
@@ -193,6 +210,7 @@ async fn withdraw_in(
     author: Uuid,
     record: Uuid,
     input: &WithdrawalInput,
+    replacement: Option<Uuid>,
 ) -> Result<bool, WorkbenchError> {
     let rationale = input.rationale.trim();
     if !calendar_date(&input.available_on) || !valid_text(rationale, 4096) {
@@ -207,8 +225,8 @@ async fn withdraw_in(
     }
     let created = sqlx::query(
         "INSERT INTO niccolo.public_prominence_withdrawals
-          (workspace_id,situation_id,record_id,available_on,rationale,recorded_by)
-         VALUES ($1,$2,$3,$4::text::date,$5,$6) ON CONFLICT DO NOTHING",
+          (workspace_id,situation_id,record_id,available_on,rationale,recorded_by,replacement_record_id)
+         VALUES ($1,$2,$3,$4::text::date,$5,$6,$7) ON CONFLICT DO NOTHING",
     )
     .bind(workspace)
     .bind(situation)
@@ -216,6 +234,7 @@ async fn withdraw_in(
     .bind(&input.available_on)
     .bind(rationale)
     .bind(author)
+    .bind(replacement)
     .execute(&mut **tx)
     .await?
     .rows_affected()
@@ -227,10 +246,62 @@ async fn withdraw_in(
         if previous.available_on != input.available_on
             || previous.rationale != rationale
             || previous.recorded_by != author
+            || previous.replacement_record_id != replacement
         {
             return Err(WorkbenchError::Conflict);
         }
     }
+    Ok(created)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CorrectionInput {
+    pub replacement_record_id: Uuid,
+    pub rationale: String,
+    pub replacement: Input,
+}
+
+pub async fn correct(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    record: Uuid,
+    input: CorrectionInput,
+) -> Result<bool, WorkbenchError> {
+    let replacement = input.replacement_record_id;
+    if replacement == record {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, false).await?;
+    let created = record_in(
+        &mut tx,
+        workspace,
+        situation,
+        author,
+        replacement,
+        &input.replacement,
+    )
+    .await?;
+    let withdrawal = WithdrawalInput {
+        available_on: input.replacement.available_on,
+        rationale: input.rationale,
+    };
+    let withdrew = withdraw_in(
+        &mut tx,
+        workspace,
+        situation,
+        author,
+        record,
+        &withdrawal,
+        Some(replacement),
+    )
+    .await?;
+    if created != withdrew {
+        return Err(WorkbenchError::Conflict);
+    }
+    tx.commit().await?;
     Ok(created)
 }
 
@@ -368,6 +439,23 @@ pub async fn record(
     record_id: Uuid,
     input: Input,
 ) -> Result<bool, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, false).await?;
+    let created = record_in(&mut tx, workspace, situation, author, record_id, &input).await?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+async fn record_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    author: Uuid,
+    record_id: Uuid,
+    input: &Input,
+) -> Result<bool, WorkbenchError> {
+    if record_id.is_nil() {
+        return Err(WorkbenchError::Invalid);
+    }
     let dates_valid = match (
         input.effective_from.as_deref(),
         input.effective_through.as_deref(),
@@ -384,9 +472,8 @@ pub async fn record(
     {
         return Err(WorkbenchError::Invalid);
     }
-    let mut tx = scoped(pool, workspace, false).await?;
     ensure_scope(
-        &mut tx,
+        tx,
         workspace,
         situation,
         input.subject_actor_id,
@@ -427,18 +514,17 @@ pub async fn record(
     .bind(author)
     .bind(input.encountered_source.as_ref().map(|source| source.object_id))
     .bind(input.encountered_source.as_ref().map(|source| source.representation_id))
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .rows_affected() == 1;
     if !written {
-        let stored = find_record(&mut tx, workspace, situation, record_id)
+        let stored = find_record(tx, workspace, situation, record_id)
             .await?
             .ok_or(WorkbenchError::Invisible)?;
-        if stored.input != input || stored.recorded_by != author {
+        if &stored.input != input || stored.recorded_by != author {
             return Err(WorkbenchError::Conflict);
         }
     }
-    tx.commit().await?;
     Ok(written)
 }
 

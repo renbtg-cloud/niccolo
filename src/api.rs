@@ -302,6 +302,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(withdraw_public_prominence),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/public-prominence/{record}/correct",
+            post(correct_public_prominence),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/compare",
             post(compare_chronology),
         )
@@ -4067,6 +4071,28 @@ async fn withdraw_public_prominence(
     };
     Ok(no_store(
         json!({"record_id":record,"replayed":!created}),
+        status,
+    ))
+}
+
+async fn correct_public_prominence(
+    State(state): State<AppState>,
+    Path((workspace, situation, record)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<public_prominence::CorrectionInput>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let replacement = input.replacement_record_id;
+    let created =
+        public_prominence::correct(&state.pool, workspace, situation, author, record, input)
+            .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(no_store(
+        json!({"record_id":record,"replacement_record_id":replacement,"replayed":!created}),
         status,
     ))
 }
