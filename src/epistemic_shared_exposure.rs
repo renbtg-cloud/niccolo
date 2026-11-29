@@ -41,6 +41,10 @@ pub(super) struct SelectedRelationship {
     recorded_by: Uuid,
     recorded_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    available_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaces_relationship_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) withdrawal: Option<crate::artifacts::relationship_history::Withdrawal>,
 }
 
@@ -59,10 +63,16 @@ pub struct RelationshipPage {
     next_after: Option<Uuid>,
 }
 
-const RELATIONSHIP_COLUMNS: &str = "relationship_id,subject_representation_id,object_representation_id,
-    relationship_type,qualification,recorded_by_principal_id AS recorded_by,recorded_at::text AS recorded_at";
-const SCOPED_DERIVATION: &str = "relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
-    AND subject_representation_id IS NOT NULL AND object_representation_id IS NOT NULL";
+const RELATIONSHIP_COLUMNS: &str = "r.relationship_id,r.subject_representation_id,r.object_representation_id,
+    r.relationship_type,r.qualification,r.recorded_by_principal_id AS recorded_by,r.recorded_at::text AS recorded_at,
+    to_char(COALESCE(p.available_on,r.available_on),'YYYY-MM-DD') AS available_on,
+    p.relationship_id AS replaces_relationship_id";
+const RELATIONSHIP_VERSIONS: &str = "FROM niccolo.situation_artifact_relationships r
+    LEFT JOIN niccolo.artifact_relationship_withdrawals p
+      ON (p.workspace_id,p.situation_id,p.replacement_relationship_id) =
+         (r.workspace_id,r.situation_id,r.relationship_id)";
+const SCOPED_DERIVATION: &str = "r.relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
+    AND r.subject_representation_id IS NOT NULL AND r.object_representation_id IS NOT NULL";
 
 fn decode_relationship(row: sqlx::postgres::PgRow) -> Result<SelectedRelationship, WorkbenchError> {
     Ok(SelectedRelationship {
@@ -73,6 +83,8 @@ fn decode_relationship(row: sqlx::postgres::PgRow) -> Result<SelectedRelationshi
         qualification: row.try_get("qualification")?,
         recorded_by: row.try_get("recorded_by")?,
         recorded_at: row.try_get("recorded_at")?,
+        available_on: row.try_get("available_on")?,
+        replaces_relationship_id: row.try_get("replaces_relationship_id")?,
         withdrawal: None,
     })
 }
@@ -106,22 +118,18 @@ pub async fn relationships(
         return Err(WorkbenchError::Invisible);
     }
     let sql = format!(
-        "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships r
-        WHERE workspace_id=$1 AND situation_id=$2 AND {SCOPED_DERIVATION}
+        "SELECT {RELATIONSHIP_COLUMNS} {RELATIONSHIP_VERSIONS}
+        WHERE r.workspace_id=$1 AND r.situation_id=$2 AND {SCOPED_DERIVATION}
           AND $3 IN (subject_representation_id,object_representation_id)
-          AND ($4::uuid IS NULL OR relationship_id > $4)
-          AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
+          AND ($4::uuid IS NULL OR r.relationship_id > $4)
+          AND ($6::text IS NULL OR COALESCE(p.available_on,r.available_on) IS NULL
+               OR COALESCE(p.available_on,r.available_on) <= $6::text::date)
           AND NOT EXISTS (
             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
             WHERE (w.workspace_id,w.situation_id,w.relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
               AND ($6::text IS NULL OR w.available_on <= $6::text::date)
           )
-          AND NOT EXISTS (
-            SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
-            WHERE (w.workspace_id,w.situation_id,w.replacement_relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
-              AND $6::text IS NOT NULL AND w.available_on > $6::text::date
-          )
-        ORDER BY relationship_id LIMIT $5"
+        ORDER BY r.relationship_id LIMIT $5"
     );
     let mut records = sqlx::query(&sql)
         .bind(workspace)
@@ -175,9 +183,9 @@ async fn chosen_relationships(
         return Ok((Vec::new(), Vec::new()));
     }
     let sql = format!(
-        "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships
-         WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
-           AND {SCOPED_DERIVATION} ORDER BY relationship_id",
+        "SELECT {RELATIONSHIP_COLUMNS} {RELATIONSHIP_VERSIONS}
+         WHERE r.workspace_id=$1 AND r.situation_id=$2 AND r.relationship_id=ANY($3::uuid[])
+           AND {SCOPED_DERIVATION} ORDER BY r.relationship_id",
     );
     let rows = sqlx::query(&sql)
         .bind(workspace)

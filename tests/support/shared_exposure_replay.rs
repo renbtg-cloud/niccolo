@@ -537,6 +537,9 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert!(ids(&before_correction).contains(&json!(pre_correction_id)));
     assert!(!ids(&before_correction).contains(&json!(replacement_id)));
     assert!(ids(&at_correction).contains(&json!(replacement_id)));
+    let corrected_relationship = case_row(&at_correction, "records", "relationship_id", replacement_id);
+    assert_eq!(corrected_relationship["available_on"], "2026-11-25");
+    assert_eq!(corrected_relationship["replaces_relationship_id"], json!(pre_correction_id));
     assert!(!ids(&at_correction).contains(&json!(pre_correction_id)));
     let dated = Uuid::new_v4();
     let mut dated_input = relation_input.clone();
@@ -549,6 +552,7 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     let (status, at_assertion) = compare(&later_inputs, &[dated]).await;
     assert_eq!(status, StatusCode::OK, "{at_assertion}");
     assert_eq!(at_assertion["selected_artifact_relationships"][0]["relationship_id"], json!(dated));
+    assert_eq!(at_assertion["selected_artifact_relationships"][0]["available_on"], "2026-11-26");
     let before_assertion_discovery = case.case_request(
         &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),
         None,
