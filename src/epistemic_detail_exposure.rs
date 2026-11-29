@@ -17,7 +17,7 @@ pub struct DetailSource {
     pub(super) representation_id: Uuid,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub(super) witness_actor_id: Uuid,

@@ -268,6 +268,19 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         shared["other_active_supporting_routes"],
         json!([route_ref(eyewitness_route)])
     );
+    let alternatives_path = format!("{path}/compare-alternatives");
+    let alternative_id = Uuid::new_v4();
+    let (status, alternatives) = invoke(case.router.clone(), request("POST", &alternatives_path, &case.token, Some(json!({
+        "comparison":{"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]},
+        "selections":[{"selection_id":alternative_id,"artifact_relationship_ids":[wrong_scope]}],
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{alternatives}");
+    assert_eq!(alternatives["baseline"], shared);
+    assert_eq!(
+        alternatives["alternatives"][0]["selection_id"],
+        json!(alternative_id)
+    );
+    assert_eq!(alternatives["alternatives"][0]["result"], unrelated);
     let workbench = case.case_request("epistemic/workbench", None).await;
     let claim = case_row(
         &workbench,

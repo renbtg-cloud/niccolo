@@ -30,7 +30,8 @@ use crate::epistemic_weights::{self, WeightPolicy, WeightedObservation};
 use crate::epistemic_workbench::{self, WorkbenchError};
 use crate::epistemic_workbench::{
     chronology, chronology_probe, chronology_snapshot, detail_exposure, event_order,
-    exposure_order, public_prominence, route_use, shared_exposure, shared_exposure_snapshot,
+    exposure_order, public_prominence, route_use, shared_exposure, shared_exposure_queries,
+    shared_exposure_snapshot,
 };
 use crate::epistemic_workbench_prose;
 use crate::grounded_claim_weights::{self, DeclaredEvidenceStrength, GroundedWeightError};
@@ -355,6 +356,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins",
             post(review_shared_exposure),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/compare-alternatives",
+            post(compare_shared_exposure_alternatives),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots",
@@ -4292,6 +4297,18 @@ async fn review_detail_exposure(
         body["withdrawable_order_report_ids"] = json!(own_reports);
     }
     Ok(no_store(body, StatusCode::OK))
+}
+
+async fn compare_shared_exposure_alternatives(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<shared_exposure_queries::Alternatives>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result =
+        shared_exposure_queries::alternatives(&state.pool, workspace, situation, input).await?;
+    Ok(no_store(json!(result), StatusCode::OK))
 }
 
 async fn review_shared_exposure(

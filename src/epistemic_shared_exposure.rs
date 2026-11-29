@@ -7,13 +7,13 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet, VecDeque, btree_map::Entry};
 use uuid::Uuid;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     conclusion_object_id: Uuid,
     pub(super) reviews: Vec<detail_exposure::Input>,
     #[serde(default)]
-    artifact_relationship_ids: Vec<Uuid>,
+    pub(super) artifact_relationship_ids: Vec<Uuid>,
 }
 
 #[derive(Serialize)]
