@@ -2,7 +2,7 @@
 use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, one_line, scoped};
 use crate::epistemic_workbench::public_prominence::calendar_date;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{FromRow, PgPool, Row};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -14,6 +14,7 @@ pub struct Query {
     direction: Option<Direction>,
     relationship_type: Option<String>,
     representation_id: Option<Uuid>,
+    state: Option<State>,
 }
 
 #[derive(Deserialize)]
@@ -23,9 +24,25 @@ enum Direction {
     Object,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    #[default]
+    Active,
+    Withdrawn,
+    All,
+}
+
+#[derive(Serialize)]
+struct Record {
+    #[serde(flatten)]
+    relationship: ArtifactRelationshipView,
+    active: bool,
+}
+
 #[derive(Serialize)]
 pub struct Page {
-    records: Vec<ArtifactRelationshipView>,
+    records: Vec<Record>,
     next_after: Option<Uuid>,
 }
 
@@ -73,11 +90,16 @@ pub async fn list(
         }
     }
 
-    let rows: Vec<RelationshipRow> = sqlx::query_as(
+    let rows = sqlx::query(
         "SELECT r.relationship_id,r.subject_artifact_id,r.object_artifact_id,
                 r.subject_representation_id,r.object_representation_id,r.relationship_type,
-                r.qualification,r.recorded_by_principal_id,r.recorded_at::text
+                r.qualification,r.recorded_by_principal_id,r.recorded_at::text,
+                w.relationship_id IS NULL AS active
          FROM niccolo.situation_artifact_relationships r
+         LEFT JOIN niccolo.artifact_relationship_withdrawals w
+           ON (w.workspace_id,w.situation_id,w.relationship_id) =
+              (r.workspace_id,r.situation_id,r.relationship_id)
+              AND ($6::text IS NULL OR w.available_on <= $6::text::date)
          WHERE (r.workspace_id,r.situation_id)=($1,$2)
            AND ((r.subject_artifact_id=$3 AND $7::text IS DISTINCT FROM 'object'
                  AND ($9::uuid IS NULL OR r.subject_representation_id=$9))
@@ -92,12 +114,7 @@ pub async fn list(
                    (r.workspace_id,r.situation_id,r.relationship_id)
                AND $6::text IS NOT NULL AND w.available_on > $6::text::date
            )
-           AND NOT EXISTS (
-             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
-             WHERE (w.workspace_id,w.situation_id,w.relationship_id) =
-                   (r.workspace_id,r.situation_id,r.relationship_id)
-               AND ($6::text IS NULL OR w.available_on <= $6::text::date)
-           )
+           AND ($10::boolean IS NULL OR (w.relationship_id IS NULL)=$10)
          ORDER BY r.relationship_id LIMIT $5",
     )
     .bind(workspace)
@@ -112,17 +129,27 @@ pub async fn list(
     }))
     .bind(query.relationship_type)
     .bind(query.representation_id)
+    .bind(match query.state.unwrap_or_default() {
+        State::Active => Some(true),
+        State::Withdrawn => Some(false),
+        State::All => None,
+    })
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
 
     let mut records = rows
         .into_iter()
-        .map(ArtifactRelationshipView::from)
-        .collect::<Vec<_>>();
+        .map(|row| {
+            Ok(Record {
+                relationship: RelationshipRow::from_row(&row)?.into(),
+                active: row.try_get("active")?,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
     let next_after = if records.len() > usize::from(limit) {
         records.pop();
-        records.last().map(|record| record.relationship_id)
+        records.last().map(|record| record.relationship.relationship_id)
     } else {
         None
     };

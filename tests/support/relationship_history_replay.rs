@@ -751,6 +751,16 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     assert_eq!(past["records"].as_array().unwrap().len(), 2);
     let at_withdrawal = case.case_request(&format!("{catalog}?known_through=2026-11-29"), None).await;
     assert_eq!(at_withdrawal, current);
+    let all = case.case_request(&format!("{catalog}?state=all"), None).await;
+    assert_eq!(all["records"].as_array().unwrap().len(), 2);
+    let withdrawn = case.case_request(&format!("{catalog}?state=withdrawn"), None).await;
+    assert_eq!(withdrawn["records"].as_array().unwrap().len(), 1);
+    assert_eq!(withdrawn["records"][0]["relationship_id"], json!(first));
+    assert_eq!(withdrawn["records"][0]["active"], false);
+    let historical = case.case_request(
+        &format!("{catalog}?state=withdrawn&known_through=2026-11-28"), None,
+    ).await;
+    assert_eq!(historical["records"], json!([]));
 }
 
 #[tokio::test]
