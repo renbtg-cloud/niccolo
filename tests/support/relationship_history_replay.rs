@@ -712,6 +712,7 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     let subject = link["subject_artifact_id"].as_str().unwrap().to_owned();
     let object = link["object_artifact_id"].clone();
     let second = Uuid::new_v4();
+    let link_object = object.clone();
     link["subject_artifact_id"] = object;
     link["object_artifact_id"] = json!(subject);
     link["relationship_type"] = json!("REFERENCES");
@@ -764,6 +765,23 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
         &format!("{catalog}?state=withdrawn&known_through=2026-11-28"), None,
     ).await;
     assert_eq!(historical["records"], json!([]));
+    let replacement = Uuid::new_v4();
+    case.case_request(
+        &format!("artifact-relationships/{second}/correct"),
+        Some(json!({
+            "replacement_relationship_id":replacement,
+            "replacement":{"subject_artifact_id":link_object,"object_artifact_id":subject,
+                "relationship_type":"REFERENCES"},
+            "withdrawal":{"available_on":"2026-11-30","rationale":"The locator was checked."}
+        })),
+    ).await;
+    let history = case.case_request(&format!("{catalog}?state=all&known_through=2026-11-29"), None).await;
+    assert!(history["records"].as_array().unwrap().iter().all(|row| row["relationship_id"] != json!(replacement)));
+    let revised = case.case_request(&format!("{catalog}?known_through=2026-11-30"), None).await;
+    assert_eq!(revised["records"].as_array().unwrap().len(), 1);
+    assert_eq!(revised["records"][0]["relationship_id"], json!(replacement));
+    assert_eq!(revised["records"][0]["replaces_relationship_id"], json!(second));
+    assert_eq!(revised["records"][0]["available_on"], "2026-11-30");
 }
 
 #[tokio::test]

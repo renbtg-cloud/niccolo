@@ -41,6 +41,10 @@ struct Record {
     active: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     withdrawal: Option<Withdrawal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    available_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaces_relationship_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -100,12 +104,17 @@ pub async fn list(
                 w.relationship_id IS NULL AS active,
                 to_char(w.available_on,'YYYY-MM-DD') AS withdrawn_on,
                 w.rationale AS withdrawal_rationale,w.recorded_by AS withdrawal_recorder,
-                w.replacement_relationship_id
+                w.replacement_relationship_id,
+                to_char(COALESCE(p.available_on,r.available_on),'YYYY-MM-DD') AS available_on,
+                p.relationship_id AS replaces_relationship_id
          FROM niccolo.situation_artifact_relationships r
          LEFT JOIN niccolo.artifact_relationship_withdrawals w
            ON (w.workspace_id,w.situation_id,w.relationship_id) =
               (r.workspace_id,r.situation_id,r.relationship_id)
               AND ($6::text IS NULL OR w.available_on <= $6::text::date)
+         LEFT JOIN niccolo.artifact_relationship_withdrawals p
+           ON (p.workspace_id,p.situation_id,p.replacement_relationship_id) =
+              (r.workspace_id,r.situation_id,r.relationship_id)
          WHERE (r.workspace_id,r.situation_id)=($1,$2)
            AND ((r.subject_artifact_id=$3 AND $7::text IS DISTINCT FROM 'object'
                  AND ($9::uuid IS NULL OR r.subject_representation_id=$9))
@@ -113,13 +122,9 @@ pub async fn list(
                  AND ($9::uuid IS NULL OR r.object_representation_id=$9)))
            AND ($4::uuid IS NULL OR r.relationship_id > $4)
            AND ($8::text IS NULL OR r.relationship_type=$8)
-           AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
-           AND NOT EXISTS (
-             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
-             WHERE (w.workspace_id,w.situation_id,w.replacement_relationship_id) =
-                   (r.workspace_id,r.situation_id,r.relationship_id)
-               AND $6::text IS NOT NULL AND w.available_on > $6::text::date
-           )
+           AND ($6::text IS NULL
+             OR COALESCE(p.available_on,r.available_on) IS NULL
+             OR COALESCE(p.available_on,r.available_on) <= $6::text::date)
            AND ($10::boolean IS NULL OR (w.relationship_id IS NULL)=$10)
          ORDER BY r.relationship_id LIMIT $5",
     )
@@ -150,6 +155,8 @@ pub async fn list(
             Ok(Record {
                 relationship: RelationshipRow::from_row(&row)?.into(),
                 active: row.try_get("active")?,
+                available_on: row.try_get("available_on")?,
+                replaces_relationship_id: row.try_get("replaces_relationship_id")?,
                 withdrawal: match row.try_get::<Option<String>, _>("withdrawn_on")? {
                     Some(available_on) => Some(Withdrawal {
                         available_on,
