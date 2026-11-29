@@ -537,6 +537,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(get_representation_transfer).post(record_representation_transfer),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/relationships",
+            get(list_artifact_relationships),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifact-relationships/{relationship}",
             get(get_artifact_relationship).post(record_artifact_relationship),
         )
@@ -1270,6 +1274,20 @@ async fn record_artifact_relationship(
             StatusCode::CREATED
         },
     ))
+}
+
+async fn list_artifact_relationships(
+    State(state): State<AppState>,
+    Path((workspace, situation, artifact)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<artifacts::relationship_catalog::Query>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let page = artifacts::relationship_catalog::list(
+        &state.pool, workspace, situation, artifact, query,
+    )
+    .await?;
+    Ok(no_store(json!(page), StatusCode::OK))
 }
 
 async fn get_artifact_relationship_lineage(

@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 #[path = "artifact_representation_transfer.rs"]
 pub mod representation_transfer;
+#[path = "artifact_relationship_catalog.rs"]
+pub mod relationship_catalog;
 #[path = "artifact_relationship_history.rs"]
 pub mod relationship_history;
 
@@ -220,6 +222,34 @@ pub struct ArtifactRelationshipView {
     pub recorded_by: Uuid,
     pub recorded_at: String,
     pub relationship_is_verified: bool,
+}
+
+impl From<RelationshipRow> for ArtifactRelationshipView {
+    fn from(row: RelationshipRow) -> Self {
+        let (
+            relationship_id,
+            subject_artifact_id,
+            object_artifact_id,
+            subject_representation_id,
+            object_representation_id,
+            relationship_type,
+            qualification,
+            recorded_by,
+            recorded_at,
+        ) = row;
+        Self {
+            relationship_id,
+            subject_artifact_id,
+            object_artifact_id,
+            subject_representation_id,
+            object_representation_id,
+            relationship_type,
+            qualification,
+            recorded_by,
+            recorded_at,
+            relationship_is_verified: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -703,30 +733,7 @@ pub async fn situation_view(
             .collect(),
         relationships: relationship_rows
             .into_iter()
-            .map(
-                |(
-                    relationship_id,
-                    subject_artifact_id,
-                    object_artifact_id,
-                    subject_representation_id,
-                    object_representation_id,
-                    relationship_type,
-                    qualification,
-                    recorded_by,
-                    recorded_at,
-                )| ArtifactRelationshipView {
-                    relationship_id,
-                    subject_artifact_id,
-                    object_artifact_id,
-                    subject_representation_id,
-                    object_representation_id,
-                    relationship_type,
-                    qualification,
-                    recorded_by,
-                    recorded_at,
-                    relationship_is_verified: false,
-                },
-            )
+            .map(ArtifactRelationshipView::from)
             .collect(),
         parser_free_mvp: true,
         source_bytes_accepted: false,

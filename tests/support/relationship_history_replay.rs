@@ -705,3 +705,35 @@ async fn dated_assertion_enters_relationship_history_at_its_declared_cutoff() {
     }))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn artifact_relationship_catalog_pages_active_assertions_in_both_directions() {
+    let (case, first, mut link) = recording_relationship().await;
+    let subject = link["subject_artifact_id"].as_str().unwrap().to_owned();
+    let object = link["object_artifact_id"].clone();
+    let second = Uuid::new_v4();
+    link["subject_artifact_id"] = object;
+    link["object_artifact_id"] = json!(subject);
+    case.case_request(&format!("artifact-relationships/{second}"), Some(link)).await;
+    let catalog = format!("artifacts/{subject}/relationships");
+    let page = case.case_request(&format!("{catalog}?limit=1"), None).await;
+    let cursor = page["next_after"].as_str().unwrap();
+    assert_eq!(page["records"].as_array().unwrap().len(), 1);
+    assert_eq!(page["records"][0]["relationship_is_verified"], false);
+    let next = case.case_request(&format!("{catalog}?limit=1&after={cursor}"), None).await;
+    assert_eq!(next["records"].as_array().unwrap().len(), 1);
+    assert!(next["next_after"].is_null());
+    for id in [first, second] {
+        assert!(
+            [page["records"][0]["relationship_id"].clone(), next["records"][0]["relationship_id"].clone()]
+                .contains(&json!(id))
+        );
+    }
+    case.case_request(
+        &format!("artifact-relationships/{first}/withdraw"),
+        Some(json!({"available_on":"2026-11-29","rationale":"The source was misidentified."})),
+    ).await;
+    let current = case.case_request(&catalog, None).await;
+    assert_eq!(current["records"].as_array().unwrap().len(), 1);
+    assert_eq!(current["records"][0]["relationship_id"], json!(second));
+}
