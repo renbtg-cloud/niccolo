@@ -1,5 +1,6 @@
 //! Discovery of relationship assertions attached to an artifact in a Situation.
 use super::{ArtifactError, ArtifactRelationshipView, RelationshipRow, scoped};
+use crate::epistemic_workbench::public_prominence::calendar_date;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 pub struct Query {
     after: Option<Uuid>,
     limit: Option<u16>,
+    known_through: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -25,7 +27,9 @@ pub async fn list(
     query: Query,
 ) -> Result<Page, ArtifactError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit)
+        || query.known_through.as_deref().is_some_and(|day| !calendar_date(day))
+    {
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -50,10 +54,18 @@ pub async fn list(
          WHERE (r.workspace_id,r.situation_id)=($1,$2)
            AND $3 IN (r.subject_artifact_id,r.object_artifact_id)
            AND ($4::uuid IS NULL OR r.relationship_id > $4)
+           AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
+           AND NOT EXISTS (
+             SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+             WHERE (w.workspace_id,w.situation_id,w.replacement_relationship_id) =
+                   (r.workspace_id,r.situation_id,r.relationship_id)
+               AND $6::text IS NOT NULL AND w.available_on > $6::text::date
+           )
            AND NOT EXISTS (
              SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
              WHERE (w.workspace_id,w.situation_id,w.relationship_id) =
                    (r.workspace_id,r.situation_id,r.relationship_id)
+               AND ($6::text IS NULL OR w.available_on <= $6::text::date)
            )
          ORDER BY r.relationship_id LIMIT $5",
     )
@@ -62,6 +74,7 @@ pub async fn list(
     .bind(artifact)
     .bind(query.after)
     .bind(i64::from(limit) + 1)
+    .bind(query.known_through)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

@@ -736,4 +736,8 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     let current = case.case_request(&catalog, None).await;
     assert_eq!(current["records"].as_array().unwrap().len(), 1);
     assert_eq!(current["records"][0]["relationship_id"], json!(second));
+    let past = case.case_request(&format!("{catalog}?known_through=2026-11-28"), None).await;
+    assert_eq!(past["records"].as_array().unwrap().len(), 2);
+    let at_withdrawal = case.case_request(&format!("{catalog}?known_through=2026-11-29"), None).await;
+    assert_eq!(at_withdrawal, current);
 }
