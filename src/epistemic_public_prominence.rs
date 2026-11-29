@@ -606,10 +606,15 @@ pub async fn encounters(
         return Err(WorkbenchError::Invisible);
     }
     let sql = format!(
-        "SELECT {RECORD_COLUMNS} FROM niccolo.public_prominence_records
+        "SELECT {RECORD_COLUMNS} FROM niccolo.public_prominence_records p
          WHERE (workspace_id,situation_id,encountered_object_id,encountered_representation_id)
              = ($1,$2,$3,$4)
            AND available_on <= $5::text::date AND ($6::uuid IS NULL OR record_id > $6)
+           AND NOT EXISTS (
+             SELECT 1 FROM niccolo.public_prominence_withdrawals w
+             WHERE (w.workspace_id,w.situation_id,w.record_id)=(p.workspace_id,p.situation_id,p.record_id)
+               AND w.available_on <= $5::text::date
+           )
          ORDER BY record_id LIMIT $7"
     );
     let mut records = sqlx::query(&sql)
