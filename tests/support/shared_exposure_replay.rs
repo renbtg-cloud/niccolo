@@ -468,6 +468,28 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(live_links["records"], json!([]));
 
     let saved_id = Uuid::new_v4();
+    let backward_link = Uuid::new_v4();
+    case.case_request(
+        &format!("artifact-relationships/{backward_link}"),
+        Some(json!({
+            "subject_artifact_id":paper_artifact,"subject_representation_id":*paper_rep,
+            "object_artifact_id":forward_artifact,"object_representation_id":*forward_rep,
+            "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM",
+        })),
+    )
+    .await;
+    let cyclic = compare(&reviews, &[origin_link, backward_link]).await.1;
+    let mut cycle = [origin_link, backward_link];
+    cycle.sort_unstable();
+    assert_eq!(cyclic["circular_artifact_relationship_ids"], json!(cycle));
+    assert_eq!(cyclic["possible_shared_origins"], json!([]));
+    assert_eq!(
+        cyclic["other_active_supporting_routes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     let pre_correction_id = Uuid::new_v4();
     let replacement_id = Uuid::new_v4();
     let relation_input = json!({

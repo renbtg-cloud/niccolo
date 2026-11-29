@@ -27,6 +27,8 @@ pub struct Comparison {
     other_active_supporting_routes: Vec<GroundingRouteRef>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     unused_artifact_relationship_ids: Vec<Uuid>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    circular_artifact_relationship_ids: BTreeSet<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -368,6 +370,18 @@ pub(super) async fn evaluate_in(
             .push(link);
     }
     let active = active_supporting_routes(tx, workspace, situation, conclusion).await?;
+    let circular_artifact_relationship_ids: BTreeSet<_> = outgoing
+        .values()
+        .flatten()
+        .filter(|link| {
+            origins_of(&outgoing, link.object_representation_id)
+                .contains_key(&link.subject_representation_id)
+        })
+        .map(|link| link.relationship_id)
+        .collect();
+    for links in outgoing.values_mut() {
+        links.retain(|link| !circular_artifact_relationship_ids.contains(&link.relationship_id));
+    }
     let mut reviews = Vec::with_capacity(input.reviews.len());
     let mut candidates = BTreeMap::<(Uuid, Uuid), Vec<Participant>>::new();
     for selected in &input.reviews {
@@ -429,5 +443,6 @@ pub(super) async fn evaluate_in(
         possible_shared_origins,
         other_active_supporting_routes: active.difference(&grouped_routes).copied().collect(),
         unused_artifact_relationship_ids,
+        circular_artifact_relationship_ids,
     })
 }

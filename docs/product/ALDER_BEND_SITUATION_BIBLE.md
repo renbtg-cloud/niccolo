@@ -411,3 +411,5 @@ As diferenças entre comparações incluem `relationship_status_changes` para li
 As sugestões indicam a ligação retirada e seu substituto quando houver. Uma versão indisponível no corte gera uma checagem da disponibilidade.
 
 A comparação indica as ligações ativas selecionadas que ficaram fora dos caminhos devolvidos. No replay, o vínculo com o fundo da foto aparece como selecionado sem participar da identificação.
+
+A comparação identifica derivações circulares. Enquanto as afirmações escolhidas formam um ciclo, essas ligações deixam de servir de caminho para uma origem comum. Os depoimentos continuam disponíveis para exame.
