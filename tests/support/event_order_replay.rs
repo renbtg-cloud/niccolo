@@ -1295,6 +1295,12 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
         &format!("{PATH}/{original}/correction-history?known_through=2026-11-25"), None,
     ).await;
     assert_eq!(before["successors"], json!([]));
+    let early_replacement = uri(&case,
+        &format!("{PATH}/{chosen}/correction-history?known_through=2026-11-25"));
+    assert_eq!(
+        invoke(case.router.clone(), request("GET", &early_replacement, &case.token, None)).await.0,
+        StatusCode::NOT_FOUND,
+    );
     let chronology_endpoint = uri(&case, "epistemic/chronology/compare");
     let chronology = |date, ids: &[Uuid]| {
         invoke(
@@ -1339,6 +1345,17 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
             .await,
         *current
     );
+    let terminal_reason = "The source withdrew the corrected sequence.";
+    case.case_request(&format!("{PATH}/{chosen}/withdraw"), Some(json!({
+        "available_on":"2026-11-27","rationale":terminal_reason,
+    }))).await;
+    let chain_path = format!("{PATH}/{original}/correction-history");
+    let history_before = case.case_request(&format!("{chain_path}?known_through=2026-11-26"), None).await;
+    assert!(history_before.get("terminal_withdrawal").is_none());
+    let terminal = case.case_request(&format!("{chain_path}?known_through=2026-11-27"), None).await;
+    assert_eq!(terminal["terminal_withdrawal"]["report_id"], json!(chosen));
+    assert_eq!(terminal["terminal_withdrawal"]["rationale"], terminal_reason);
+
 }
 
 #[tokio::test]
