@@ -555,3 +555,46 @@ async fn human_can_reconsider_a_route_after_its_derivation_basis_is_withdrawn() 
     )["non_suspended_supporting_routes"];
     assert_eq!(routes.as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn simultaneous_identical_corrections_create_one_replacement() {
+    let case = setup_with_focus("Which recording did the reports rely on?").await;
+    let subject = Uuid::new_v4();
+    let object = Uuid::new_v4();
+    for (id, label) in [(subject, "Edited report"), (object, "Source recording")] {
+        case.case_request(
+            &format!("artifacts/{id}"),
+            Some(json!({"artifact_type":"AUDIO","label":label})),
+        )
+        .await;
+    }
+    let original = Uuid::new_v4();
+    let link = json!({
+        "subject_artifact_id": subject, "object_artifact_id": object,
+        "relationship_type": "CLAIMED_TO_BE_DERIVED_FROM",
+    });
+    case.case_request(&format!("artifact-relationships/{original}"), Some(link.clone()))
+        .await;
+    let replacement = Uuid::new_v4();
+    let correction = json!({
+        "replacement_relationship_id": replacement,
+        "replacement": link,
+        "withdrawal": {"available_on":"2026-11-29","rationale":"The editor identified the excerpt."}
+    });
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/artifact-relationships/{original}/correct",
+        case.workspace, case.situation
+    );
+    let send = || invoke(
+        case.router.clone(), request("POST", &path, &case.token, Some(correction.clone())),
+    );
+    let (first, second) = tokio::join!(send(), send());
+    let statuses = [first.0, second.0];
+    assert!(statuses.contains(&StatusCode::CREATED), "{first:?} {second:?}");
+    assert!(statuses.contains(&StatusCode::OK), "{first:?} {second:?}");
+    let history = case.case_request(
+        &format!("artifact-relationships/{original}/correction-history"), None,
+    ).await;
+    assert_eq!(history["successors"].as_array().unwrap().len(), 1);
+    assert_eq!(history["successors"][0]["next_relationship_id"], json!(replacement));
+}
