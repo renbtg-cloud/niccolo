@@ -219,6 +219,10 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(status, StatusCode::OK, "{unrelated}");
     assert_eq!(unrelated["possible_shared_origins"], json!([]));
     assert_eq!(
+        unrelated["unused_artifact_relationship_ids"],
+        json!([wrong_scope])
+    );
+    assert_eq!(
         unrelated["other_active_supporting_routes"]
             .as_array()
             .unwrap()
@@ -262,6 +266,7 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(group["source_representation_id"], json!(paper_rep));
     let participants = group["participants"].as_array().unwrap();
     assert_eq!(participants.len(), 2);
+    assert!(shared.get("unused_artifact_relationship_ids").is_none());
     for (index, (witness, encountered, via)) in [
         (mara, paper_rep, json!([])),
         (nina, forward_rep, json!([origin_link])),

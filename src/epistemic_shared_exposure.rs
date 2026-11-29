@@ -25,6 +25,8 @@ pub struct Comparison {
     pub(super) unavailable_artifact_relationship_ids: Vec<Uuid>,
     pub(super) possible_shared_origins: Vec<PossibleOrigin>,
     other_active_supporting_routes: Vec<GroundingRouteRef>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unused_artifact_relationship_ids: Vec<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -409,6 +411,16 @@ pub(super) async fn evaluate_in(
             });
         }
     }
+    let used: BTreeSet<_> = possible_shared_origins
+        .iter()
+        .flat_map(|origin| &origin.participants)
+        .flat_map(|participant| participant.derivation_relationship_ids.iter().copied())
+        .collect();
+    let unused_artifact_relationship_ids = selected_artifact_relationships
+        .iter()
+        .filter(|link| link.withdrawal.is_none() && !used.contains(&link.relationship_id))
+        .map(|link| link.relationship_id)
+        .collect();
     Ok(Comparison {
         conclusion_object_id: conclusion,
         reviews,
@@ -416,5 +428,6 @@ pub(super) async fn evaluate_in(
         unavailable_artifact_relationship_ids,
         possible_shared_origins,
         other_active_supporting_routes: active.difference(&grouped_routes).copied().collect(),
+        unused_artifact_relationship_ids,
     })
 }

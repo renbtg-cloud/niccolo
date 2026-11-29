@@ -409,3 +409,5 @@ Na lista de comparações gravadas, `artifact_relationship_id` localiza as leitu
 As diferenças entre comparações incluem `relationship_status_changes` para ligar o resultado às mudanças de disponibilidade, retirada ou seleção de cada relação.
 
 As sugestões indicam a ligação retirada e seu substituto quando houver. Uma versão indisponível no corte gera uma checagem da disponibilidade.
+
+A comparação indica as ligações ativas selecionadas que ficaram fora dos caminhos devolvidos. No replay, o vínculo com o fundo da foto aparece como selecionado sem participar da identificação.
