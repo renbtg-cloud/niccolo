@@ -207,12 +207,25 @@ async fn withdraw_in(
     {
         return Err(ArtifactError::Invalid);
     }
+    let introduced: Option<String> = sqlx::query_scalar(
+        "SELECT to_char(w.available_on,'YYYY-MM-DD')
+         FROM niccolo.situation_artifact_relationships r
+         LEFT JOIN niccolo.artifact_relationship_withdrawals w
+           ON (w.workspace_id,w.situation_id,w.replacement_relationship_id)=
+              (r.workspace_id,r.situation_id,r.relationship_id)
+         WHERE (r.workspace_id,r.situation_id,r.relationship_id,r.recorded_by_principal_id)=($1,$2,$3,$4)",
+    ).bind(workspace).bind(situation).bind(relationship).bind(author)
+      .fetch_optional(&mut **tx).await?.ok_or(ArtifactError::Invisible)?;
+    if introduced
+        .as_ref()
+        .is_some_and(|day| input.available_on < *day)
+    {
+        return Err(ArtifactError::Invalid);
+    }
     let inserted = sqlx::query(
         "INSERT INTO niccolo.artifact_relationship_withdrawals
           (workspace_id,situation_id,relationship_id,available_on,rationale,recorded_by,replacement_relationship_id)
-         SELECT $1,$2,$3,$4::text::date,$5,$6,$7
-         WHERE EXISTS(SELECT 1 FROM niccolo.situation_artifact_relationships
-           WHERE (workspace_id,situation_id,relationship_id,recorded_by_principal_id)=($1,$2,$3,$6))
+         VALUES ($1,$2,$3,$4::text::date,$5,$6,$7)
          ON CONFLICT DO NOTHING",
     )
     .bind(workspace)

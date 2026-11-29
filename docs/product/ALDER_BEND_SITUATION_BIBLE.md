@@ -415,3 +415,5 @@ A comparação indica as ligações ativas selecionadas que ficaram fora dos cam
 A comparação identifica derivações circulares. Enquanto as afirmações escolhidas formam um ciclo, essas ligações deixam de servir de caminho para uma origem comum. Os depoimentos continuam disponíveis para exame.
 
 `GET .../artifact-relationships/{relationship}/correction-history` mostra os predecessores e sucessores da versão escolhida, com data, autoria e razão de cada correção. O parâmetro `known_through` limita o histórico ao corte indicado.
+
+Retiradas e correções de uma versão substituta precisam ter data igual ou posterior à data em que essa versão entrou no histórico. Uma operação rejeitada deixa a versão vigente e os demais vínculos como estavam.

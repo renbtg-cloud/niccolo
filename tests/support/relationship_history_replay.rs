@@ -193,6 +193,57 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     );
     assert_eq!(lineage["successors"][0]["available_on"], "2026-11-28");
     assert_eq!(lineage["truncated"], false);
+    let newest_item = format!("artifact-relationships/{newest}");
+    let newest_path = format!(
+        "/v1/workspaces/{}/situations/{}/{newest_item}",
+        case.workspace, case.situation
+    );
+    let premature = json!({"available_on":"2026-11-27","rationale":"The correction cannot predate its predecessor."});
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &format!("{newest_path}/withdraw"),
+                &case.token,
+                Some(premature.clone())
+            )
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let phantom = Uuid::new_v4();
+    let mut rejected = pending(phantom);
+    rejected["withdrawal"] = premature;
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &format!("{newest_path}/correct"),
+                &case.token,
+                Some(rejected)
+            )
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    let phantom_path = format!(
+        "/v1/workspaces/{}/situations/{}/artifact-relationships/{phantom}",
+        case.workspace, case.situation
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &phantom_path, &reader, None)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(case.case_request(&newest_item, None).await["active"], true);
     let earlier = case
         .case_request(
             &format!("{middle_item}/correction-history?known_through=2026-11-27"),
