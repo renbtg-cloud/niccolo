@@ -65,6 +65,8 @@ pub struct Difference {
     pub report_selection_removed: Vec<Uuid>,
     pub selected_reports_newly_available: Vec<Uuid>,
     pub selected_reports_no_longer_available: Vec<Uuid>,
+    pub selected_reports_newly_withdrawn: Vec<Uuid>,
+    pub selected_reports_no_longer_withdrawn: Vec<Uuid>,
     pub order_changed: bool,
     pub returned_paths_changed: bool,
 }
@@ -308,6 +310,14 @@ pub async fn difference(
         selected_reports_no_longer_available: difference_for_retained(
             &current_result.unavailable_report_ids,
             &prior_result.unavailable_report_ids,
+        ),
+        selected_reports_newly_withdrawn: difference_for_retained(
+            &current_result.withdrawn_report_ids,
+            &prior_result.withdrawn_report_ids,
+        ),
+        selected_reports_no_longer_withdrawn: difference_for_retained(
+            &prior_result.withdrawn_report_ids,
+            &current_result.withdrawn_report_ids,
         ),
         order_changed: prior_result.order != current_result.order,
         returned_paths_changed: current_result.paths_changed_from(&prior_result),

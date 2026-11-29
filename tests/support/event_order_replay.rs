@@ -1494,6 +1494,10 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         revised["selected_reports_no_longer_available"],
         json!([step2])
     );
+    assert_eq!(revised["selected_reports_newly_withdrawn"], json!([step2]));
+    assert_eq!(revised["selected_reports_no_longer_withdrawn"], json!([]));
+    let reverse_difference = diff(current_id, snapshot).await.1;
+    assert_eq!(reverse_difference["selected_reports_no_longer_withdrawn"], json!([step2]));
     assert_eq!(revised["report_selection_removed"], json!([]));
     let reduced_id = Uuid::new_v4();
     let mut reduced = input.clone();
@@ -1509,6 +1513,7 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
         reduced_diff["selected_reports_no_longer_available"],
         json!([])
     );
+    assert_eq!(reduced_diff["selected_reports_no_longer_withdrawn"], json!([]));
     assert_eq!(reduced_diff["order_changed"], false);
     assert_eq!(
         diff(Uuid::new_v4(), reduced_id).await.0,
