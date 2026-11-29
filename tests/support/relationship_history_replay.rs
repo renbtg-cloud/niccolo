@@ -641,3 +641,36 @@ async fn simultaneous_competing_corrections_leave_no_orphan_replacement() {
     let (status, _) = invoke(case.router.clone(), request("GET", &loser_path, &case.token, None)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn correction_history_truncates_only_when_another_visible_transition_exists() {
+    let (case, original, link) = recording_relationship().await;
+    let mut prior = original;
+    for number in 1..=33 {
+        let replacement = Uuid::new_v4();
+        let date = if number == 33 { "2026-11-29" } else { "2026-11-28" };
+        case.case_request(
+            &format!("artifact-relationships/{prior}/correct"),
+            Some(json!({
+                "replacement_relationship_id":replacement,
+                "replacement":link,
+                "withdrawal":{"available_on":date,"rationale":"Updated source attribution."}
+            })),
+        ).await;
+        prior = replacement;
+    }
+
+    let history = format!("artifact-relationships/{original}/correction-history");
+    let as_of = case.case_request(&format!("{history}?known_through=2026-11-28"), None).await;
+    assert_eq!(as_of["successors"].as_array().unwrap().len(), 32);
+    assert_eq!(as_of["truncated"], false);
+    let unbounded = case.case_request(&history, None).await;
+    assert_eq!(unbounded["successors"], as_of["successors"]);
+    assert_eq!(unbounded["successors_truncated"], true);
+    assert_eq!(unbounded["predecessors_truncated"], false);
+
+    let from_tail = case.case_request(&format!("artifact-relationships/{prior}/correction-history"), None).await;
+    assert_eq!(from_tail["predecessors"].as_array().unwrap().len(), 32);
+    assert_eq!(from_tail["predecessors_truncated"], true);
+    assert_eq!(from_tail["successors_truncated"], false);
+}
