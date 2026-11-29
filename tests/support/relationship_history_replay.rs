@@ -222,6 +222,8 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
     );
     assert_eq!(lineage["successors"][0]["available_on"], "2026-11-28");
     assert_eq!(lineage["truncated"], false);
+    assert_eq!(lineage["predecessors_truncated"], false);
+    assert_eq!(lineage["successors_truncated"], false);
     let newest_item = format!("artifact-relationships/{newest}");
     let newest_path = format!(
         "/v1/workspaces/{}/situations/{}/{newest_item}",

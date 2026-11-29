@@ -339,6 +339,8 @@ pub struct Lineage {
     predecessors: Vec<Transition>,
     successors: Vec<Transition>,
     truncated: bool,
+    predecessors_truncated: bool,
+    successors_truncated: bool,
 }
 
 #[derive(Serialize)]
@@ -409,7 +411,8 @@ pub async fn lineage(
     tx.commit().await?;
     let mut predecessors = Vec::new();
     let mut successors = Vec::new();
-    let mut truncated = false;
+    let mut predecessors_truncated = false;
+    let mut successors_truncated = false;
     for (
         backward,
         depth,
@@ -421,7 +424,11 @@ pub async fn lineage(
     ) in rows
     {
         if depth > MAX_DEPTH {
-            truncated = true;
+            if backward {
+                predecessors_truncated = true;
+            } else {
+                successors_truncated = true;
+            }
             continue;
         }
         let transitions = if backward {
@@ -441,6 +448,8 @@ pub async fn lineage(
         relationship_id: relationship,
         predecessors,
         successors,
-        truncated,
+        truncated: predecessors_truncated || successors_truncated,
+        predecessors_truncated,
+        successors_truncated,
     })
 }
