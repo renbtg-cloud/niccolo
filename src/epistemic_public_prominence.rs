@@ -549,11 +549,16 @@ pub async fn lookup(
     )
     .await?;
     let sql = format!(
-        "SELECT {RECORD_COLUMNS} FROM niccolo.public_prominence_records
+        "SELECT {RECORD_COLUMNS} FROM niccolo.public_prominence_records p
          WHERE workspace_id=$1 AND situation_id=$2 AND subject_actor_id=$3 AND audience_actor_id=$4
            AND (($5::text IS NULL AND effective_from IS NULL)
                 OR $5::text::date BETWEEN effective_from AND effective_through)
            AND available_on <= $6::text::date AND ($7::text IS NULL OR cue=$7)
+           AND NOT EXISTS (
+             SELECT 1 FROM niccolo.public_prominence_withdrawals w
+             WHERE (w.workspace_id,w.situation_id,w.record_id)=(p.workspace_id,p.situation_id,p.record_id)
+               AND w.available_on <= $6::text::date
+           )
          ORDER BY available_on, recorded_at, record_id LIMIT $8"
     );
     let mut records = sqlx::query(&sql)

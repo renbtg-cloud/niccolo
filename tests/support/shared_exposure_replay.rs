@@ -646,6 +646,25 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         .await;
     assert_eq!(new["replaces_record_id"], json!(original_id));
     assert_eq!(new["encountered_source"], replacement["encountered_source"]);
+    let audience = format!(
+        "epistemic/public-prominence?subject_actor_id={frank}&audience_actor_id={nina}&cue=FACE&on=2026-11-19"
+    );
+    let older_audience = case
+        .case_request(&format!("{audience}&known_through=2026-11-25"), None)
+        .await;
+    assert_eq!(older_audience["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        older_audience["records"][0]["record_id"],
+        json!(original_id)
+    );
+    let newer_audience = case
+        .case_request(&format!("{audience}&known_through=2026-11-26"), None)
+        .await;
+    assert_eq!(newer_audience["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        newer_audience["records"][0]["record_id"],
+        json!(corrected_id)
+    );
     let (status, _) = invoke(
         case.router.clone(),
         request(
