@@ -111,6 +111,11 @@ pub async fn relationships(
             WHERE (w.workspace_id,w.situation_id,w.relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
               AND ($6::text IS NULL OR w.available_on <= $6::text::date)
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+            WHERE (w.workspace_id,w.situation_id,w.replacement_relationship_id)=(r.workspace_id,r.situation_id,r.relationship_id)
+              AND $6::text IS NOT NULL AND w.available_on > $6::text::date
+          )
         ORDER BY relationship_id LIMIT $5"
     );
     let mut records = sqlx::query(&sql)

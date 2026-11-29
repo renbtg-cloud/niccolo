@@ -483,6 +483,30 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     );
     assert_eq!(unavailable["selected_artifact_relationships"], json!([]));
     assert_eq!(unavailable["possible_shared_origins"], json!([]));
+    let before_correction = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-24"),
+            None,
+        )
+        .await;
+    let at_correction = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}&known_through=2026-11-25"),
+            None,
+        )
+        .await;
+    let ids = |page: &Value| {
+        page["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["relationship_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert!(ids(&before_correction).contains(&json!(pre_correction_id)));
+    assert!(!ids(&before_correction).contains(&json!(replacement_id)));
+    assert!(ids(&at_correction).contains(&json!(replacement_id)));
+    assert!(!ids(&at_correction).contains(&json!(pre_correction_id)));
     let snapshot_path = format!("{path}/snapshots/{saved_id}");
     let snapshot_suffix = format!("{review_path}/shared-origins/snapshots/{saved_id}");
     let archive_input = json!({"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]});

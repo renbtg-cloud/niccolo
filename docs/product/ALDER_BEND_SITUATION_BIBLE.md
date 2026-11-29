@@ -391,3 +391,5 @@ A lista por representação inclui as derivações ativas. Com `known_through`, 
 Uma ligação substituta indica `replaces_relationship_id`. Se a consulta usa um corte anterior à correção, essa versão ainda não aparece.
 
 Se o investigador seleciona o identificador de uma correção que ainda não estava disponível, a comparação indica esse identificador como indisponível e usa apenas as demais ligações.
+
+A lista por trecho troca a versão original pela substituta a partir da data registrada na correção. O replay confere os dois lados do corte.
