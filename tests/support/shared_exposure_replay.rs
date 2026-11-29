@@ -1,0 +1,300 @@
+use super::{Setup, StatusCode, Uuid, Value, case_row, invoke, json, request, setup_with_focus};
+use sqlx::postgres::PgPoolOptions;
+
+async fn report(case: &Setup, witness: &str, text: &str) -> (Uuid, Uuid) {
+    let claim = case
+        .case_node("PROPOSITION", text, "Attributed report.")
+        .await;
+    let representation = case.case_source(claim, "Interview", witness, text).await;
+    (claim, representation)
+}
+
+#[tokio::test]
+async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() {
+    let mut case = setup_with_focus("What supports the identification of the driver?").await;
+    case.router = super::api::router(
+        PgPoolOptions::new()
+            .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+            .await
+            .unwrap(),
+    );
+    let (frank, mara, nina) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, name) in [
+        (frank, "Frank Vale"),
+        (mara, "Mara Ellis"),
+        (nina, "Nina Ward"),
+    ] {
+        let uri = format!("/v1/workspaces/{}/actors/{id}", case.workspace);
+        let (status, body) = invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &uri,
+                &case.token,
+                Some(json!({"display_label": name})),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let mut portraits = Vec::new();
+    for label in [
+        "Newspaper portrait",
+        "Portrait forwarded in the neighborhood group",
+    ] {
+        let object = case
+            .case_node(
+                "PROPOSITION",
+                label,
+                "Description supplied by the investigator.",
+            )
+            .await;
+        let representation = case
+            .case_representation(
+                object,
+                "IMAGE",
+                label,
+                "Portrait",
+                "HUMAN_DESCRIPTION",
+                "The portrait shows a face captioned Frank Vale.",
+            )
+            .await;
+        portraits.push((object, representation));
+    }
+    let [(paper, paper_rep), (forward, forward_rep)] = portraits.as_slice() else {
+        unreachable!("two portraits were created")
+    };
+    let artifacts = case.case_request("artifacts", None).await;
+    let paper_artifact = &case_row(
+        &artifacts,
+        "representations",
+        "representation_id",
+        *paper_rep,
+    )["artifact_id"];
+    let forward_artifact = &case_row(
+        &artifacts,
+        "representations",
+        "representation_id",
+        *forward_rep,
+    )["artifact_id"];
+    let background_rep = Uuid::new_v4();
+    case.case_request(&format!("artifacts/{}/representations/{background_rep}", forward_artifact.as_str().unwrap()),
+        Some(json!({
+            "representation_type":"HUMAN_DESCRIPTION","producer_type":"USER","scope_locator":"Background only",
+            "content":"The background of the forwarded image.","completeness_status":"PARTIAL",
+        }))).await;
+    let origin_link = Uuid::new_v4();
+    let wrong_scope = Uuid::new_v4();
+    for (id, from) in [(wrong_scope, background_rep), (origin_link, *forward_rep)] {
+        case.case_request(&format!("artifact-relationships/{id}"), Some(json!({
+            "subject_artifact_id":forward_artifact,"subject_representation_id":from,
+            "object_artifact_id":paper_artifact,"object_representation_id":paper_rep,
+            "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM",
+            "qualification":"An attributed comparison of the indicated areas in the two publications.",
+        }))).await;
+    }
+
+    let driver = case
+        .case_node(
+            "HYPOTHESIS",
+            "Frank may have been driving.",
+            "Compare how each witness supplies the identification.",
+        )
+        .await;
+    let argument = case
+        .case_argument(
+            driver,
+            "Compare three routes to the identity of the driver.",
+        )
+        .await;
+    let witnesses = [
+        (
+            mara,
+            "Mara Ellis",
+            paper,
+            paper_rep,
+            "2026-11-23",
+            "I saw the portrait in the newspaper.",
+            "After I saw the portrait, I thought it was Frank at the wheel.",
+        ),
+        (
+            nina,
+            "Nina Ward",
+            forward,
+            forward_rep,
+            "2026-11-24",
+            "I saw the portrait someone forwarded to the group.",
+            "The image in the group made me think Frank was driving.",
+        ),
+    ];
+    let mut reviews = Vec::new();
+    let mut portrait_routes = Vec::new();
+    for (witness, name, material, material_rep, available_on, what_seen, identification) in
+        witnesses
+    {
+        let (claim, representation) = report(&case, name, what_seen).await;
+        let (detail, detail_rep) = report(&case, name, identification).await;
+        let candidate = json!({"object_id":material,"representation_id":material_rep});
+        let exposure = Uuid::new_v4();
+        case.case_request(&format!("epistemic/public-prominence/{exposure}"), Some(json!({
+            "subject_actor_id":frank,"audience_actor_id":witness,"cue":"FACE",
+            "observation":"EXPOSURE_REPORTED","audience_scope":name,
+            "effective_from":"2026-11-19","effective_through":"2026-11-19","available_on":available_on,
+            "claim_object_id":claim,"representation_id":representation,"encountered_source":candidate,
+        }))).await;
+        portrait_routes.push(
+            case.case_ground(argument, &[detail], "Witness's reported identification.")
+                .await,
+        );
+        reviews.push(json!({
+            "witness_actor_id":witness, "testimony_detail":{"object_id":detail,"representation_id":detail_rep},
+            "candidate_source":candidate,"exposure_record_id":exposure,
+            "testimony_from":"2026-11-20","testimony_through":"2026-11-20","known_through":"2026-11-24",
+        }));
+    }
+    let (direct_observation, _) = report(
+        &case,
+        "Jules Navarro",
+        "I spoke with Frank at the open driver's window and watched him put the truck in reverse.",
+    )
+    .await;
+    let eyewitness_route = case
+        .case_ground(
+            argument,
+            &[direct_observation],
+            "Jules reports a conversation and an observed maneuver.",
+        )
+        .await;
+    let route_ref = |id| json!({"argument_id":argument,"grounding_set_id":id});
+    let review_path = "epistemic/detail-exposure-review";
+    let path = format!(
+        "/v1/workspaces/{}/situations/{}/{review_path}/shared-origins",
+        case.workspace, case.situation
+    );
+    let compare = |reviews: &[Value], ids: &[Uuid]| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &path,
+                &case.token,
+                Some(json!({
+                    "conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":ids,
+                })),
+            ),
+        )
+    };
+    let (status, unrelated) = compare(&reviews, &[wrong_scope]).await;
+    assert_eq!(status, StatusCode::OK, "{unrelated}");
+    assert_eq!(unrelated["possible_shared_origins"], json!([]));
+    assert_eq!(
+        unrelated["other_active_supporting_routes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let no_links = compare(&reviews, &[]).await.1;
+    assert_eq!(no_links["possible_shared_origins"], json!([]));
+    assert_eq!(
+        compare(&reviews, &[Uuid::new_v4()]).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let mut earlier = reviews.clone();
+    for input in &mut earlier {
+        input["known_through"] = json!("2026-11-23");
+    }
+    let partial = compare(&earlier, &[origin_link]).await.1;
+    assert_eq!(
+        partial["reviews"][1]["disposition"],
+        "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF"
+    );
+    assert_eq!(partial["possible_shared_origins"], json!([]));
+    let mut later_exposure = reviews.clone();
+    later_exposure[1]["testimony_from"] = json!("2026-11-18");
+    later_exposure[1]["testimony_through"] = json!("2026-11-18");
+    let too_late = compare(&later_exposure, &[origin_link]).await.1;
+    assert_eq!(
+        too_late["reviews"][1]["disposition"],
+        "EXPOSURE_AFTER_TESTIMONY"
+    );
+    assert_eq!(too_late["possible_shared_origins"], json!([]));
+
+    let (status, shared) = compare(&reviews, &[origin_link]).await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    assert_eq!(
+        shared["possible_shared_origins"].as_array().unwrap().len(),
+        1
+    );
+    let group = &shared["possible_shared_origins"][0];
+    assert_eq!(group["subject_actor_id"], json!(frank));
+    assert_eq!(group["source_representation_id"], json!(paper_rep));
+    let participants = group["participants"].as_array().unwrap();
+    assert_eq!(participants.len(), 2);
+    for (index, (witness, encountered, via)) in [
+        (mara, paper_rep, json!([])),
+        (nina, forward_rep, json!([origin_link])),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let participant = &participants[index];
+        assert_eq!(participant["witness_actor_id"], json!(witness));
+        assert_eq!(
+            participant["encountered_representation_id"],
+            json!(encountered)
+        );
+        assert_eq!(participant["derivation_relationship_ids"], via);
+        assert_eq!(
+            participant["testimony_detail"],
+            reviews[index]["testimony_detail"]
+        );
+        assert_eq!(
+            participant["supporting_routes"],
+            json!([route_ref(portrait_routes[index])])
+        );
+    }
+    assert_eq!(
+        shared["selected_artifact_relationships"][0]["relationship_id"],
+        json!(origin_link)
+    );
+    assert!(
+        shared["selected_artifact_relationships"][0]["recorded_by"]
+            .as_str()
+            .is_some()
+    );
+    assert_eq!(
+        shared["other_active_supporting_routes"],
+        json!([route_ref(eyewitness_route)])
+    );
+    let workbench = case.case_request("epistemic/workbench", None).await;
+    let claim = case_row(
+        &workbench,
+        "reasoning_diagnostics",
+        "conclusion_object_id",
+        driver,
+    );
+    assert_eq!(
+        claim["non_suspended_supporting_routes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert_eq!(workbench["route_use_history"], json!([]));
+
+    case.case_request(
+        &format!("{review_path}/route-use/{}", Uuid::new_v4()),
+        Some(json!({
+            "argument_id":argument,"grounding_set_id":portrait_routes[0],"disposition":"SUSPEND",
+            "rationale":"Recheck Mara's identification separately.","review":reviews[0],
+        })),
+    )
+    .await;
+    let after = compare(&reviews, &[origin_link]).await.1;
+    assert_eq!(after["possible_shared_origins"], json!([]));
+    let remaining = after["other_active_supporting_routes"].as_array().unwrap();
+    assert_eq!(remaining.len(), 2);
+    assert!(remaining.contains(&route_ref(eyewitness_route)));
+    assert!(remaining.contains(&route_ref(portrait_routes[1])));
+}

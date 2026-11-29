@@ -4775,3 +4775,5 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
 
 #[path = "support/event_order_replay.rs"]
 mod event_order_replay;
+#[path = "support/shared_exposure_replay.rs"]
+mod shared_exposure_replay;

@@ -1,6 +1,6 @@
 //! Read-only screening of an investigator-selected possible origin of a detail.
 use super::{
-    WorkbenchError, chronology,
+    GroundingRouteRef, WorkbenchError, chronology,
     exposure_order::{self, Direction},
     public_prominence::{self, Observation, calendar_date, calendar_range},
     route_use, scoped,
@@ -20,7 +20,7 @@ pub struct DetailSource {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
-    witness_actor_id: Uuid,
+    pub(super) witness_actor_id: Uuid,
     pub(super) testimony_detail: DetailSource,
     pub(super) candidate_source: DetailSource,
     pub(super) exposure_record_id: Uuid,
@@ -43,8 +43,8 @@ enum Disposition {
 
 #[derive(Serialize)]
 struct AffectedRoute {
-    argument_id: Uuid,
-    grounding_set_id: Uuid,
+    #[serde(flatten)]
+    route: GroundingRouteRef,
     conclusion_object_id: Uuid,
 }
 
@@ -90,8 +90,26 @@ impl Review {
 
     pub(super) fn flags_route(&self, argument_id: Uuid, grounding_set_id: Uuid) -> bool {
         self.affected_routes.iter().any(|route| {
-            route.argument_id == argument_id && route.grounding_set_id == grounding_set_id
+            route.route.argument_id == argument_id
+                && route.route.grounding_set_id == grounding_set_id
         })
+    }
+
+    pub(super) fn possible_origin(&self) -> Option<(Uuid, Uuid)> {
+        let exposure = &self.exposure.as_ref()?.input;
+        let encountered = exposure.encountered_source.as_ref()?;
+        self.detail_needs_review
+            .then_some((exposure.subject_actor_id, encountered.representation_id))
+    }
+
+    pub(super) fn affected_routes_for(
+        &self,
+        conclusion: Uuid,
+    ) -> impl Iterator<Item = GroundingRouteRef> + '_ {
+        self.affected_routes
+            .iter()
+            .filter(move |route| route.conclusion_object_id == conclusion)
+            .map(|route| route.route)
     }
 
     pub(super) fn can_restore(&self, route: &super::GroundingRouteRef) -> bool {
@@ -301,8 +319,10 @@ pub(super) async fn review_in(
         rows.into_iter()
             .map(
                 |(argument_id, grounding_set_id, conclusion_object_id)| AffectedRoute {
-                    argument_id,
-                    grounding_set_id,
+                    route: GroundingRouteRef {
+                        argument_id,
+                        grounding_set_id,
+                    },
                     conclusion_object_id,
                 },
             )

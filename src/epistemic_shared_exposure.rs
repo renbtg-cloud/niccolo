@@ -1,0 +1,253 @@
+//! Read-only comparison of possible shared exposure behind distinct testimony details.
+use super::{
+    GroundingRouteRef, WorkbenchError, detail_exposure, object_available_in_situation, scoped,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use std::collections::{BTreeMap, BTreeSet, VecDeque, btree_map::Entry};
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    conclusion_object_id: Uuid,
+    reviews: Vec<detail_exposure::Input>,
+    #[serde(default)]
+    artifact_relationship_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct Comparison {
+    conclusion_object_id: Uuid,
+    reviews: Vec<detail_exposure::Review>,
+    selected_artifact_relationships: Vec<SelectedRelationship>,
+    possible_shared_origins: Vec<PossibleOrigin>,
+    other_active_supporting_routes: Vec<GroundingRouteRef>,
+}
+
+#[derive(Serialize)]
+struct SelectedRelationship {
+    relationship_id: Uuid,
+    subject_representation_id: Uuid,
+    object_representation_id: Uuid,
+    relationship_type: String,
+    qualification: Option<String>,
+    recorded_by: Uuid,
+    recorded_at: String,
+}
+
+#[derive(Serialize)]
+struct PossibleOrigin {
+    subject_actor_id: Uuid,
+    source_representation_id: Uuid,
+    participants: Vec<Participant>,
+}
+
+#[derive(Serialize)]
+struct Participant {
+    witness_actor_id: Uuid,
+    testimony_detail: detail_exposure::DetailSource,
+    encountered_representation_id: Uuid,
+    derivation_relationship_ids: Vec<Uuid>,
+    supporting_routes: Vec<GroundingRouteRef>,
+}
+
+async fn chosen_relationships(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    ids: &[Uuid],
+) -> Result<Vec<SelectedRelationship>, WorkbenchError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(
+        "SELECT relationship_id,subject_representation_id,object_representation_id,
+                relationship_type,qualification,recorded_by_principal_id AS recorded_by,
+                recorded_at::text AS recorded_at
+         FROM niccolo.situation_artifact_relationships
+         WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
+           AND relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
+           AND subject_representation_id IS NOT NULL AND object_representation_id IS NOT NULL
+         ORDER BY relationship_id",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    if rows.len() != ids.len() {
+        return Err(WorkbenchError::Invisible);
+    }
+    rows.into_iter()
+        .map(|row| {
+            Ok(SelectedRelationship {
+                relationship_id: row.try_get("relationship_id")?,
+                subject_representation_id: row.try_get("subject_representation_id")?,
+                object_representation_id: row.try_get("object_representation_id")?,
+                relationship_type: row.try_get("relationship_type")?,
+                qualification: row.try_get("qualification")?,
+                recorded_by: row.try_get("recorded_by")?,
+                recorded_at: row.try_get("recorded_at")?,
+            })
+        })
+        .collect()
+}
+
+async fn active_supporting_routes(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    conclusion: Uuid,
+) -> Result<BTreeSet<GroundingRouteRef>, WorkbenchError> {
+    let rows: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT a.argument_id,g.grounding_set_id
+         FROM niccolo.epistemic_arguments a
+         JOIN niccolo.epistemic_grounding_sets g USING (workspace_id,argument_id)
+         LEFT JOIN LATERAL (
+           SELECT disposition FROM niccolo.epistemic_route_use_decisions d
+           WHERE (d.workspace_id,d.situation_id,d.argument_id,d.grounding_set_id) =
+                 (a.workspace_id,a.situation_id,a.argument_id,g.grounding_set_id)
+           ORDER BY d.event_no DESC LIMIT 1
+         ) latest ON true
+         WHERE a.workspace_id=$1 AND a.situation_id=$2 AND a.conclusion_object_id=$3
+           AND g.effect='SUPPORTS' AND latest.disposition IS DISTINCT FROM 'SUSPEND'
+           AND EXISTS (
+             SELECT 1 FROM niccolo.epistemic_grounding_members m
+             WHERE (m.workspace_id,m.argument_id,m.grounding_set_id) =
+                   (a.workspace_id,a.argument_id,g.grounding_set_id)
+               AND m.member_role<>'CONTEXT'
+           )",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(conclusion)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(argument_id, grounding_set_id)| GroundingRouteRef {
+            argument_id,
+            grounding_set_id,
+        })
+        .collect())
+}
+
+fn origins_of(
+    links: &BTreeMap<Uuid, Vec<&SelectedRelationship>>,
+    encountered: Uuid,
+) -> BTreeMap<Uuid, Vec<Uuid>> {
+    let mut paths = BTreeMap::from([(encountered, Vec::new())]);
+    let mut pending = VecDeque::from([(encountered, Vec::new())]);
+    while let Some((current, path)) = pending.pop_front() {
+        for link in links.get(&current).into_iter().flatten() {
+            if let Entry::Vacant(entry) = paths.entry(link.object_representation_id) {
+                let mut next = path.clone();
+                next.push(link.relationship_id);
+                entry.insert(next.clone());
+                pending.push_back((link.object_representation_id, next));
+            }
+        }
+    }
+    paths
+}
+
+pub async fn review(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: Input,
+) -> Result<Comparison, WorkbenchError> {
+    if !(2..=8).contains(&input.reviews.len()) || input.artifact_relationship_ids.len() > 32 {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut witnesses = BTreeSet::new();
+    let mut details = BTreeSet::new();
+    let mut chosen = BTreeSet::new();
+    if input.reviews.iter().any(|review| {
+        review.known_through != input.reviews[0].known_through
+            || !witnesses.insert(review.witness_actor_id)
+            || !details.insert(review.testimony_detail.object_id)
+    }) || input
+        .artifact_relationship_ids
+        .iter()
+        .any(|id| id.is_nil() || !chosen.insert(*id))
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+
+    let mut tx = scoped(pool, workspace, true).await?;
+    let conclusion = input.conclusion_object_id;
+    if object_available_in_situation(&mut tx, workspace, situation, conclusion)
+        .await?
+        .is_none()
+    {
+        return Err(WorkbenchError::Invisible);
+    }
+    let selected_artifact_relationships = chosen_relationships(
+        &mut tx,
+        workspace,
+        situation,
+        &input.artifact_relationship_ids,
+    )
+    .await?;
+    let mut outgoing = BTreeMap::<Uuid, Vec<_>>::new();
+    for link in &selected_artifact_relationships {
+        outgoing
+            .entry(link.subject_representation_id)
+            .or_default()
+            .push(link);
+    }
+    let active = active_supporting_routes(&mut tx, workspace, situation, conclusion).await?;
+    let mut reviews = Vec::with_capacity(input.reviews.len());
+    let mut candidates = BTreeMap::<(Uuid, Uuid), Vec<Participant>>::new();
+    for selected in input.reviews {
+        let review = detail_exposure::review_in(&mut tx, workspace, situation, &selected).await?;
+        if let Some((subject, encountered)) = review.possible_origin() {
+            let supporting_routes: Vec<_> = review
+                .affected_routes_for(conclusion)
+                .filter(|route| active.contains(route))
+                .collect();
+            if !supporting_routes.is_empty() {
+                for (origin, path) in origins_of(&outgoing, encountered) {
+                    candidates
+                        .entry((subject, origin))
+                        .or_default()
+                        .push(Participant {
+                            witness_actor_id: selected.witness_actor_id,
+                            testimony_detail: selected.testimony_detail.clone(),
+                            encountered_representation_id: encountered,
+                            derivation_relationship_ids: path,
+                            supporting_routes: supporting_routes.clone(),
+                        });
+                }
+            }
+        }
+        reviews.push(review);
+    }
+    tx.commit().await?;
+
+    let mut grouped_routes = BTreeSet::new();
+    let mut possible_shared_origins = Vec::new();
+    for ((subject_actor_id, source_representation_id), participants) in candidates {
+        let routes: BTreeSet<_> = participants
+            .iter()
+            .flat_map(|participant| participant.supporting_routes.iter().copied())
+            .collect();
+        if participants.len() > 1 && routes.len() > 1 {
+            grouped_routes.extend(routes);
+            possible_shared_origins.push(PossibleOrigin {
+                subject_actor_id,
+                source_representation_id,
+                participants,
+            });
+        }
+    }
+    Ok(Comparison {
+        conclusion_object_id: conclusion,
+        reviews,
+        selected_artifact_relationships,
+        possible_shared_origins,
+        other_active_supporting_routes: active.difference(&grouped_routes).copied().collect(),
+    })
+}
