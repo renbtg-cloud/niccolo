@@ -378,6 +378,24 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
             "kind":"LOCATE_EXPOSURE_REPORT_AT_CUTOFF","witness_actor_id":nina,
         }])
     );
+    let without_witness = format!("{path}/compare-witness-review-omissions");
+    let (status, omissions)=invoke(case.router.clone(),request("POST",&without_witness,&case.token,Some(json!({
+        "comparison":{"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]},
+        "omit_witness_actor_ids":[nina,mara],
+    })))).await;
+    assert_eq!(status, StatusCode::OK, "{omissions}");
+    assert_eq!(omissions["baseline"], shared);
+    let omitted = &omissions["omissions"][0];
+    assert_eq!(omitted["omitted_witness_actor_id"], json!(nina));
+    assert_eq!(
+        omitted["changes"]["origins_removed"],
+        cutoffs["changes"]["origins_added"]
+    );
+    assert_eq!(
+        omitted["changes"]["witness_review_changes"][0]["current"],
+        Value::Null
+    );
+    assert_eq!(omitted["changes"]["other_active_routes_removed"], json!([]));
     let workbench = case.case_request("epistemic/workbench", None).await;
     let claim = case_row(
         &workbench,

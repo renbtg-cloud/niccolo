@@ -239,7 +239,19 @@ pub(super) async fn review_in(
     situation: Uuid,
     input: &Input,
 ) -> Result<Comparison, WorkbenchError> {
-    if !(2..=8).contains(&input.reviews.len()) || input.artifact_relationship_ids.len() > 32 {
+    evaluate_in(tx, workspace, situation, input, 2).await
+}
+
+pub(super) async fn evaluate_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    input: &Input,
+    minimum_reviews: usize,
+) -> Result<Comparison, WorkbenchError> {
+    if !(minimum_reviews..=8).contains(&input.reviews.len())
+        || input.artifact_relationship_ids.len() > 32
+    {
         return Err(WorkbenchError::Invalid);
     }
     let mut witnesses = BTreeSet::new();

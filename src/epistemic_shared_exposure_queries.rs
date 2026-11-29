@@ -5,6 +5,70 @@ use sqlx::PgPool;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WitnessOmissions {
+    comparison: shared_exposure::Input,
+    omit_witness_actor_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct WitnessOmissionResults {
+    baseline: shared_exposure::Comparison,
+    omissions: Vec<WitnessOmission>,
+}
+
+#[derive(Serialize)]
+struct WitnessOmission {
+    omitted_witness_actor_id: Uuid,
+    changes: super::shared_exposure_snapshot::Changes,
+}
+
+pub async fn witness_omissions(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    input: WitnessOmissions,
+) -> Result<WitnessOmissionResults, WorkbenchError> {
+    let unique: BTreeSet<_> = input.omit_witness_actor_ids.iter().copied().collect();
+    if !(1..=4).contains(&unique.len())
+        || unique.len() != input.omit_witness_actor_ids.len()
+        || !unique.iter().all(|id| {
+            input
+                .comparison
+                .reviews
+                .iter()
+                .any(|review| review.witness_actor_id == *id)
+        })
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let mut comparison = input.comparison;
+    let baseline = shared_exposure::review_in(&mut tx, workspace, situation, &comparison).await?;
+    let body = serde_json::json!(baseline);
+    let reviews = comparison.reviews.clone();
+    let mut omissions = Vec::with_capacity(unique.len());
+    for omitted_witness_actor_id in input.omit_witness_actor_ids {
+        comparison.reviews = reviews
+            .iter()
+            .filter(|review| review.witness_actor_id != omitted_witness_actor_id)
+            .cloned()
+            .collect();
+        let result =
+            shared_exposure::evaluate_in(&mut tx, workspace, situation, &comparison, 1).await?;
+        omissions.push(WitnessOmission {
+            omitted_witness_actor_id,
+            changes: super::shared_exposure_snapshot::changes(&body, &serde_json::json!(result))?,
+        });
+    }
+    tx.commit().await?;
+    Ok(WitnessOmissionResults {
+        baseline,
+        omissions,
+    })
+}
+
 #[derive(Serialize)]
 pub struct NextChecks {
     checks: Vec<Check>,
