@@ -114,6 +114,21 @@ pub struct Changes {
     origins_changed: Vec<Origin>,
     other_active_routes_added: Vec<super::GroundingRouteRef>,
     other_active_routes_removed: Vec<super::GroundingRouteRef>,
+    witness_review_changes: Vec<WitnessReviewChange>,
+}
+
+#[derive(Deserialize, PartialEq, Serialize)]
+struct WitnessBasis {
+    witness_actor_id: Uuid,
+    testimony_detail: super::detail_exposure::DetailSource,
+    disposition: String,
+}
+
+#[derive(Serialize)]
+struct WitnessReviewChange {
+    witness_actor_id: Uuid,
+    prior: Option<WitnessBasis>,
+    current: Option<WitnessBasis>,
 }
 
 #[derive(Serialize)]
@@ -128,8 +143,17 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
         let list: Vec<Value> = serde_json::from_value(result["possible_shared_origins"].clone())
             .map_err(json_error)?;
         list.into_iter()
-            .map(|origin| {
+            .map(|mut origin| {
                 let key = serde_json::from_value(origin.clone()).map_err(json_error)?;
+                if let Some(participants) =
+                    origin.get_mut("participants").and_then(Value::as_array_mut)
+                {
+                    participants.sort_by(|a, b| {
+                        a["witness_actor_id"]
+                            .as_str()
+                            .cmp(&b["witness_actor_id"].as_str())
+                    });
+                }
                 Ok((key, origin))
             })
             .collect()
@@ -159,12 +183,40 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
             Some(_) => (),
         }
     }
+    let witness_basis = |result: &Value| -> Result<BTreeMap<Uuid, WitnessBasis>, WorkbenchError> {
+        let reviews: Vec<WitnessBasis> =
+            serde_json::from_value(result["reviews"].clone()).map_err(json_error)?;
+        Ok(reviews
+            .into_iter()
+            .map(|review| (review.witness_actor_id, review))
+            .collect())
+    };
+    let mut prior_witnesses = witness_basis(prior)?;
+    let mut current_witnesses = witness_basis(current)?;
+    let witness_ids: BTreeSet<_> = prior_witnesses
+        .keys()
+        .chain(current_witnesses.keys())
+        .copied()
+        .collect();
+    let witness_review_changes = witness_ids
+        .into_iter()
+        .filter_map(|witness_actor_id| {
+            let prior = prior_witnesses.remove(&witness_actor_id);
+            let current = current_witnesses.remove(&witness_actor_id);
+            (prior != current).then_some(WitnessReviewChange {
+                witness_actor_id,
+                prior,
+                current,
+            })
+        })
+        .collect();
     Ok(Changes {
         origins_added,
         origins_removed,
         origins_changed,
         other_active_routes_added: new_routes.difference(&old_routes).copied().collect(),
         other_active_routes_removed: old_routes.difference(&new_routes).copied().collect(),
+        witness_review_changes,
     })
 }
 

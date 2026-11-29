@@ -319,6 +319,19 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(status, StatusCode::OK, "{cutoffs}");
     assert_eq!(cutoffs["earlier"], partial);
     assert_eq!(cutoffs["later"], shared);
+    let witness_changes = cutoffs["changes"]["witness_review_changes"]
+        .as_array()
+        .unwrap();
+    assert_eq!(witness_changes.len(), 1);
+    assert_eq!(witness_changes[0]["witness_actor_id"], json!(nina));
+    assert_eq!(
+        witness_changes[0]["prior"]["disposition"],
+        "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF"
+    );
+    assert_eq!(
+        witness_changes[0]["current"]["disposition"],
+        "REVIEW_CANDIDATE"
+    );
     assert_eq!(
         cutoffs["changes"]["origins_added"],
         json!([{"subject_actor_id":frank,"source_representation_id":paper_rep}])
@@ -621,6 +634,12 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         json!([])
     );
     assert_eq!(review_after_withdrawal["saved"], saved);
+    let changed_witness = &review_after_withdrawal["changes"]["witness_review_changes"][0];
+    assert_eq!(changed_witness["witness_actor_id"], json!(nina));
+    assert_eq!(
+        changed_witness["current"]["disposition"],
+        "EXPOSURE_WITHDRAWN_AT_CUTOFF"
+    );
     assert_eq!(
         review_after_withdrawal["current"]["other_active_supporting_routes"],
         after["other_active_supporting_routes"]
