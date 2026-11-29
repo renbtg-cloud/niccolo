@@ -1566,6 +1566,9 @@ async fn saved_chronology_keeps_the_exact_comparison_after_a_source_is_withdrawn
     let selected_in: std::collections::BTreeSet<_> = considered["records"].as_array().unwrap().iter()
         .map(|row| row["snapshot_id"].as_str().unwrap().parse::<Uuid>().unwrap()).collect();
     assert_eq!(selected_in, [snapshot, current_id].into_iter().collect());
+    let withdrawn_snapshots = case.case_request(&format!("{snapshots}?withdrawn_report_id={step2}"), None).await;
+    assert_eq!(withdrawn_snapshots["records"].as_array().unwrap().len(), 1);
+    assert_eq!(withdrawn_snapshots["records"][0]["snapshot_id"], json!(current_id));
     let used_for_event = case.case_request(&format!(
         "{snapshots}?basis_report_id={step2}&event_object_id={object}&event_representation_id={passage}"
     ), None).await;
