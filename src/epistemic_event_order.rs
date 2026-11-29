@@ -3,6 +3,7 @@ use super::{
     WorkbenchError, detail_exposure::DetailSource, public_prominence::calendar_date, scoped,
     situation_visible, valid_text,
 };
+use crate::correction_history;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
@@ -289,6 +290,59 @@ pub async fn get(
     .await?;
     tx.commit().await?;
     Ok(record)
+}
+
+#[derive(Serialize)]
+pub struct Lineage {
+    report_id: Uuid,
+    known_through: String,
+    #[serde(flatten)]
+    paths: correction_history::Paths,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_withdrawal: Option<TerminalWithdrawal>,
+}
+
+#[derive(Serialize)]
+struct TerminalWithdrawal {
+    report_id: Uuid,
+    #[serde(flatten)]
+    withdrawal: Withdrawal,
+}
+
+pub async fn lineage(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    report: Uuid,
+    lookup: Lookup,
+) -> Result<Lineage, WorkbenchError> {
+    if !calendar_date(&lookup.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let cutoff = Some(lookup.known_through.as_str());
+    load(&mut tx, workspace, situation, report, cutoff)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    let paths = correction_history::paths(
+        &mut tx, correction_history::Stream::EventOrder, workspace, situation, report, cutoff,
+    )
+    .await?;
+    let terminal_withdrawal = if let Some(terminal) = paths.terminal(report) {
+        withdrawal(&mut tx, workspace, situation, terminal, cutoff)
+            .await?
+            .filter(|entry| entry.replacement_report_id.is_none())
+            .map(|withdrawal| TerminalWithdrawal { report_id: terminal, withdrawal })
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok(Lineage {
+        report_id: report,
+        known_through: lookup.known_through,
+        paths,
+        terminal_withdrawal,
+    })
 }
 
 pub async fn list(

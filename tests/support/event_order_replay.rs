@@ -1274,6 +1274,20 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(strict, page);
     let identities = case.case_request(&format!("{PATH}?known_through=2026-11-26&report_kind=same_event"), None).await;
     assert_eq!(identities["records"], json!([]));
+    let chain = case.case_request(
+        &format!("{PATH}/{original}/correction-history?known_through=2026-11-26"), None,
+    ).await;
+    assert_eq!(chain["successors"][0]["next_version_id"], json!(chosen));
+    assert_eq!(chain["successors"][0]["available_on"], "2026-11-26");
+    assert_eq!(chain["predecessors"], json!([]));
+    let previous = case.case_request(
+        &format!("{PATH}/{chosen}/correction-history?known_through=2026-11-26"), None,
+    ).await;
+    assert_eq!(previous["predecessors"], chain["successors"]);
+    let before = case.case_request(
+        &format!("{PATH}/{original}/correction-history?known_through=2026-11-25"), None,
+    ).await;
+    assert_eq!(before["successors"], json!([]));
     let chronology_endpoint = uri(&case, "epistemic/chronology/compare");
     let chronology = |date, ids: &[Uuid]| {
         invoke(

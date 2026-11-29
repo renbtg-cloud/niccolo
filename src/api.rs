@@ -358,6 +358,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(correct_event_order),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/chronology/order-reports/{report}/correction-history",
+            get(get_event_order_lineage),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review",
             post(review_detail_exposure),
         )
@@ -4459,6 +4463,17 @@ async fn get_event_order(
     )
     .await?;
     Ok(no_store(json!(report), StatusCode::OK))
+}
+
+async fn get_event_order_lineage(
+    State(state): State<AppState>,
+    Path((workspace, situation, report)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(lookup): Query<event_order::Lookup>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let lineage = event_order::lineage(&state.pool, workspace, situation, report, lookup).await?;
+    Ok(no_store(json!(lineage), StatusCode::OK))
 }
 
 async fn record_event_order(

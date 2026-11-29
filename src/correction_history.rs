@@ -1,14 +1,17 @@
 //! Bounded traversal of append-only correction chains.
+use serde::Serialize;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 pub(crate) enum Stream {
     ArtifactRelationship,
+    EventOrder,
 }
 
 impl Stream {
     fn columns(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::EventOrder => ("event_order_withdrawals", "report_id", "replacement_report_id"),
             Self::ArtifactRelationship => (
                 "artifact_relationship_withdrawals",
                 "relationship_id",
@@ -18,15 +21,18 @@ impl Stream {
     }
 }
 
+#[derive(Serialize)]
 pub(crate) struct Transition {
+    #[serde(rename = "prior_version_id")]
     pub(crate) prior: Uuid,
+    #[serde(rename = "next_version_id")]
     pub(crate) next: Uuid,
     pub(crate) available_on: String,
     pub(crate) rationale: String,
     pub(crate) recorded_by: Uuid,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize)]
 pub(crate) struct Paths {
     pub(crate) predecessors: Vec<Transition>,
     pub(crate) successors: Vec<Transition>,
