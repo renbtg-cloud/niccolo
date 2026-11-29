@@ -223,6 +223,13 @@ Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos in
 
 `GET .../epistemic/chronology/snapshots` lista as comparações gravadas. O par opcional `event_object_id` e `event_representation_id` filtra pelo evento de uma das pontas. `basis_report_id` filtra por um relato usado nos elos devolvidos ou na indicação de uma contradição. A lista mostra o corte investigativo, a hora em que o registro foi gravado e o identificador necessário para recuperar a comparação completa. A paginação usa `after`, `next_after` e `limit`.
 
+Na lista de relatos de ordem, `state=active` e `state=withdrawn` filtram pelo estado no corte. `report_kind=same_event` encontra os vínculos explícitos entre dois relatos do mesmo evento. `report_kind=strict_order` encontra os relatos que colocam um evento antes do outro. Com um evento selecionado, `event_role=earlier` ou `event_role=later` filtra pela posição no relato de ordem.
+
+Os endpoints de relato de ordem e de exposição pública têm uma rota `/correction-history?known_through=YYYY-MM-DD`. Cada transição mostra os identificadores das duas versões, a data, a autoria e a razão da correção. O histórico indica se há mais transições em alguma direção e mostra uma retirada sem substituto quando ela encerra a cadeia no corte escolhido.
+
+Nas cronologias gravadas, `selected_report_id` encontra comparações que selecionaram o relato, inclusive quando ele ficou fora do caminho retornado. `withdrawn_report_id` encontra comparações que registraram a retirada, e `unavailable_report_id` encontra comparações feitas antes da disponibilidade do relato. Ao reexaminar uma comparação, Niccolò mostra quais relatos foram retirados e quais substituições foram registradas. Cabe ao investigador selecionar o relato substituto para uma nova comparação.
+
+
 `compare` inclui o cabeçalho `X-Niccolo-Result-Sha256`. Enviá-lo como `X-Niccolo-Expected-Result-Sha256` no pedido para gravar a comparação preserva a leitura que o investigador examinou. Se essa leitura tiver mudado, a API responde `412` e deixa o identificador livre para um novo pedido. Uma repetição com o identificador e o hash já gravados recupera a comparação original.
 
 Se a fonte disser apenas que a foto veio antes ou depois do depoimento, o investigador pode registrar a exposição com as duas datas vazias, encontrá-la com **Find exposures with unknown dates** e deixar também em branco as datas do depoimento. A data em que cada relato chegou à investigação continua obrigatória. Uma consulta com dia especificado mantém o recorte de calendário. Uma consulta sem `on` retorna as exposições de data desconhecida.
@@ -419,3 +426,6 @@ A comparação identifica derivações circulares. Enquanto as afirmações esco
 Retiradas e correções de uma versão substituta precisam ter data igual ou posterior à data em que essa versão entrou no histórico. Uma operação rejeitada deixa a versão vigente e os demais vínculos como estavam.
 
 A consulta de uma versão substituta mostra `introduced_on`, a data da correção que a introduziu. A versão original tem apenas o momento de registro no sistema, `recorded_at`.
+
+
+O catálogo paginado em `GET .../artifacts/{artifact}/relationships` permite buscar os vínculos de um artefato por passagem, direção, tipo e estado. O corte `known_through` limita as versões visíveis. Em comparações de origem comum, Niccolò sinaliza quando uma derivação recém-retirada tem substituto registrado e quando um ciclo aparece ou desaparece entre duas seleções.
