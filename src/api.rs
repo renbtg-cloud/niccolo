@@ -30,7 +30,7 @@ use crate::epistemic_weights::{self, WeightPolicy, WeightedObservation};
 use crate::epistemic_workbench::{self, WorkbenchError};
 use crate::epistemic_workbench::{
     chronology, chronology_probe, chronology_snapshot, detail_exposure, event_order,
-    exposure_order, public_prominence, route_use, shared_exposure,
+    exposure_order, public_prominence, route_use, shared_exposure, shared_exposure_snapshot,
 };
 use crate::epistemic_workbench_prose;
 use crate::grounded_claim_weights::{self, DeclaredEvidenceStrength, GroundedWeightError};
@@ -355,6 +355,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins",
             post(review_shared_exposure),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots/{snapshot}",
+            get(get_shared_exposure_snapshot).post(record_shared_exposure_snapshot),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/order-reports",
@@ -4283,6 +4287,43 @@ async fn review_shared_exposure(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let result = shared_exposure::review(&state.pool, workspace, situation, input).await?;
     Ok(no_store(json!(result), StatusCode::OK))
+}
+
+async fn get_shared_exposure_snapshot(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let stored = shared_exposure_snapshot::get(&state.pool, workspace, situation, snapshot).await?;
+    Ok(no_store(json!({"snapshot":stored}), StatusCode::OK))
+}
+
+async fn record_shared_exposure_snapshot(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<shared_exposure::Input>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let (stored, created) = shared_exposure_snapshot::record(
+        &state.pool,
+        workspace,
+        situation,
+        author,
+        snapshot,
+        input,
+    )
+    .await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(no_store(
+        json!({"snapshot":stored,"replayed":!created}),
+        status,
+    ))
 }
 
 async fn list_exposure_order_reports(

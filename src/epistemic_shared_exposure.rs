@@ -7,7 +7,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet, VecDeque, btree_map::Entry};
 use uuid::Uuid;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     conclusion_object_id: Uuid,
@@ -158,6 +158,18 @@ pub async fn review(
     situation: Uuid,
     input: Input,
 ) -> Result<Comparison, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let comparison = review_in(&mut tx, workspace, situation, &input).await?;
+    tx.commit().await?;
+    Ok(comparison)
+}
+
+pub(super) async fn review_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    input: &Input,
+) -> Result<Comparison, WorkbenchError> {
     if !(2..=8).contains(&input.reviews.len()) || input.artifact_relationship_ids.len() > 32 {
         return Err(WorkbenchError::Invalid);
     }
@@ -176,21 +188,15 @@ pub async fn review(
         return Err(WorkbenchError::Invalid);
     }
 
-    let mut tx = scoped(pool, workspace, true).await?;
     let conclusion = input.conclusion_object_id;
-    if object_available_in_situation(&mut tx, workspace, situation, conclusion)
+    if object_available_in_situation(tx, workspace, situation, conclusion)
         .await?
         .is_none()
     {
         return Err(WorkbenchError::Invisible);
     }
-    let selected_artifact_relationships = chosen_relationships(
-        &mut tx,
-        workspace,
-        situation,
-        &input.artifact_relationship_ids,
-    )
-    .await?;
+    let selected_artifact_relationships =
+        chosen_relationships(tx, workspace, situation, &input.artifact_relationship_ids).await?;
     let mut outgoing = BTreeMap::<Uuid, Vec<_>>::new();
     for link in &selected_artifact_relationships {
         outgoing
@@ -198,11 +204,11 @@ pub async fn review(
             .or_default()
             .push(link);
     }
-    let active = active_supporting_routes(&mut tx, workspace, situation, conclusion).await?;
+    let active = active_supporting_routes(tx, workspace, situation, conclusion).await?;
     let mut reviews = Vec::with_capacity(input.reviews.len());
     let mut candidates = BTreeMap::<(Uuid, Uuid), Vec<Participant>>::new();
-    for selected in input.reviews {
-        let review = detail_exposure::review_in(&mut tx, workspace, situation, &selected).await?;
+    for selected in &input.reviews {
+        let review = detail_exposure::review_in(tx, workspace, situation, selected).await?;
         if let Some((subject, encountered)) = review.possible_origin() {
             let supporting_routes: Vec<_> = review
                 .affected_routes_for(conclusion)
@@ -225,7 +231,6 @@ pub async fn review(
         }
         reviews.push(review);
     }
-    tx.commit().await?;
 
     let mut grouped_routes = BTreeSet::new();
     let mut possible_shared_origins = Vec::new();

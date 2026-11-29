@@ -283,6 +283,28 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     );
     assert_eq!(workbench["route_use_history"], json!([]));
 
+    let saved_id = Uuid::new_v4();
+    let snapshot_path = format!("{path}/snapshots/{saved_id}");
+    let snapshot_suffix = format!("{review_path}/shared-origins/snapshots/{saved_id}");
+    let archive_input = json!({"conclusion_object_id":driver,"reviews":reviews,"artifact_relationship_ids":[origin_link]});
+    let saved = case
+        .case_request(&snapshot_suffix, Some(archive_input.clone()))
+        .await["snapshot"]
+        .clone();
+    assert_eq!(saved["result"], shared);
+    assert_eq!(saved["input"], archive_input);
+    assert!(saved["recorded_at"].as_str().unwrap().ends_with('Z'));
+    let changed_input = json!({"conclusion_object_id":driver,"reviews":reviews});
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("POST", &snapshot_path, &case.token, Some(changed_input))
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+
     case.case_request(
         &format!("{review_path}/route-use/{}", Uuid::new_v4()),
         Some(json!({
@@ -297,4 +319,15 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(remaining.len(), 2);
     assert!(remaining.contains(&route_ref(eyewitness_route)));
     assert!(remaining.contains(&route_ref(portrait_routes[1])));
+    assert_eq!(
+        case.case_request(&snapshot_suffix, None).await["snapshot"],
+        saved
+    );
+    let (status, replay) = invoke(
+        case.router.clone(),
+        request("POST", &snapshot_path, &case.token, Some(archive_input)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay["snapshot"], saved);
 }
