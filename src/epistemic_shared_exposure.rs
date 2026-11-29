@@ -36,6 +36,91 @@ struct SelectedRelationship {
     recorded_at: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelationshipQuery {
+    representation_id: Uuid,
+    after: Option<Uuid>,
+    limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct RelationshipPage {
+    records: Vec<SelectedRelationship>,
+    next_after: Option<Uuid>,
+}
+
+const RELATIONSHIP_COLUMNS: &str = "relationship_id,subject_representation_id,object_representation_id,
+    relationship_type,qualification,recorded_by_principal_id AS recorded_by,recorded_at::text AS recorded_at";
+const SCOPED_DERIVATION: &str = "relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
+    AND subject_representation_id IS NOT NULL AND object_representation_id IS NOT NULL";
+
+fn decode_relationship(row: sqlx::postgres::PgRow) -> Result<SelectedRelationship, WorkbenchError> {
+    Ok(SelectedRelationship {
+        relationship_id: row.try_get("relationship_id")?,
+        subject_representation_id: row.try_get("subject_representation_id")?,
+        object_representation_id: row.try_get("object_representation_id")?,
+        relationship_type: row.try_get("relationship_type")?,
+        qualification: row.try_get("qualification")?,
+        recorded_by: row.try_get("recorded_by")?,
+        recorded_at: row.try_get("recorded_at")?,
+    })
+}
+
+pub async fn relationships(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: RelationshipQuery,
+) -> Result<RelationshipPage, WorkbenchError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifact_representations
+         WHERE (workspace_id,situation_id,representation_id)=($1,$2,$3))",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(query.representation_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !visible {
+        return Err(WorkbenchError::Invisible);
+    }
+    let sql = format!(
+        "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships
+        WHERE workspace_id=$1 AND situation_id=$2 AND {SCOPED_DERIVATION}
+          AND $3 IN (subject_representation_id,object_representation_id)
+          AND ($4::uuid IS NULL OR relationship_id > $4)
+        ORDER BY relationship_id LIMIT $5"
+    );
+    let mut records = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(query.representation_id)
+        .bind(query.after)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(decode_relationship)
+        .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|record| record.relationship_id)
+    } else {
+        None
+    };
+    Ok(RelationshipPage {
+        records,
+        next_after,
+    })
+}
+
 #[derive(Serialize)]
 pub(super) struct PossibleOrigin {
     subject_actor_id: Uuid,
@@ -61,37 +146,21 @@ async fn chosen_relationships(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let rows = sqlx::query(
-        "SELECT relationship_id,subject_representation_id,object_representation_id,
-                relationship_type,qualification,recorded_by_principal_id AS recorded_by,
-                recorded_at::text AS recorded_at
-         FROM niccolo.situation_artifact_relationships
+    let sql = format!(
+        "SELECT {RELATIONSHIP_COLUMNS} FROM niccolo.situation_artifact_relationships
          WHERE workspace_id=$1 AND situation_id=$2 AND relationship_id=ANY($3::uuid[])
-           AND relationship_type IN ('DERIVED_FROM','CLAIMED_TO_BE_DERIVED_FROM')
-           AND subject_representation_id IS NOT NULL AND object_representation_id IS NOT NULL
-         ORDER BY relationship_id",
-    )
-    .bind(workspace)
-    .bind(situation)
-    .bind(ids)
-    .fetch_all(&mut **tx)
-    .await?;
+           AND {SCOPED_DERIVATION} ORDER BY relationship_id",
+    );
+    let rows = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(ids)
+        .fetch_all(&mut **tx)
+        .await?;
     if rows.len() != ids.len() {
         return Err(WorkbenchError::Invisible);
     }
-    rows.into_iter()
-        .map(|row| {
-            Ok(SelectedRelationship {
-                relationship_id: row.try_get("relationship_id")?,
-                subject_representation_id: row.try_get("subject_representation_id")?,
-                object_representation_id: row.try_get("object_representation_id")?,
-                relationship_type: row.try_get("relationship_type")?,
-                qualification: row.try_get("qualification")?,
-                recorded_by: row.try_get("recorded_by")?,
-                recorded_at: row.try_get("recorded_at")?,
-            })
-        })
-        .collect()
+    rows.into_iter().map(decode_relationship).collect()
 }
 
 async fn active_supporting_routes(

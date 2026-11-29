@@ -185,6 +185,36 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
             ),
         )
     };
+    let relationships = format!("{review_path}/shared-origins/relationships");
+    let forward_links = case
+        .case_request(
+            &format!("{relationships}?representation_id={forward_rep}"),
+            None,
+        )
+        .await;
+    assert_eq!(forward_links["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        forward_links["records"][0]["relationship_id"],
+        json!(origin_link)
+    );
+    let page = case
+        .case_request(
+            &format!("{relationships}?representation_id={paper_rep}&limit=1"),
+            None,
+        )
+        .await;
+    let after = page["next_after"].as_str().unwrap();
+    let final_page = case
+        .case_request(
+            &format!("{relationships}?representation_id={paper_rep}&limit=1&after={after}"),
+            None,
+        )
+        .await;
+    assert_eq!(final_page["next_after"], Value::Null);
+    assert_ne!(
+        page["records"][0]["relationship_id"],
+        final_page["records"][0]["relationship_id"]
+    );
     let (status, unrelated) = compare(&reviews, &[wrong_scope]).await;
     assert_eq!(status, StatusCode::OK, "{unrelated}");
     assert_eq!(unrelated["possible_shared_origins"], json!([]));
