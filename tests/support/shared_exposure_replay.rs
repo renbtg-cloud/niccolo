@@ -402,4 +402,23 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     assert_eq!(origin_page["records"].as_array().unwrap().len(), 1);
     assert_eq!(origin_page["records"][0]["snapshot_id"], json!(saved_id));
     assert_eq!(origin_page["records"][0]["possible_origin_count"], 1);
+    let delta = case
+        .case_request(
+            &format!("{snapshots}/{second}/difference?prior_snapshot_id={saved_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(delta["prior"], saved);
+    assert_eq!(delta["current"]["result"], after);
+    assert_eq!(
+        delta["changes"]["origins_removed"],
+        json!([{
+            "subject_actor_id":frank,"source_representation_id":paper_rep,
+        }])
+    );
+    assert_eq!(
+        delta["changes"]["other_active_routes_added"],
+        json!([route_ref(portrait_routes[1])])
+    );
+    assert_eq!(delta["changes"]["other_active_routes_removed"], json!([]));
 }

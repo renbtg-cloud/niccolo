@@ -5,6 +5,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 #[derive(Serialize)]
@@ -41,6 +42,104 @@ struct Summary {
 pub struct Page {
     records: Vec<Summary>,
     next_after: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DifferenceQuery {
+    pub prior_snapshot_id: Uuid,
+}
+
+#[derive(Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+struct Origin {
+    subject_actor_id: Uuid,
+    source_representation_id: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct Changes {
+    origins_added: Vec<Origin>,
+    origins_removed: Vec<Origin>,
+    origins_changed: Vec<Origin>,
+    other_active_routes_added: Vec<super::GroundingRouteRef>,
+    other_active_routes_removed: Vec<super::GroundingRouteRef>,
+}
+
+#[derive(Serialize)]
+pub struct Difference {
+    prior: Snapshot,
+    current: Snapshot,
+    changes: Changes,
+}
+
+fn changes(prior: &Value, current: &Value) -> Result<Changes, WorkbenchError> {
+    fn origins(result: &Value) -> Result<BTreeMap<Origin, Value>, WorkbenchError> {
+        let list: Vec<Value> = serde_json::from_value(result["possible_shared_origins"].clone())
+            .map_err(json_error)?;
+        list.into_iter()
+            .map(|origin| {
+                let key = serde_json::from_value(origin.clone()).map_err(json_error)?;
+                Ok((key, origin))
+            })
+            .collect()
+    }
+    let earlier = origins(prior)?;
+    let later = origins(current)?;
+    let old_routes: BTreeSet<super::GroundingRouteRef> =
+        serde_json::from_value(prior["other_active_supporting_routes"].clone())
+            .map_err(json_error)?;
+    let new_routes: BTreeSet<super::GroundingRouteRef> =
+        serde_json::from_value(current["other_active_supporting_routes"].clone())
+            .map_err(json_error)?;
+    let mut origins_added = Vec::new();
+    let mut origins_changed = Vec::new();
+    let origins_removed = earlier
+        .keys()
+        .filter(|origin| !later.contains_key(*origin))
+        .map(|origin| Origin {
+            subject_actor_id: origin.subject_actor_id,
+            source_representation_id: origin.source_representation_id,
+        })
+        .collect();
+    for (origin, value) in later {
+        match earlier.get(&origin) {
+            None => origins_added.push(origin),
+            Some(old) if old != &value => origins_changed.push(origin),
+            Some(_) => (),
+        }
+    }
+    Ok(Changes {
+        origins_added,
+        origins_removed,
+        origins_changed,
+        other_active_routes_added: new_routes.difference(&old_routes).copied().collect(),
+        other_active_routes_removed: old_routes.difference(&new_routes).copied().collect(),
+    })
+}
+
+pub async fn difference(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    prior: Uuid,
+    current: Uuid,
+) -> Result<Difference, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let prior = load(&mut tx, workspace, situation, prior)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    let current = load(&mut tx, workspace, situation, current)
+        .await?
+        .ok_or(WorkbenchError::Invisible)?;
+    tx.commit().await?;
+    if prior.input["conclusion_object_id"] != current.input["conclusion_object_id"] {
+        return Err(WorkbenchError::Invalid);
+    }
+    Ok(Difference {
+        changes: changes(&prior.result, &current.result)?,
+        prior,
+        current,
+    })
 }
 
 pub async fn list(

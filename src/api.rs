@@ -365,6 +365,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(get_shared_exposure_snapshot).post(record_shared_exposure_snapshot),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/shared-origins/snapshots/{snapshot}/difference",
+            get(compare_shared_exposure_snapshots),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/order-reports",
             get(list_exposure_order_reports),
         )
@@ -4313,6 +4317,24 @@ async fn list_shared_exposure_snapshots(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let page = shared_exposure_snapshot::list(&state.pool, workspace, situation, query).await?;
     Ok(no_store(json!(page), StatusCode::OK))
+}
+
+async fn compare_shared_exposure_snapshots(
+    State(state): State<AppState>,
+    Path((workspace, situation, snapshot)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<shared_exposure_snapshot::DifferenceQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let result = shared_exposure_snapshot::difference(
+        &state.pool,
+        workspace,
+        situation,
+        query.prior_snapshot_id,
+        snapshot,
+    )
+    .await?;
+    Ok(no_store(json!(result), StatusCode::OK))
 }
 
 async fn get_shared_exposure_snapshot(
