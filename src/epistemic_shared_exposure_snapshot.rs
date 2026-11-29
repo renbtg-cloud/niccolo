@@ -116,6 +116,58 @@ pub struct Changes {
     other_active_routes_added: Vec<super::GroundingRouteRef>,
     other_active_routes_removed: Vec<super::GroundingRouteRef>,
     witness_review_changes: Vec<WitnessReviewChange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    relationship_status_changes: Vec<RelationshipChange>,
+}
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum RelationshipStatus {
+    Active,
+    Withdrawn,
+    Unavailable,
+}
+
+#[derive(Serialize)]
+struct RelationshipChange {
+    relationship_id: Uuid,
+    prior: Option<RelationshipStatus>,
+    current: Option<RelationshipStatus>,
+}
+
+fn relationship_statuses(
+    result: &Value,
+) -> Result<BTreeMap<Uuid, RelationshipStatus>, WorkbenchError> {
+    #[derive(Deserialize)]
+    struct Selected {
+        relationship_id: Uuid,
+        withdrawal: Option<Value>,
+    }
+    let links: Vec<Selected> =
+        serde_json::from_value(result["selected_artifact_relationships"].clone())
+            .map_err(json_error)?;
+    let mut statuses: BTreeMap<_, _> = links
+        .into_iter()
+        .map(|link| {
+            (
+                link.relationship_id,
+                if link.withdrawal.is_some() {
+                    RelationshipStatus::Withdrawn
+                } else {
+                    RelationshipStatus::Active
+                },
+            )
+        })
+        .collect();
+    if let Some(value) = result.get("unavailable_artifact_relationship_ids") {
+        let unavailable: Vec<Uuid> = serde_json::from_value(value.clone()).map_err(json_error)?;
+        statuses.extend(
+            unavailable
+                .into_iter()
+                .map(|id| (id, RelationshipStatus::Unavailable)),
+        );
+    }
+    Ok(statuses)
 }
 
 #[derive(Deserialize, PartialEq, Serialize)]
@@ -211,6 +263,21 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
             })
         })
         .collect();
+    let old_links = relationship_statuses(prior)?;
+    let new_links = relationship_statuses(current)?;
+    let link_ids: BTreeSet<_> = old_links.keys().chain(new_links.keys()).copied().collect();
+    let relationship_status_changes = link_ids
+        .into_iter()
+        .filter_map(|relationship_id| {
+            let prior = old_links.get(&relationship_id).copied();
+            let current = new_links.get(&relationship_id).copied();
+            (prior != current).then_some(RelationshipChange {
+                relationship_id,
+                prior,
+                current,
+            })
+        })
+        .collect();
     Ok(Changes {
         origins_added,
         origins_removed,
@@ -218,6 +285,7 @@ pub(super) fn changes(prior: &Value, current: &Value) -> Result<Changes, Workben
         other_active_routes_added: new_routes.difference(&old_routes).copied().collect(),
         other_active_routes_removed: old_routes.difference(&new_routes).copied().collect(),
         witness_review_changes,
+        relationship_status_changes,
     })
 }
 

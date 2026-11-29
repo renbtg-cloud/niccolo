@@ -661,6 +661,12 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
     );
     let backwards = format!("{snapshot_path}/recheck?known_through=2026-11-23");
     assert_eq!(
+        later["changes"]["relationship_status_changes"],
+        json!([{
+            "relationship_id":origin_link,"prior":"ACTIVE","current":"WITHDRAWN",
+        }])
+    );
+    assert_eq!(
         invoke(
             case.router.clone(),
             request("GET", &backwards, &case.token, None)

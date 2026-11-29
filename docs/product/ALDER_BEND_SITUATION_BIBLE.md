@@ -405,3 +405,5 @@ Se a suspensão vigente dependia da ligação retirada, o investigador pode volt
 `GET .../artifact-dependence-review/reconsiderable-suspensions?relationship_id=...` lista as suspensões elegíveis à reavaliação. `via_relationship_id` seleciona a segunda etapa quando a decisão dependia de duas ligações.
 
 Na lista de comparações gravadas, `artifact_relationship_id` localiza as leituras que selecionaram a ligação. Esse filtro inclui a ligação selecionada mesmo quando ela não aparece no caminho devolvido.
+
+As diferenças entre comparações incluem `relationship_status_changes` para ligar o resultado às mudanças de disponibilidade, retirada ou seleção de cada relação.
