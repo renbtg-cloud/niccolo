@@ -11,6 +11,14 @@ pub struct Query {
     after: Option<Uuid>,
     limit: Option<u16>,
     known_through: Option<String>,
+    direction: Option<Direction>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Direction {
+    Subject,
+    Object,
 }
 
 #[derive(Serialize)]
@@ -52,7 +60,8 @@ pub async fn list(
                 r.qualification,r.recorded_by_principal_id,r.recorded_at::text
          FROM niccolo.situation_artifact_relationships r
          WHERE (r.workspace_id,r.situation_id)=($1,$2)
-           AND $3 IN (r.subject_artifact_id,r.object_artifact_id)
+           AND ((r.subject_artifact_id=$3 AND $7::text IS DISTINCT FROM 'object')
+             OR (r.object_artifact_id=$3 AND $7::text IS DISTINCT FROM 'subject'))
            AND ($4::uuid IS NULL OR r.relationship_id > $4)
            AND ($6::text IS NULL OR r.available_on IS NULL OR r.available_on <= $6::text::date)
            AND NOT EXISTS (
@@ -75,6 +84,10 @@ pub async fn list(
     .bind(query.after)
     .bind(i64::from(limit) + 1)
     .bind(query.known_through)
+    .bind(query.direction.map(|direction| match direction {
+        Direction::Subject => "subject",
+        Direction::Object => "object",
+    }))
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

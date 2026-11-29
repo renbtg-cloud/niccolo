@@ -716,6 +716,11 @@ async fn artifact_relationship_catalog_pages_active_assertions_in_both_direction
     link["object_artifact_id"] = json!(subject);
     case.case_request(&format!("artifact-relationships/{second}"), Some(link)).await;
     let catalog = format!("artifacts/{subject}/relationships");
+    for (direction, id) in [("subject", first), ("object", second)] {
+        let page = case.case_request(&format!("{catalog}?direction={direction}"), None).await;
+        assert_eq!(page["records"].as_array().unwrap().len(), 1);
+        assert_eq!(page["records"][0]["relationship_id"], json!(id));
+    }
     let page = case.case_request(&format!("{catalog}?limit=1"), None).await;
     let cursor = page["next_after"].as_str().unwrap();
     assert_eq!(page["records"].as_array().unwrap().len(), 1);
