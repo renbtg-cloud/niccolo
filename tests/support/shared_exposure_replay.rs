@@ -670,6 +670,20 @@ async fn alder_bend_flags_two_identifications_with_one_possible_public_origin() 
         StatusCode::BAD_REQUEST
     );
     let nina_exposure = reviews[1]["exposure_record_id"].as_str().unwrap();
+    let selected = case
+        .case_request(
+            &format!("{snapshots}?artifact_relationship_id={origin_link}"),
+            None,
+        )
+        .await;
+    assert_eq!(selected["records"].as_array().unwrap().len(), 2);
+    let not_selected = case
+        .case_request(
+            &format!("{snapshots}?artifact_relationship_id={wrong_scope}"),
+            None,
+        )
+        .await;
+    assert_eq!(not_selected["records"], json!([]));
     let affected = case
         .case_request(
             &format!("{snapshots}?exposure_record_id={nina_exposure}"),

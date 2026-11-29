@@ -403,3 +403,5 @@ A lista de materiais da Situation apresenta as ligações ativas. A retirada man
 Se a suspensão vigente dependia da ligação retirada, o investigador pode voltar a usar a rota registrando `USE`. A decisão guarda a suspensão anterior e a retirada que mudou sua base.
 
 `GET .../artifact-dependence-review/reconsiderable-suspensions?relationship_id=...` lista as suspensões elegíveis à reavaliação. `via_relationship_id` seleciona a segunda etapa quando a decisão dependia de duas ligações.
+
+Na lista de comparações gravadas, `artifact_relationship_id` localiza as leituras que selecionaram a ligação. Esse filtro inclui a ligação selecionada mesmo quando ela não aparece no caminho devolvido.

@@ -24,6 +24,7 @@ pub struct ListQuery {
     conclusion_object_id: Option<Uuid>,
     source_representation_id: Option<Uuid>,
     exposure_record_id: Option<Uuid>,
+    artifact_relationship_id: Option<Uuid>,
     after: Option<Uuid>,
     limit: Option<u16>,
 }
@@ -271,10 +272,11 @@ pub async fn list(
            AND ($5::uuid IS NULL OR snapshot_id > $5)
            AND ($6::uuid IS NULL OR input->'reviews' @>
                 jsonb_build_array(jsonb_build_object('exposure_record_id',$6::uuid)))
-         ORDER BY snapshot_id LIMIT $7",
+           AND ($7::uuid IS NULL OR input->'artifact_relationship_ids' ? $7::uuid::text)
+         ORDER BY snapshot_id LIMIT $8",
     ).bind(workspace).bind(situation).bind(query.conclusion_object_id)
         .bind(query.source_representation_id).bind(query.after).bind(query.exposure_record_id)
-        .bind(i64::from(limit)+1)
+        .bind(query.artifact_relationship_id).bind(i64::from(limit)+1)
         .fetch_all(&mut *tx).await?;
     tx.commit().await?;
     let mut records: Vec<_> = rows
