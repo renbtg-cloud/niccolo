@@ -88,11 +88,15 @@ async fn load(
            FROM niccolo.situation_artifact_relationships d
            WHERE workspace_id=$1 AND situation_id=$2
              AND relationship_type IN ('CLAIMED_TO_BE_DERIVED_FROM','DERIVED_FROM')
-             AND ($5::bigint IS NULL OR EXISTS (
+             AND (($5::bigint IS NULL AND NOT EXISTS (
+               SELECT 1 FROM niccolo.artifact_relationship_withdrawals w
+               WHERE (w.workspace_id,w.situation_id,w.relationship_id) =
+                     (d.workspace_id,d.situation_id,d.relationship_id)
+             )) OR ($5::bigint IS NOT NULL AND EXISTS (
                SELECT 1 FROM niccolo.situation_revision_artifact_relationships rr
                WHERE (rr.workspace_id,rr.situation_id,rr.revision,rr.relationship_id)=
                      (d.workspace_id,d.situation_id,$5,d.relationship_id)
-             ))
+             )))
          ), dependence AS (
            SELECT d.*, NULL::uuid AS via_relationship_id FROM derivations d
            WHERE ($3::uuid IS NULL OR d.relationship_id=$3) AND $4::uuid IS NULL

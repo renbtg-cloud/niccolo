@@ -197,3 +197,111 @@ async fn relationship_withdrawal_preserves_history_and_requires_its_author() {
         StatusCode::CONFLICT
     );
 }
+
+#[tokio::test]
+async fn withdrawn_shared_provenance_does_not_contribute_to_current_reasoning() {
+    let case = setup_with_focus("Do both summaries corroborate the time independently?").await;
+    let source = case
+        .case_node(
+            "PROPOSITION",
+            "Claire gives the sighting time.",
+            "Attributed interview.",
+        )
+        .await;
+    let source_rep = case
+        .case_source(source, "Claire interview", "Claire", "I saw it at 21:20.")
+        .await;
+    let first = case
+        .case_node(
+            "PROPOSITION",
+            "The officer's report gives 21:20.",
+            "Attributed note.",
+        )
+        .await;
+    let first_rep = case
+        .case_source(first, "Officer note", "Owen", "The time was 21:20.")
+        .await;
+    let second = case
+        .case_node(
+            "PROPOSITION",
+            "The audit report gives 21:20.",
+            "Attributed audit entry.",
+        )
+        .await;
+    let second_rep = case
+        .case_source(second, "Audit report", "Ruth", "The time was 21:20.")
+        .await;
+    let conclusion = case
+        .case_node(
+            "HYPOTHESIS",
+            "The truck passed at 21:20.",
+            "The time is under examination.",
+        )
+        .await;
+    let argument = case
+        .case_argument(conclusion, "Compare attributed routes.")
+        .await;
+    let first_route = case
+        .case_ground(argument, &[first], "Officer report.")
+        .await;
+    case.case_ground(argument, &[second], "Audit report.").await;
+    let artifacts = case.case_request("artifacts", None).await;
+    let artifact_of = |representation| {
+        super::case_row(
+            &artifacts,
+            "representations",
+            "representation_id",
+            representation,
+        )["artifact_id"]
+            .clone()
+    };
+    let links = [Uuid::new_v4(), Uuid::new_v4()];
+    for (link, derived) in links.into_iter().zip([first_rep, second_rep]) {
+        case.case_request(
+            &format!("artifact-relationships/{link}"),
+            Some(json!({
+                "subject_artifact_id":artifact_of(derived),"subject_representation_id":derived,
+                "object_artifact_id":artifact_of(source_rep),"object_representation_id":source_rep,
+                "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM",
+            })),
+        )
+        .await;
+    }
+    let read = |body: &super::Value| {
+        super::case_row(
+            body,
+            "reasoning_diagnostics",
+            "conclusion_object_id",
+            conclusion,
+        )
+        .clone()
+    };
+    let before = read(&case.case_request("epistemic/workbench", None).await);
+    let origin = super::case_row(
+        &before,
+        "shared_artifact_origins",
+        "source_representation_id",
+        source_rep,
+    );
+    assert_eq!(origin["derivations"].as_array().unwrap().len(), 2);
+    case.case_request(
+        &format!("artifact-relationships/{}/withdraw", links[0]),
+        Some(json!({
+            "available_on":"2026-11-26","rationale":"Owen checked a different excerpt.",
+        })),
+    )
+    .await;
+    let after = read(&case.case_request("epistemic/workbench", None).await);
+    assert_eq!(after["shared_artifact_origins"], json!([]));
+    assert_eq!(
+        after["non_suspended_supporting_routes"],
+        before["non_suspended_supporting_routes"]
+    );
+    assert!(
+        after["non_suspended_supporting_routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|route| route["grounding_set_id"] == json!(first_route))
+    );
+}

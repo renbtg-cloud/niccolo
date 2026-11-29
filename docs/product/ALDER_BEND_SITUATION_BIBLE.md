@@ -395,3 +395,5 @@ Se o investigador seleciona o identificador de uma correção que ainda não est
 A lista por trecho troca a versão original pela substituta a partir da data registrada na correção. O replay confere os dois lados do corte.
 
 A retirada ou correção cria uma revisão imutável da Situation. A análise antiga conserva a ligação que recebeu, e a nova revisão leva as relações ativas registradas naquele momento.
+
+O diagnóstico atual de dependência usa as relações ativas. Os diagnósticos refeitos com uma análise congelada continuam usando as ligações daquela revisão.
