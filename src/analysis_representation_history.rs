@@ -15,6 +15,7 @@ pub struct HistoryQuery {
     before: Option<Uuid>,
     grounded: Option<bool>,
     common_origin: Option<bool>,
+    cited: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -124,6 +125,13 @@ pub async fn list(
     if let Some(origin) = query.common_origin {
         sql.push(" AND (cardinality(origin.conclusion_ids)>0)=")
             .push_bind(origin);
+    }
+    if let Some(cited) = query.cited {
+        sql.push(
+            " AND EXISTS (SELECT 1 FROM jsonb_array_elements(ground.routes) r
+                                WHERE jsonb_array_length(r->'cited_claim_ids')>0)=",
+        )
+        .push_bind(cited);
     }
     if let Some((id, time)) = before {
         sql.push(" AND (s.created_at,s.analysis_id)<(")
