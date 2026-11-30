@@ -3367,6 +3367,39 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         final_sighting["artifact_dependence_reviews"],
         after_sighting["artifact_dependence_reviews"]
     );
+
+    let active_preview = case.case_request(&preview_path, None).await;
+    let incoming = json!({
+        "argument_id":note_argument,"grounding_set_id":owen_route,"relationship_id":relationship,
+        "disposition":"SUSPEND","rationale":"Record the review from one investigator session.",
+        "expected_review_sha256":active_preview["review_sha256"],
+        "expected_route_state":active_preview["expected_route_state"]
+    });
+    let first_id = Uuid::new_v4();
+    let second_id = Uuid::new_v4();
+    let first_uri = format!("{base}/{route_use}/{first_id}");
+    let second_uri = format!("{base}/{route_use}/{second_id}");
+    let (first, second) = tokio::join!(
+        invoke(
+            case.router.clone(),
+            request("POST", &first_uri, &case.token, Some(incoming.clone()))
+        ),
+        invoke(
+            case.router.clone(),
+            request("POST", &second_uri, &case.token, Some(incoming.clone()))
+        ),
+    );
+    let mut statuses = [first.0.as_u16(), second.0.as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [201, 409], "{first:?} {second:?}");
+    assert_eq!(
+        case.case_request(&format!("{catalog}?limit=10"), None)
+            .await["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 }
 
 struct DependenceSynthesis {
