@@ -780,6 +780,55 @@ async fn alder_bend_queries_recognizability_by_audience_and_two_dates() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let exact_material = json!({"object_id":photo,"representation_id":photo_source});
+    let undated = Uuid::new_v4();
+    let mut report = create[2].clone();
+    report["effective_from"] = Value::Null;
+    report["effective_through"] = Value::Null;
+    report["encountered_source"] = exact_material;
+    case.case_request(
+        &format!("epistemic/public-prominence/{undated}"),
+        Some(report.clone()),
+    )
+    .await;
+    let corrected = Uuid::new_v4();
+    report["available_on"] = json!("2026-11-22");
+    report["effective_from"] = json!("2026-11-19");
+    report["effective_through"] = json!("2026-11-19");
+    case.case_request(&format!("epistemic/public-prominence/{undated}/correct"),
+        Some(json!({"replacement_record_id":corrected,"rationale":"Mara supplied the date.","replacement":report}))).await;
+    let scope =
+        format!("encountered_object_id={photo}&encountered_representation_id={photo_source}");
+    let before = case
+        .case_request(
+            &format!("{catalog}?known_through=2026-11-21&{scope}&state=active"),
+            None,
+        )
+        .await;
+    assert_eq!(before["records"].as_array().unwrap().len(), 1);
+    assert_eq!(before["records"][0]["record_id"], json!(undated));
+    assert_eq!(before["records"][0]["effective_from"], Value::Null);
+    let historical = case
+        .case_request(
+            &format!("{catalog}?known_through=2026-11-22&{scope}&state=withdrawn"),
+            None,
+        )
+        .await;
+    assert_eq!(historical["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        historical["records"][0]["withdrawal"]["replacement_record_id"],
+        json!(corrected)
+    );
+    let active = case
+        .case_request(
+            &format!("{catalog}?known_through=2026-11-22&{scope}&state=active&on=2026-11-19"),
+            None,
+        )
+        .await;
+    assert_eq!(active["records"].as_array().unwrap().len(), 1);
+    assert_eq!(active["records"][0]["record_id"], json!(corrected));
+    assert_eq!(active["records"][0]["replaces_record_id"], json!(undated));
 }
 
 #[tokio::test]
