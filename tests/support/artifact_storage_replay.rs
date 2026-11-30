@@ -1,4 +1,5 @@
-use super::{Setup, StatusCode, Uuid, invoke, json, request, setup_with_focus};
+use super::{Setup, StatusCode, Uuid, authz, invoke, json, request, setup_with_focus};
+use sqlx::postgres::PgPoolOptions;
 
 async fn storage_case() -> (Setup, Uuid) {
     let case = setup_with_focus("Where can the investigator look for the external document?").await;
@@ -185,4 +186,39 @@ async fn storage_access_revision_preserves_the_declaration_seen_by_an_earlier_an
         assert_eq!(refs[0].access_status, status);
         assert_eq!(refs[0].access_status_basis, "HUMAN_DECLARATION");
     }
+}
+
+#[tokio::test]
+async fn a_second_investigator_can_record_their_access_declaration_with_their_own_attribution() {
+    let (case, artifact) = storage_case().await;
+    let (reference, _) = add_reference(&case, artifact, "AVAILABLE").await;
+    let principal = Uuid::new_v4();
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, principal, case.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let writer = authz::provision_token(&admin, principal, case.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let path = format!(
+        "artifacts/{artifact}/storage-references/{reference}/access-events/{}",
+        Uuid::new_v4()
+    );
+    let uri = uri(&case, &path);
+    let declared = json!({"access_status":"UNVERIFIED"});
+    let send = |token| {
+        invoke(
+            case.router.clone(),
+            request("POST", &uri, token, Some(declared.clone())),
+        )
+    };
+    assert_eq!(send(&reader).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(send(&writer).await.0, StatusCode::CREATED);
+    assert_eq!(send(&case.token).await.0, StatusCode::CONFLICT);
+    let event = case.case_request(&path, None).await;
+    assert_eq!(event["recorded_by"], json!(principal));
+    assert_eq!(event["status_basis"], "HUMAN_DECLARATION");
 }
