@@ -100,6 +100,14 @@ pub(crate) async fn route_use_changes_in(
         .collect())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RouteCoverage {
+    NotRecorded,
+    Complete,
+    Partial,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalysisDelta {
     pub analysis_id: Uuid,
@@ -116,6 +124,7 @@ pub struct AnalysisDelta {
     pub removed_contributions: Vec<RemovedContribution>,
     pub changed_workbench_route_use_count: i64,
     pub workbench_route_use_changes: Vec<RouteUseChange>,
+    pub workbench_route_coverage: RouteCoverage,
     pub newly_recorded_shared_origin_count: usize,
 }
 
@@ -156,8 +165,9 @@ async fn newly_recorded_origins(
     tx: &mut Transaction<'_, Postgres>,
     scope: AnalysisScope,
     current_revision: i64,
+    basis: Option<&Basis>,
 ) -> Result<usize, sqlx::Error> {
-    let Some(frozen) = analysis_workbench_support::read_in(tx, scope).await? else {
+    let Some(frozen) = basis else {
         return Ok(0);
     };
     let cited: BTreeSet<_> = frozen
@@ -176,7 +186,7 @@ async fn newly_recorded_origins(
         current_revision,
     )
     .await?;
-    Ok(new_shared_origin_count(&frozen, current, &cited))
+    Ok(new_shared_origin_count(frozen, current, &cited))
 }
 
 fn new_shared_origin_count(
@@ -301,6 +311,24 @@ pub async fn get(
     )
     .await?;
     let changed_workbench_route_use_count = workbench_route_use_changes.len() as i64;
+    let basis = analysis_workbench_support::read_in(
+        &mut tx,
+        AnalysisScope {
+            workspace,
+            situation,
+            analysis,
+        },
+    )
+    .await?;
+    let workbench_route_coverage = match basis.as_ref() {
+        None => RouteCoverage::NotRecorded,
+        Some(basis)
+            if basis.truncated || basis.routes.iter().any(|route| route.grounds_truncated) =>
+        {
+            RouteCoverage::Partial
+        }
+        Some(_) => RouteCoverage::Complete,
+    };
     let newly_recorded_shared_origin_count = newly_recorded_origins(
         &mut tx,
         AnalysisScope {
@@ -309,6 +337,7 @@ pub async fn get(
             analysis,
         },
         now.revision,
+        basis.as_ref(),
     )
     .await?;
     tx.commit().await?;
@@ -327,6 +356,7 @@ pub async fn get(
         removed_contributions,
         changed_workbench_route_use_count,
         workbench_route_use_changes,
+        workbench_route_coverage,
         newly_recorded_shared_origin_count,
     })
 }

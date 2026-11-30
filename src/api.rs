@@ -2699,6 +2699,7 @@ async fn analysis_delta(
             "removed_source_document_ids":delta.removed_sources,
             "changed_workbench_route_use_count":delta.changed_workbench_route_use_count,
             "workbench_route_use_changes":delta.workbench_route_use_changes,
+            "workbench_route_coverage":delta.workbench_route_coverage,
             "newly_recorded_shared_origin_count":delta.newly_recorded_shared_origin_count,
             "added_contributions":delta.added_contributions.iter().map(|c|json!({
                 "contribution_id":c.id,"author_principal_id":c.author,"kind":c.kind,
