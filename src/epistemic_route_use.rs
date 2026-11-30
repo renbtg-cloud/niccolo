@@ -528,9 +528,16 @@ pub async fn preview_dependence(
     )
     .await?
     .ok_or(WorkbenchError::Invisible)?;
+    let latest_event_id = current_event(&mut tx, workspace, situation, &route).await?;
+    let expected_route_state = latest_event_id.map_or(ExpectedRouteState::NoDecision, |event_id| {
+        ExpectedRouteState::Decision { event_id }
+    });
     tx.commit().await?;
     let review_sha256 = basis_digest(&basis)?;
-    Ok(json!({"route": route, "basis": basis, "review_sha256": review_sha256}))
+    Ok(
+        json!({"route": route, "basis": basis, "review_sha256": review_sha256,
+                "expected_route_state": expected_route_state}),
+    )
 }
 
 fn basis_digest(basis: &Value) -> Result<String, WorkbenchError> {
