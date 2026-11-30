@@ -297,6 +297,33 @@ struct Analysis {
 }
 
 impl Analysis {
+    async fn check_archive(&self, case: &Case) {
+        let input = case
+            .get(&format!(
+                "analysis-snapshots/{}/bff/reasoning-input",
+                self.id
+            ))
+            .await;
+        assert_eq!(input["input_revision"], self.output["input_revision"]);
+        assert_eq!(input["workbench_support"], self.support);
+        let output = case
+            .get(&format!("analysis-snapshots/{}/output", self.id))
+            .await;
+        for key in [
+            "input_revision",
+            "input_fingerprint",
+            "answer_text",
+            "coverage_note",
+            "workbench_support_links",
+        ] {
+            assert_eq!(
+                output[key], self.output[key],
+                "{key} changed for {}",
+                self.id
+            );
+        }
+    }
+
     fn check_route(&self, route: GroundingRouteRef, suspended_by: Option<Uuid>) {
         let row = case_row(
             &self.support,
@@ -1423,7 +1450,47 @@ async fn alder_bend_replays_the_four_round_investigation() {
         )["kind"],
         "INFORMATION_GAP"
     );
-    assert_ne!(crossing.analysis.id, original.id);
+    for archived in [
+        &original,
+        &police_second,
+        &crossing.analysis,
+        &police_after_receipt,
+    ] {
+        archived.check_archive(&police).await;
+    }
+    for archived in [&audit.baseline, &correction.analysis, &audit_final] {
+        archived.check_archive(&audit.case).await;
+    }
+    let audit_delta = audit
+        .case
+        .get(&format!("analysis-snapshots/{}/delta", audit.baseline.id))
+        .await;
+    assert_eq!(audit_delta["changed_workbench_route_use_count"], 3);
+    let audit_revision = audit
+        .case
+        .get(&format!(
+            "analysis-snapshots/{}/reanalysis-revision",
+            audit_final.id
+        ))
+        .await;
+    assert_eq!(
+        audit_revision["prior_analysis_id"],
+        json!(correction.analysis.id)
+    );
+    let changed = &audit_revision["workbench_route_changes"];
+    assert_eq!(
+        changed
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(
+                |route| route["grounding_set_id"] == json!(audit.call_route.grounding_set_id)
+                    && route["prior"]["disposition"] == "USE"
+                    && route["current"]["disposition"] == "SUSPEND"
+            )
+            .count(),
+        1
+    );
     assert_eq!(
         case_row(
             &audit.case.get("epistemic/workbench").await,
