@@ -146,6 +146,11 @@ async fn access_updates_record_an_attributed_declaration_without_replacing_locat
     assert_eq!(next["records"][0]["access_event_id"], json!(initial_event));
     assert_eq!(next["records"][0]["access_status"], "AVAILABLE");
     assert!(next["next_before"].is_null());
+    let denied = case
+        .case_request(&format!("{history}?access_status=ACCESS_DENIED"), None)
+        .await;
+    assert_eq!(denied["records"], latest["records"]);
+    assert!(denied["next_before"].is_null());
     assert_eq!(
         case.case_request(&format!("{history}/{initial_event}"), None)
             .await,
@@ -197,7 +202,7 @@ async fn a_second_investigator_can_record_their_access_declaration_with_their_ow
         .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
         .await
         .unwrap();
-    let reader = authz::provision_token(&admin, principal, case.workspace, true, false, 1)
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), case.workspace, true, false, 1)
         .await
         .unwrap();
     let writer = authz::provision_token(&admin, principal, case.workspace, true, true, 1)

@@ -99,6 +99,7 @@ pub async fn record(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
+    access_status: Option<String>,
     before: Option<Uuid>,
     limit: Option<u16>,
 }
@@ -160,7 +161,12 @@ pub async fn get(pool: &PgPool, scope: Scope, event: Uuid) -> Result<Event, Arti
 
 pub async fn list(pool: &PgPool, scope: Scope, query: Query) -> Result<Page, ArtifactError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit)
+        || query
+            .access_status
+            .as_deref()
+            .is_some_and(|status| !valid_access_status(status))
+    {
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, scope.workspace, true).await?;
@@ -193,6 +199,7 @@ pub async fn list(pool: &PgPool, scope: Scope, query: Query) -> Result<Page, Art
         "SELECT {COLUMNS} FROM niccolo.artifact_storage_access_events
          WHERE (workspace_id,artifact_id,storage_reference_id)=($1,$2,$3)
            AND ($4::bigint IS NULL OR event_no<$4)
+           AND ($6::text IS NULL OR access_status=$6)
          ORDER BY event_no DESC LIMIT $5",
     ))
     .bind(scope.workspace)
@@ -200,6 +207,7 @@ pub async fn list(pool: &PgPool, scope: Scope, query: Query) -> Result<Page, Art
     .bind(scope.reference)
     .bind(before)
     .bind(i64::from(limit) + 1)
+    .bind(query.access_status)
     .fetch_all(&mut *tx)
     .await?
     .into_iter()
