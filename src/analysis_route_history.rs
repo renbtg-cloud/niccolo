@@ -13,6 +13,7 @@ use uuid::Uuid;
 pub struct HistoryQuery {
     limit: Option<u16>,
     before: Option<Uuid>,
+    cited: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -117,6 +118,13 @@ pub async fn list(
         .push_bind(route.argument_id)
         .push(" AND r.grounding_set_id=")
         .push_bind(route.grounding_set_id);
+    if let Some(cited) = query.cited {
+        let citation = json!([route]).to_string();
+        sql.push(" AND COALESCE(o.workbench_support_links @> ")
+            .push_bind(citation)
+            .push("::jsonb,false)=")
+            .push_bind(cited);
+    }
     if let Some((cursor, before)) = before {
         sql.push(" AND (s.created_at,s.analysis_id)<(")
             .push_bind(before)
