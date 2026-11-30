@@ -380,6 +380,13 @@ type StoredReference = (
     Option<String>,
     Uuid,
 );
+struct AccessEventInput<'a> {
+    id: Uuid,
+    status: &'a str,
+    note: Option<&'a str>,
+    recorded_by: Uuid,
+}
+
 type StoredAccessEvent = (String, String, Option<String>, Uuid);
 type StoredRepresentation = (
     Uuid,
@@ -965,48 +972,19 @@ pub async fn record_storage_reference(
             return Err(ArtifactError::Conflict);
         }
     }
-    let event_inserted = sqlx::query(
-        "INSERT INTO niccolo.artifact_storage_access_events
-         (workspace_id,artifact_id,storage_reference_id,access_event_id,access_status,
-          status_basis,note,recorded_by_principal_id)
-         VALUES($1,$2,$3,$4,$5,'HUMAN_DECLARATION',$6,$7)
-         ON CONFLICT(workspace_id,artifact_id,storage_reference_id,access_event_id) DO NOTHING",
+    let event_inserted = record_storage_access_event_in(
+        &mut tx,
+        workspace,
+        artifact,
+        input.storage_reference_id,
+        &AccessEventInput {
+            id: input.access_event_id,
+            status: &input.access_status,
+            note: input.access_note.as_deref(),
+            recorded_by: input.recorded_by,
+        },
     )
-    .bind(workspace)
-    .bind(artifact)
-    .bind(input.storage_reference_id)
-    .bind(input.access_event_id)
-    .bind(&input.access_status)
-    .bind(&input.access_note)
-    .bind(input.recorded_by)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        == 1;
-    if !event_inserted {
-        let stored: Option<StoredAccessEvent> = sqlx::query_as(
-            "SELECT access_status,status_basis,note,recorded_by_principal_id
-             FROM niccolo.artifact_storage_access_events
-             WHERE workspace_id=$1 AND artifact_id=$2 AND storage_reference_id=$3
-               AND access_event_id=$4",
-        )
-        .bind(workspace)
-        .bind(artifact)
-        .bind(input.storage_reference_id)
-        .bind(input.access_event_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        if stored
-            != Some((
-                input.access_status.clone(),
-                "HUMAN_DECLARATION".into(),
-                input.access_note.clone(),
-                input.recorded_by,
-            ))
-        {
-            return Err(ArtifactError::Conflict);
-        }
-    }
+    .await?;
     if inserted || event_inserted {
         checkpoint(
             &mut tx,
@@ -1019,6 +997,58 @@ pub async fn record_storage_reference(
     }
     tx.commit().await?;
     Ok(!inserted && !event_inserted)
+}
+
+async fn record_storage_access_event_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    artifact: Uuid,
+    reference: Uuid,
+    input: &AccessEventInput<'_>,
+) -> Result<bool, ArtifactError> {
+    let inserted = sqlx::query(
+        "INSERT INTO niccolo.artifact_storage_access_events
+         (workspace_id,artifact_id,storage_reference_id,access_event_id,access_status,
+          status_basis,note,recorded_by_principal_id)
+         VALUES($1,$2,$3,$4,$5,'HUMAN_DECLARATION',$6,$7)
+         ON CONFLICT(workspace_id,artifact_id,storage_reference_id,access_event_id) DO NOTHING",
+    )
+    .bind(workspace)
+    .bind(artifact)
+    .bind(reference)
+    .bind(input.id)
+    .bind(input.status)
+    .bind(input.note)
+    .bind(input.recorded_by)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !inserted {
+        let stored: Option<StoredAccessEvent> = sqlx::query_as(
+            "SELECT access_status,status_basis,note,recorded_by_principal_id
+             FROM niccolo.artifact_storage_access_events
+             WHERE workspace_id=$1 AND artifact_id=$2 AND storage_reference_id=$3
+               AND access_event_id=$4",
+        )
+        .bind(workspace)
+        .bind(artifact)
+        .bind(reference)
+        .bind(input.id)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if stored
+            != Some((
+                input.status.to_owned(),
+                "HUMAN_DECLARATION".into(),
+                input.note.map(str::to_owned),
+                input.recorded_by,
+            ))
+        {
+            return Err(ArtifactError::Conflict);
+        }
+    }
+    Ok(inserted)
 }
 
 pub async fn get_representation(
