@@ -799,6 +799,91 @@ async fn distinguish_authorization_from_key_use(audit: &Audit, parent: Uuid) -> 
     analysis
 }
 
+struct PoliceHandoff {
+    original_route: GroundingRouteRef,
+    original_decision: Uuid,
+    approximate_route: GroundingRouteRef,
+}
+
+async fn receive_claires_correction(
+    police: &Case,
+    audit: &Audit,
+    revised: &AuditCorrection,
+    initial_statement: Uuid,
+    early_route: GroundingRouteRef,
+) -> PoliceHandoff {
+    police.expect_missing(&revised.declaration.path()).await;
+    let transfer = police
+        .transfer(
+            &audit.case,
+            revised.declaration,
+            "Owen enters the declaration Ruth forwarded from the audit.",
+        )
+        .await;
+    assert_eq!(
+        transfer["source_situation_id"],
+        json!(audit.case.setup.situation)
+    );
+    assert_eq!(
+        transfer["representation_id"],
+        json!(revised.declaration.representation)
+    );
+    assert_eq!(transfer["artifact_id"], json!(revised.declaration.artifact));
+
+    let passed_on = police
+        .node(
+            "PROPOSITION",
+            "Claire's correction places her estimated sighting around 21:20.",
+            "Ruth forwarded Claire's declaration from the separate audit.",
+        )
+        .await;
+    police
+        .attach(passed_on, revised.declaration.representation)
+        .await;
+    let review = police
+        .supersede(
+            initial_statement,
+            passed_on,
+            "Use the time window reported in Claire's received declaration.",
+        )
+        .await;
+    assert_affected(
+        &police.get("epistemic/workbench").await,
+        review,
+        early_route,
+    );
+    police.expect_missing(&revised.clock_record.path()).await;
+
+    let original_decision = police
+        .decide(
+            early_route,
+            "SUSPEND",
+            None,
+            &[passed_on],
+            "The original 20:00 time attribution no longer supports this timeline route.",
+        )
+        .await;
+    let approx = police
+        .node(
+            "FINDING",
+            "Claire supplies a sighting lead around 21:20.",
+            "The approximate time and sighting share a single witness.",
+        )
+        .await;
+    let approximate_route = police
+        .support(
+            approx,
+            &[passed_on],
+            "One route from one forwarded declaration by Claire.",
+        )
+        .await;
+    PoliceHandoff {
+        original_route: early_route,
+        original_decision,
+        approximate_route,
+    }
+}
+
 const WAVE: &str = "Daniel's gesture was directed to the tow truck driver.";
 
 struct CrossingReview {
@@ -1150,16 +1235,28 @@ async fn alder_bend_replays_the_four_round_investigation() {
 
     let audit = open_audit(&police, police_note).await;
     let correction = correct_the_audit_sighting(&audit, &police).await;
-    assert_ne!(
-        correction.declaration.representation,
-        correction.clock_record.representation
-    );
     let crossing = review_ninas_statement(&police, police_second.id).await;
     crossing.analysis.check_route(early_route, None);
     let audit_final = interpret_dispatch_field(&audit, &correction).await;
     let audited_keys = distinguish_authorization_from_key_use(&audit, audit_final.id).await;
     audited_keys.check_route(audit.billed_route, None);
-    assert_ne!(audit_final.id, audit.baseline.id);
+    let received =
+        receive_claires_correction(&police, &audit, &correction, police_sighting, early_route)
+            .await;
+    let police_after_receipt = police.analyze(Some(crossing.analysis.id)).await;
+    police_after_receipt.check_route(received.original_route, Some(received.original_decision));
+    police_after_receipt.check_route(received.approximate_route, None);
+    let archive = police
+        .get(&format!(
+            "{}/analysis-history",
+            correction.declaration.path()
+        ))
+        .await;
+    assert_eq!(archive["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        archive["records"][0]["analysis_id"],
+        json!(police_after_receipt.id)
+    );
     assert_ne!(crossing.analysis.id, original.id);
     assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
     assert_ne!(mare, Uuid::nil());
