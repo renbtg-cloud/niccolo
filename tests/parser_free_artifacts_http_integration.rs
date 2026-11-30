@@ -2054,6 +2054,59 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
         .await;
         assert_eq!(status, expected, "{result}");
     }
+    let testimony_artifact = case_row(
+        &before,
+        "artifact_provenance",
+        "representation_id",
+        interview,
+    )["artifact_id"]
+        .as_str()
+        .unwrap();
+    let testimony_history =
+        format!("artifacts/{testimony_artifact}/representations/{interview}/analysis-history");
+    let cited_passage = case
+        .case_request(
+            &format!("{testimony_history}?grounded=true&cited=true"),
+            None,
+        )
+        .await;
+    assert_eq!(cited_passage["records"].as_array().unwrap().len(), 2);
+    let cited_analysis = case_row(&cited_passage, "records", "analysis_id", first_analysis);
+    assert_eq!(cited_analysis["has_published_output"], true);
+    let from_hat = case_row(
+        cited_analysis,
+        "ground_routes",
+        "grounding_set_id",
+        hat_route,
+    );
+    assert_eq!(
+        from_hat,
+        &json!({
+            "argument_id":identity_argument,"grounding_set_id":hat_route,
+            "conclusion_object_id":hypothesis,"ground_object_ids":[hat],"cited_claim_ids":[cited_hat["claim_id"]]
+        })
+    );
+    let revised_analysis = case_row(&cited_passage, "records", "analysis_id", second_analysis);
+    let still_cited = case_row(
+        &revised_output,
+        "workbench_support_links",
+        "grounding_set_id",
+        passage_route,
+    );
+    assert_eq!(
+        revised_analysis["ground_routes"],
+        json!([{
+            "argument_id":passage_argument,"grounding_set_id":passage_route,
+            "conclusion_object_id":passage,"ground_object_ids":[truck],"cited_claim_ids":[still_cited["claim_id"]]
+        }])
+    );
+    let ungrounded = case
+        .case_request(
+            &format!("{testimony_history}?cited=false&grounded=false"),
+            None,
+        )
+        .await;
+    assert_eq!(ungrounded["records"], json!([]));
     let archived_difference = format!("analysis-snapshots/{second_analysis}/reanalysis-revision");
     let archived = case.case_request(&archived_difference, None).await;
     assert_eq!(
