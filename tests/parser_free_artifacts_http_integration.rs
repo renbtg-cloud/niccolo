@@ -2972,6 +2972,33 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    let preview_path = format!(
+        "epistemic/artifact-dependence-review/route-use-preview?relationship_id={relationship}&argument_id={note_argument}&grounding_set_id={owen_route}"
+    );
+    let preview = case.case_request(&preview_path, None).await;
+    assert_eq!(preview["basis"]["review"], *review);
+    assert_eq!(preview["allowed_dispositions"], json!(["USE", "SUSPEND"]));
+    assert_eq!(
+        preview["expected_route_state"],
+        json!({"state":"NO_DECISION"})
+    );
+    let mut stale_basis = body.clone();
+    stale_basis["expected_review_sha256"] = json!("0".repeat(64));
+    let (status, result) = invoke(
+        case.router.clone(),
+        request("POST", &uri, &case.token, Some(stale_basis)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("artifact dependence review changed")
+    );
+    let mut body = body;
+    body["expected_review_sha256"] = preview["review_sha256"].clone();
+    body["expected_route_state"] = preview["expected_route_state"].clone();
     let saved = case
         .case_request(&format!("{route_use}/{suspension}"), Some(body.clone()))
         .await;
@@ -3145,6 +3172,13 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
     let mut restore = body;
     restore["disposition"] = json!("USE");
     restore["rationale"] = json!("Revisit the note as a qualified secondary lead.");
+    let preview_after = case.case_request(&preview_path, None).await;
+    restore["expected_review_sha256"] = preview_after["review_sha256"].clone();
+    restore["expected_route_state"] = preview_after["expected_route_state"].clone();
+    assert_eq!(
+        restore["expected_route_state"],
+        json!({"state":"DECISION","event_id":suspension})
+    );
     let restored = case
         .case_request(&format!("{route_use}/{restored_id}"), Some(restore))
         .await;
