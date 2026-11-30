@@ -99,3 +99,33 @@ async fn storage_reference_discovery_pages_the_artifacts_declared_locations() {
         json!(ids[1])
     );
 }
+
+#[tokio::test]
+async fn access_updates_record_an_attributed_declaration_without_replacing_location_metadata() {
+    let (case, artifact) = storage_case().await;
+    let (reference, _) = add_reference(&case, artifact, "AVAILABLE").await;
+    let location = format!("artifacts/{artifact}/storage-references/{reference}");
+    let prior = case.case_request(&location, None).await;
+    let event = Uuid::new_v4();
+    let path = uri(&case, &format!("{location}/access-events/{event}"));
+    let send = |status| {
+        invoke(
+            case.router.clone(),
+            request(
+                "POST",
+                &path,
+                &case.token,
+                Some(json!({
+                    "access_status":status,"note":"The archive administrator reported an access change."
+                })),
+            ),
+        )
+    };
+    assert_eq!(send("ACCESS_DENIED").await.0, StatusCode::CREATED);
+    assert_eq!(send("ACCESS_DENIED").await.0, StatusCode::OK);
+    assert_eq!(send("AVAILABLE").await.0, StatusCode::CONFLICT);
+    let current = case.case_request(&location, None).await;
+    assert_eq!(current["locator"], prior["locator"]);
+    assert_eq!(current["access_status"], "ACCESS_DENIED");
+    assert_eq!(current["access_status_basis"], "HUMAN_DECLARATION");
+}

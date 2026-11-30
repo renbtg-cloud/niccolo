@@ -541,6 +541,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(get_artifact_storage_reference).post(record_artifact_storage_reference),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/storage-references/{reference}/access-events/{event}",
+            post(record_artifact_storage_access),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/representations",
             get(list_artifact_representations),
         )
@@ -1198,6 +1202,36 @@ async fn get_artifact_storage_reference(
         artifacts::get_storage_reference(&state.pool, workspace, situation, artifact, reference)
             .await?;
     Ok(no_store(json!(reference), StatusCode::OK))
+}
+
+async fn record_artifact_storage_access(
+    State(state): State<AppState>,
+    Path((workspace, situation, artifact, reference, event)): Path<(Uuid, Uuid, Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<artifacts::storage_access::Input>,
+) -> Result<Response, ApiError> {
+    let actor = guard(&state, &headers, workspace, Capability::Write).await?;
+    let created = artifacts::storage_access::record(
+        &state.pool,
+        artifacts::storage_access::Scope {
+            workspace,
+            situation,
+            artifact,
+            reference,
+        },
+        event,
+        actor,
+        input,
+    )
+    .await?;
+    Ok(no_store(
+        json!({"access_event_id":event,"replayed":!created,"locator_was_dereferenced":false}),
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+    ))
 }
 
 async fn record_artifact_storage_reference(

@@ -15,6 +15,8 @@ pub mod relationship_history;
 pub mod representation_catalog;
 #[path = "artifact_representation_transfer.rs"]
 pub mod representation_transfer;
+#[path = "artifact_storage_access.rs"]
+pub mod storage_access;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtifactError {
