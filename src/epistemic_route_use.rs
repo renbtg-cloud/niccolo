@@ -145,6 +145,7 @@ pub async fn get(
 #[serde(deny_unknown_fields)]
 pub struct ListQuery {
     pub limit: Option<u16>,
+    pub before: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -167,16 +168,33 @@ pub async fn list(
     if !situation_visible(&mut tx, workspace, situation).await? {
         return Err(WorkbenchError::Invisible);
     }
+    let before = if let Some(before) = query.before {
+        Some(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT event_no FROM niccolo.epistemic_route_use_decisions
+             WHERE workspace_id=$1 AND situation_id=$2 AND event_id=$3",
+            )
+            .bind(workspace)
+            .bind(situation)
+            .bind(before)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(WorkbenchError::Invisible)?,
+        )
+    } else {
+        None
+    };
     let rows: Vec<StoredRouteDecisionRow> = sqlx::query_as(
         "SELECT event_id, argument_id, grounding_set_id, disposition, rationale, recorded_by,
                 recorded_at::text, basis::text
          FROM niccolo.epistemic_route_use_decisions
-         WHERE workspace_id=$1 AND situation_id=$2
+         WHERE workspace_id=$1 AND situation_id=$2 AND ($4::bigint IS NULL OR event_no < $4)
          ORDER BY event_no DESC LIMIT $3",
     )
     .bind(workspace)
     .bind(situation)
     .bind(i64::from(limit) + 1)
+    .bind(before)
     .fetch_all(&mut *tx)
     .await?;
     let mut records = rows
