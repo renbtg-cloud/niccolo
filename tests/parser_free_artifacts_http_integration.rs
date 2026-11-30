@@ -2025,6 +2025,35 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
         )
         .await;
     assert_eq!(missing_decision["records"], json!([]));
+    for (case_prefix, suffix, expected) in [
+        (base.clone(), "?limit=101".into(), StatusCode::BAD_REQUEST),
+        (
+            base.clone(),
+            format!("?before={}", Uuid::new_v4()),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            format!(
+                "/v1/workspaces/{}/situations/{}",
+                case.workspace,
+                Uuid::new_v4()
+            ),
+            String::new(),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let (status, result) = invoke(
+            case.router.clone(),
+            request(
+                "GET",
+                &format!("{case_prefix}/{history_path}{suffix}"),
+                &case.token,
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(status, expected, "{result}");
+    }
     let (status, invalid_operation, invalid) = alder_analysis(
         &case,
         &base,
