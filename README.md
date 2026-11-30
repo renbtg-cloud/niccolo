@@ -39,6 +39,8 @@ The same pattern applies to research, interpersonal communication, decision prep
 
 For a detailed example of Niccolò reasoning about humans under conflicting incentives, uncertain provenance, distrusted operators, politically sensitive context, and a consequential decision, see **[The Aurelius & Finch Bonus Review](docs/product/USE_CASE_LAW_FIRM_BONUS_REVIEW.md)** or the **[PDF edition](docs/product/USE_CASE_LAW_FIRM_BONUS_REVIEW.pdf)**.
 
+The four-round [Alder Bend acceptance replay](docs/product/ALDER_BEND_SITUATION_BIBLE.md#replay-contínuo-da-primeira-parte) follows a disappearance inquiry and a parallel audit through corrections, an explicit handoff, and a human decision review.
+
 ## Using the product
 
 The intended experience is organized around a Situation, rather than a single isolated prompt:

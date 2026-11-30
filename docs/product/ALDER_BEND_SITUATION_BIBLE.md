@@ -386,7 +386,28 @@ A entrada congelada da reanálise informa quantas representações atribuídas d
 
 O ZIP da análise publicada inclui `data/workbench_support.json` quando há citações do Workbench, origens comuns ou truncamento dessas origens. O arquivo contém os identificadores das citações e as origens congeladas da análise selecionada. O ZIP e o repasse sinalizam quando limites sobre rotas, fundamentos ou vínculos impedem uma inspeção completa das origens. O replay verifica o conteúdo e o SHA-256 registrado no pacote.
 
-## Material para desenvolver
+## Replay contínuo da primeira parte
+
+O [replay de aceitação](../../tests/support/alder_bend_acceptance.rs) executa as quatro rodadas pela API com PostgreSQL e credenciais restritas. As duas investigações mantêm suas próprias análises. O teste avança de uma rodada à seguinte com os materiais e decisões registrados em cada etapa.
+
+| Rodada | O que o replay verifica |
+| --- | --- |
+| Desaparecimento | Os relatos sobre a presença do guincho e sobre o motorista sustentam rotas separadas. A matéria remete à observação de Mae pelo relatório de Owen. Jules fornece seu próprio relato sobre o veículo. |
+| Auditoria | O horário do avistamento e o significado da coluna do chamado são bases separadas para a aparente incompatibilidade das 20h00. A fatura estabelece o que foi cobrado. |
+| Correções | A declaração de Claire entra primeiro na auditoria. O registro da ligação ancora a estimativa. Owen suspende as rotas de Nina e restabelece só a travessia depois de verificar sua posição. O relato de Jules sobre a travessia continua disponível nos dois momentos. |
+| Revisão de sexta-feira | A definição da coluna retira a outra base da incompatibilidade. O repasse explícito leva a declaração de Claire a Owen. A ordem lógica da exposição sinaliza a rota do boné, e a correção de Leon afeta a outra rota de identificação. A travessia e os relatos sobre o veículo conservam apoio. |
+
+O fechamento preserva as dúvidas sobre o paradeiro de Daniel, a identidade do motorista, o uso das chaves por Caleb e a execução da remoção faturada. Ruth registra uma escolha para a revisão de sexta-feira e as condições que poderiam levá-la a reconsiderar. O replay volta às análises anteriores e recupera as bases congeladas e as citações publicadas de cada uma.
+
+O modelo de teste lê o pacote de síntese e projeta as rotas autorizadas naquela análise. O replay verifica integração, escopo de acesso, decisões humanas, disponibilidade e histórico de evidência. Os replays focados de Alder Bend cobrem casos específicos, como contradições de ordem e correções de vínculos.
+
+Com o banco descartável preparado conforme o [guia de execução](../../README.md#2-prepare-postgresql), execute:
+
+```bash
+cargo test --locked --offline --features pg-integration   --test parser_free_artifacts_http_integration alder_bend
+```
+
+## Material para ampliar o cenário
 
 Amplie o dossiê quando um novo registro criar uma condição de teste relevante. As 30 a 40 peças são uma estimativa, sem valor de meta. As primeiras seriam a nota da central, o depoimento original de Mae, a matéria e sua foto de arquivo, as primeiras mensagens da turma, as entrevistas de Leon e Mara, as duas entrevistas de Jules, as duas versões da declaração de Claire, o extrato de cobrança, o histórico da ordem, o depoimento de Eli, a declaração de Frank sobre as chaves, as versões de Nina, o registro da posição do carro de Sam e a decisão de Owen em suas duas versões. O anexo sobre a cheia pode juntar a matéria daquela época, a agenda de Ruth e as lembranças distintas de Mae e Theo.
 
