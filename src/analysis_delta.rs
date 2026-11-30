@@ -38,6 +38,8 @@ pub struct RouteUseChange {
     pub route: GroundingRouteRef,
     pub frozen_disposition: RouteDisposition,
     pub current_disposition: RouteDisposition,
+    pub frozen_suspension_event_id: Option<Uuid>,
+    pub current_decision_event_id: Option<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -57,14 +59,14 @@ pub(crate) async fn route_use_changes_in(
     tx: &mut Transaction<'_, Postgres>,
     scope: AnalysisScope,
 ) -> Result<Vec<RouteUseChange>, sqlx::Error> {
-    let changes: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT r.argument_id,r.grounding_set_id,r.suspended_by_decision_id IS NOT NULL,
-                COALESCE(latest.disposition='SUSPEND',false)
+    let changes: Vec<(Uuid, Uuid, Option<Uuid>, bool, Option<Uuid>)> = sqlx::query_as(
+        "SELECT r.argument_id,r.grounding_set_id,r.suspended_by_decision_id,
+                COALESCE(latest.disposition='SUSPEND',false),latest.event_id
          FROM niccolo.situation_analysis_snapshots s
          CROSS JOIN LATERAL jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
            argument_id uuid,grounding_set_id uuid,suspended_by_decision_id uuid,grounds_truncated boolean)
          LEFT JOIN LATERAL (
-           SELECT disposition FROM niccolo.epistemic_route_use_decisions d
+           SELECT event_id,disposition FROM niccolo.epistemic_route_use_decisions d
            WHERE (d.workspace_id,d.situation_id,d.argument_id,d.grounding_set_id)=
                  (s.workspace_id,s.situation_id,r.argument_id,r.grounding_set_id)
            ORDER BY event_no DESC LIMIT 1
@@ -79,12 +81,14 @@ pub(crate) async fn route_use_changes_in(
     Ok(changes
         .into_iter()
         .map(
-            |(argument_id, grounding_set_id, frozen, current)| RouteUseChange {
+            |(argument_id, grounding_set_id, frozen, current, decision)| RouteUseChange {
                 route: GroundingRouteRef {
                     argument_id,
                     grounding_set_id,
                 },
-                frozen_disposition: RouteDisposition::from_suspension(frozen),
+                frozen_disposition: RouteDisposition::from_suspension(frozen.is_some()),
+                frozen_suspension_event_id: frozen,
+                current_decision_event_id: decision,
                 current_disposition: RouteDisposition::from_suspension(current),
             },
         )
