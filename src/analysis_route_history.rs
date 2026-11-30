@@ -12,12 +12,14 @@ use uuid::Uuid;
 #[serde(deny_unknown_fields)]
 pub struct HistoryQuery {
     limit: Option<u16>,
+    before: Option<Uuid>,
 }
 
 #[derive(Serialize)]
 pub struct HistoryPage {
     pub route: GroundingRouteRef,
     pub records: Vec<HistoryEntry>,
+    pub next_before: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +61,23 @@ pub async fn list(
     if !visible {
         return Err(WorkbenchError::Invisible);
     }
+    let before = if let Some(cursor) = query.before {
+        Some((
+            cursor,
+            sqlx::query_scalar::<_, String>(
+                "SELECT created_at::text FROM niccolo.situation_analysis_snapshots
+             WHERE (workspace_id,situation_id,analysis_id)=($1,$2,$3)",
+            )
+            .bind(workspace)
+            .bind(situation)
+            .bind(cursor)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(WorkbenchError::Invisible)?,
+        ))
+    } else {
+        None
+    };
     let key = json!({"routes":[route]}).to_string();
     let mut sql = QueryBuilder::<Postgres>::new(
         "SELECT s.analysis_id,s.input_revision,s.created_at::text,r.suspended_by_decision_id
@@ -77,12 +96,25 @@ pub async fn list(
         .push_bind(route.argument_id)
         .push(" AND r.grounding_set_id=")
         .push_bind(route.grounding_set_id);
+    if let Some((cursor, before)) = before {
+        sql.push(" AND (s.created_at,s.analysis_id)<(")
+            .push_bind(before)
+            .push("::timestamptz,")
+            .push_bind(cursor)
+            .push(")");
+    }
     sql.push(" ORDER BY s.created_at DESC,s.analysis_id DESC LIMIT ")
-        .push_bind(i64::from(limit));
-    let rows = sql
+        .push_bind(i64::from(limit) + 1);
+    let mut rows = sql
         .build_query_as::<HistoryRow>()
         .fetch_all(&mut *tx)
         .await?;
+    let next_before = if rows.len() > usize::from(limit) {
+        rows.pop();
+        rows.last().map(|row| row.0)
+    } else {
+        None
+    };
     tx.commit().await?;
     let records = rows
         .into_iter()
@@ -99,5 +131,9 @@ pub async fn list(
             },
         )
         .collect();
-    Ok(HistoryPage { route, records })
+    Ok(HistoryPage {
+        route,
+        records,
+        next_before,
+    })
 }
