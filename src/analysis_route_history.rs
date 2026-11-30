@@ -15,6 +15,7 @@ pub struct HistoryQuery {
     before: Option<Uuid>,
     cited: Option<bool>,
     suspended: Option<bool>,
+    decision_event_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -129,6 +130,10 @@ pub async fn list(
     if let Some(suspended) = query.suspended {
         sql.push(" AND (r.suspended_by_decision_id IS NOT NULL)=")
             .push_bind(suspended);
+    }
+    if let Some(decision) = query.decision_event_id {
+        sql.push(" AND COALESCE(r.suspended_by_decision_id,r.use_decision_id)=")
+            .push_bind(decision);
     }
     if let Some((cursor, before)) = before {
         sql.push(" AND (s.created_at,s.analysis_id)<(")
