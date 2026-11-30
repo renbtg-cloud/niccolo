@@ -3170,6 +3170,24 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         final_snapshot["route_use_history"],
         json!([decision, restored["decision"]])
     );
+    let first = case.case_request(&format!("{catalog}?limit=1"), None).await;
+    assert_eq!(first["records"], json!([restored["decision"]]));
+    assert_eq!(first["next_before"], json!(restored_id));
+    let second = case
+        .case_request(&format!("{catalog}?limit=1&before={restored_id}"), None)
+        .await;
+    assert_eq!(second["records"], json!([decision]));
+    assert_eq!(second["next_before"], Value::Null);
+    let oldest = case
+        .case_request(&format!("{catalog}/{suspension}"), None)
+        .await;
+    assert_eq!(&oldest["decision"], decision);
+    assert_eq!(oldest["next_event_id"], json!(restored_id));
+    let latest = case
+        .case_request(&format!("{catalog}/{restored_id}"), None)
+        .await;
+    assert_eq!(latest["previous_event_id"], json!(suspension));
+    assert_eq!(latest["next_event_id"], Value::Null);
     assert_eq!(final_sighting["non_suspended_supporting_routes"], *active);
     assert_eq!(
         final_sighting["artifact_dependence_reviews"],
