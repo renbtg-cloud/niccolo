@@ -102,6 +102,39 @@ pub struct Route {
     pub use_decision_id: Option<Uuid>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RouteDisposition {
+    Use,
+    Suspend,
+}
+
+impl RouteDisposition {
+    pub(crate) fn from_suspension(suspended: bool) -> Self {
+        if suspended { Self::Suspend } else { Self::Use }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RouteCoverage {
+    NotRecorded,
+    Complete,
+    Partial,
+}
+
+pub(crate) fn route_coverage(basis: Option<&Basis>) -> RouteCoverage {
+    match basis {
+        None => RouteCoverage::NotRecorded,
+        Some(basis)
+            if basis.truncated || basis.routes.iter().any(|route| route.grounds_truncated) =>
+        {
+            RouteCoverage::Partial
+        }
+        Some(_) => RouteCoverage::Complete,
+    }
+}
+
 impl Route {
     fn provenance_was_limited(&self) -> bool {
         self.suspended_by_decision_id.is_none()

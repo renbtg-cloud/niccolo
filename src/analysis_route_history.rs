@@ -1,6 +1,6 @@
 //! Locate frozen analyses that recorded a particular authored support route.
 use crate::{
-    analysis_delta::RouteDisposition,
+    analysis_workbench_support::RouteDisposition,
     epistemic_workbench::{GroundingRouteRef, WorkbenchError, scoped},
 };
 use serde::{Deserialize, Serialize};
@@ -175,11 +175,7 @@ pub async fn list(
                 grounds_truncated,
                 has_published_output,
                 cited_claim_ids,
-                disposition: if suspension.is_some() {
-                    RouteDisposition::Suspend
-                } else {
-                    RouteDisposition::Use
-                },
+                disposition: RouteDisposition::from_suspension(suspension.is_some()),
             },
         )
         .collect();

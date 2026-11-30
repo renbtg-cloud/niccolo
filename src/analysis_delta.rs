@@ -3,7 +3,9 @@
 use crate::epistemic_workbench::GroundingRouteRef;
 use crate::{
     analysis_structure::AnalysisScope,
-    analysis_workbench_support::{self, Basis, FrozenSharedOrigin},
+    analysis_workbench_support::{
+        self, Basis, FrozenSharedOrigin, RouteCoverage, RouteDisposition,
+    },
     situation_store,
 };
 use serde::Serialize;
@@ -43,19 +45,6 @@ pub struct RouteUseChange {
     pub frozen_use_event_id: Option<Uuid>,
     pub current_decision_event_id: Option<Uuid>,
     pub cited_claim_ids: Vec<Uuid>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RouteDisposition {
-    Use,
-    Suspend,
-}
-
-impl RouteDisposition {
-    fn from_suspension(suspended: bool) -> Self {
-        if suspended { Self::Suspend } else { Self::Use }
-    }
 }
 
 type RouteUseChangeRow = (
@@ -129,14 +118,6 @@ pub(crate) async fn route_use_changes_in(
             },
         )
         .collect())
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RouteCoverage {
-    NotRecorded,
-    Complete,
-    Partial,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -371,15 +352,7 @@ pub async fn get(
         },
     )
     .await?;
-    let workbench_route_coverage = match basis.as_ref() {
-        None => RouteCoverage::NotRecorded,
-        Some(basis)
-            if basis.truncated || basis.routes.iter().any(|route| route.grounds_truncated) =>
-        {
-            RouteCoverage::Partial
-        }
-        Some(_) => RouteCoverage::Complete,
-    };
+    let workbench_route_coverage = analysis_workbench_support::route_coverage(basis.as_ref());
     let (newly_recorded_shared_origins, shared_origin_comparison_is_partial) =
         newly_recorded_origins(
             &mut tx,
