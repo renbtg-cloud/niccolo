@@ -41,6 +41,7 @@ pub struct RouteUseChange {
     pub current_disposition: RouteDisposition,
     pub frozen_suspension_event_id: Option<Uuid>,
     pub current_decision_event_id: Option<Uuid>,
+    pub cited_claim_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -60,10 +61,17 @@ pub(crate) async fn route_use_changes_in(
     tx: &mut Transaction<'_, Postgres>,
     scope: AnalysisScope,
 ) -> Result<Vec<RouteUseChange>, sqlx::Error> {
-    let changes: Vec<(Uuid, Uuid, Uuid, Option<Uuid>, bool, Option<Uuid>)> = sqlx::query_as(
+    let changes: Vec<(Uuid, Uuid, Uuid, Option<Uuid>, bool, Option<Uuid>, Vec<Uuid>)> = sqlx::query_as(
         "SELECT r.argument_id,r.grounding_set_id,r.conclusion_object_id,r.suspended_by_decision_id,
-                COALESCE(latest.disposition='SUSPEND',false),latest.event_id
+                COALESCE(latest.disposition='SUSPEND',false),latest.event_id,
+                ARRAY(SELECT DISTINCT link.claim_id
+                      FROM jsonb_to_recordset(output.workbench_support_links)
+                        AS link(claim_id uuid, argument_id uuid, grounding_set_id uuid)
+                      WHERE (link.argument_id,link.grounding_set_id)=(r.argument_id,r.grounding_set_id)
+                      ORDER BY link.claim_id)
          FROM niccolo.situation_analysis_snapshots s
+         LEFT JOIN niccolo.situation_analysis_outputs output
+           USING (workspace_id,situation_id,analysis_id)
          CROSS JOIN LATERAL jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
            argument_id uuid,grounding_set_id uuid,conclusion_object_id uuid,
            suspended_by_decision_id uuid,grounds_truncated boolean)
@@ -83,7 +91,15 @@ pub(crate) async fn route_use_changes_in(
     Ok(changes
         .into_iter()
         .map(
-            |(argument_id, grounding_set_id, conclusion_object_id, frozen, current, decision)| {
+            |(
+                argument_id,
+                grounding_set_id,
+                conclusion_object_id,
+                frozen,
+                current,
+                decision,
+                cited_claim_ids,
+            )| {
                 RouteUseChange {
                     route: GroundingRouteRef {
                         argument_id,
@@ -93,6 +109,7 @@ pub(crate) async fn route_use_changes_in(
                     conclusion_object_id,
                     frozen_suspension_event_id: frozen,
                     current_decision_event_id: decision,
+                    cited_claim_ids,
                     current_disposition: RouteDisposition::from_suspension(current),
                 }
             },
