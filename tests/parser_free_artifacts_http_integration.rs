@@ -1851,6 +1851,25 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
     assert_eq!(suspended["basis"]["result"], preview);
     assert_eq!(suspended["recorded_by"], kept["decision"]["recorded_by"]);
     assert!(!suspended["recorded_at"].as_str().unwrap().is_empty());
+    let first_delta = format!("analysis-snapshots/{first_analysis}/delta");
+    let revision_delta = case.case_request(&first_delta, None).await;
+    let cited_hat = case_row(
+        &original_output,
+        "workbench_support_links",
+        "grounding_set_id",
+        hat_route,
+    );
+    assert_eq!(revision_delta["workbench_route_coverage"], "COMPLETE");
+    assert_eq!(revision_delta["changed_workbench_route_use_count"], 1);
+    assert_eq!(
+        revision_delta["workbench_route_use_changes"],
+        json!([{
+            "argument_id":identity_argument, "grounding_set_id":hat_route,"conclusion_object_id":hypothesis,
+            "frozen_disposition":"USE","current_disposition":"SUSPEND",
+            "frozen_suspension_event_id":null,"frozen_use_event_id":keep_id,
+            "current_decision_event_id":suspend_id,"cited_claim_ids":[cited_hat["claim_id"]]
+        }])
+    );
     let after = case.case_request("epistemic/workbench", None).await;
     let prior_hypothesis = case_row(
         &before,
