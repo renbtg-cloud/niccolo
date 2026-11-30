@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub mod relationship_catalog;
 #[path = "artifact_relationship_history.rs"]
 pub mod relationship_history;
+#[path = "artifact_representation_catalog.rs"]
+pub mod representation_catalog;
 #[path = "artifact_representation_transfer.rs"]
 pub mod representation_transfer;
 

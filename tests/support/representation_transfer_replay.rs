@@ -241,6 +241,14 @@ async fn exact_representation_returns_the_supplied_content_only_under_its_artifa
         representation_input()["producer_label"]
     );
     assert_eq!(item["artifact_was_parsed"], false);
+    let catalog = case
+        .case_request(&format!("artifacts/{artifact}/representations"), None)
+        .await;
+    assert_eq!(catalog["records"].as_array().unwrap().len(), 1);
+    let summary = &catalog["records"][0];
+    assert_eq!(summary["representation_id"], json!(representation));
+    assert_eq!(summary["scope_locator"], item["scope_locator"]);
+    assert!(summary.get("content").is_none());
     let bad = format!(
         "artifacts/{}/representations/{representation}",
         Uuid::new_v4()
