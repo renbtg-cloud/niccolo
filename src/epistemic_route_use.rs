@@ -148,6 +148,7 @@ pub struct ListQuery {
     pub before: Option<Uuid>,
     pub argument_id: Option<Uuid>,
     pub grounding_set_id: Option<Uuid>,
+    pub disposition: Option<Disposition>,
 }
 
 #[derive(Serialize)]
@@ -183,6 +184,7 @@ pub async fn list(
             .bind(before)
             .bind(query.argument_id)
             .bind(query.grounding_set_id)
+            .bind(query.disposition.map(Disposition::db_value))
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(WorkbenchError::Invisible)?,
@@ -197,6 +199,7 @@ pub async fn list(
          WHERE workspace_id=$1 AND situation_id=$2 AND ($4::bigint IS NULL OR event_no < $4)
            AND ($5::uuid IS NULL OR argument_id=$5)
            AND ($6::uuid IS NULL OR grounding_set_id=$6)
+           AND ($7::text IS NULL OR disposition=$7)
          ORDER BY event_no DESC LIMIT $3",
     )
     .bind(workspace)
