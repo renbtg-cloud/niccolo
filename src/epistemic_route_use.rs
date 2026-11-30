@@ -216,6 +216,7 @@ impl BasisKind {
 pub struct ListQuery {
     pub limit: Option<u16>,
     pub before: Option<Uuid>,
+    pub as_of_event_id: Option<Uuid>,
     pub argument_id: Option<Uuid>,
     pub grounding_set_id: Option<Uuid>,
     pub disposition: Option<Disposition>,
@@ -229,6 +230,28 @@ pub struct ListQuery {
 pub struct DecisionPage {
     records: Vec<Decision>,
     next_before: Option<Uuid>,
+}
+
+async fn event_number(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    event: Option<Uuid>,
+) -> Result<Option<i64>, WorkbenchError> {
+    let Some(event) = event else {
+        return Ok(None);
+    };
+    let number = sqlx::query_scalar(
+        "SELECT event_no FROM niccolo.epistemic_route_use_decisions
+         WHERE workspace_id=$1 AND situation_id=$2 AND event_id=$3",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(event)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(WorkbenchError::Invisible)?;
+    Ok(Some(number))
 }
 
 pub async fn list(
@@ -247,32 +270,20 @@ pub async fn list(
     if !situation_visible(&mut tx, workspace, situation).await? {
         return Err(WorkbenchError::Invisible);
     }
-    let before = if let Some(before) = query.before {
-        Some(
-            sqlx::query_scalar::<_, i64>(
-                "SELECT event_no FROM niccolo.epistemic_route_use_decisions
-             WHERE workspace_id=$1 AND situation_id=$2 AND event_id=$3",
-            )
-            .bind(workspace)
-            .bind(situation)
-            .bind(before)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(WorkbenchError::Invisible)?,
-        )
-    } else {
-        None
-    };
+    let before = event_number(&mut tx, workspace, situation, query.before).await?;
+    let as_of = event_number(&mut tx, workspace, situation, query.as_of_event_id).await?;
     let rows: Vec<StoredRouteDecisionRow> = sqlx::query_as(
         "SELECT event_id, argument_id, grounding_set_id, disposition, rationale, recorded_by,
                 recorded_at::text, basis::text
          FROM niccolo.epistemic_route_use_decisions selected
          WHERE workspace_id=$1 AND situation_id=$2 AND ($4::bigint IS NULL OR event_no < $4)
+           AND ($11::bigint IS NULL OR selected.event_no <= $11)
            AND (NOT $10 OR NOT EXISTS (
              SELECT 1 FROM niccolo.epistemic_route_use_decisions newer
              WHERE (newer.workspace_id,newer.situation_id,newer.argument_id,newer.grounding_set_id)
                    =(selected.workspace_id,selected.situation_id,selected.argument_id,selected.grounding_set_id)
                AND newer.event_no > selected.event_no
+               AND ($11::bigint IS NULL OR newer.event_no <= $11)
            ))
            AND ($5::uuid IS NULL OR argument_id=$5)
            AND ($6::uuid IS NULL OR grounding_set_id=$6)
@@ -291,6 +302,7 @@ pub async fn list(
     .bind(query.recorded_by)
     .bind(query.basis_kind.map(BasisKind::identity_key))
     .bind(query.latest_only)
+    .bind(as_of)
     .fetch_all(&mut *tx)
     .await?;
     let mut records = rows
