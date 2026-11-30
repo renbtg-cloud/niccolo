@@ -341,6 +341,12 @@ Antes de registrar uma decisão por dependência, o cliente pode consultar `GET 
 
 Quando um vínculo usado para suspender a rota é retirado, `GET .../epistemic/artifact-dependence-review/reconsiderable-suspensions` encontra as suspensões ainda vigentes para aquele vínculo ou par de vínculos. Para avançar, copie as duas partes de `next_after` para `after_argument_id` e `after_grounding_set_id`. Nessa situação, a prévia pode embasar uma decisão `USE` e inclui a suspensão anterior e a retirada atribuída. A retomada ocorre quando o investigador registra essa escolha.
 
+#### Da fonte à alegação publicada
+
+A entrevista de Mara sustenta duas rotas no replay. Uma usa o detalhe do boné e a outra usa o relato de que ela viu o caminhão. Ao suspender a primeira, a reanálise continua citando a segunda. A consulta pelo trecho mostra as duas análises e identifica o fundamento e a alegação publicada em cada rota.
+
+A comparação com o estado atual mostra o efeito da suspensão e da retomada sobre cada análise. A consulta à reanálise e ao seu antecessor preserva as decisões congeladas. O replay do possível trecho de origem comum também permite localizar o momento em que o vínculo apareceu no registro, mesmo sem uma citação direta da entrevista de Claire. [Referência das consultas](../reference/WORKBENCH_ANALYSIS_HISTORY.md)
+
 ### Décimo replay — derivação delimitada a dois trechos
 
 Nesta variante sintética, Owen e Claire dizem ter visto o guincho 07 atrás da farmácia. A primeira passagem da nota de Owen descreve o que ele viu durante a ronda. A segunda dá o horário aproximado de 21h20, que Owen atribui a Claire. O investigador registra a derivação entre a segunda passagem da nota e o trecho correspondente do depoimento. [Replay HTTP com PostgreSQL](../../tests/parser_free_artifacts_http_integration.rs#L3154)

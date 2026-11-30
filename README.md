@@ -210,7 +210,7 @@ curl -i http://127.0.0.1:38080/readyz
 
 Workspace operations require a token and workspace-specific authorization. The operator CLI `niccolo-provision` is intended for trusted local provisioning, not public user registration. See [HTTP_AUTH_V007.md](docs/reference/HTTP_AUTH_V007.md) for its command syntax and the documented API authorization boundary.
 
-The [artifact relationship API reference](docs/reference/ARTIFACT_RELATIONSHIPS.md) covers discovery, dated assertions, corrections, and withdrawals.
+The [artifact relationship API reference](docs/reference/ARTIFACT_RELATIONSHIPS.md) covers discovery, dated assertions, corrections, and withdrawals. The [Workbench analysis history reference](docs/reference/WORKBENCH_ANALYSIS_HISTORY.md) covers frozen route decisions, attributed passages, and published citations.
 
 ### 4. Run the React frontend
 
