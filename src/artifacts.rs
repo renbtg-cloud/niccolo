@@ -225,6 +225,44 @@ pub struct RepresentationView {
     pub representation_establishes_truth: bool,
 }
 
+impl From<RepresentationRow> for RepresentationView {
+    fn from(row: RepresentationRow) -> Self {
+        let (
+            artifact_id,
+            representation_id,
+            representation_type,
+            producer_type,
+            producer_label,
+            production_method,
+            scope_locator,
+            content,
+            completeness_status,
+            epistemic_qualification,
+            limitations,
+            recorded_by,
+            recorded_at,
+        ) = row;
+        Self {
+            artifact_id,
+            representation_id,
+            representation_type,
+            producer_type,
+            producer_label,
+            production_method,
+            scope_locator,
+            content,
+            completeness_status,
+            epistemic_qualification,
+            limitations,
+            recorded_by,
+            recorded_at,
+            content_was_explicitly_supplied: true,
+            artifact_was_parsed: false,
+            representation_establishes_truth: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactRelationshipView {
     pub relationship_id: Uuid,
@@ -721,40 +759,7 @@ pub async fn situation_view(
             .collect(),
         representations: representation_rows
             .into_iter()
-            .map(
-                |(
-                    artifact_id,
-                    representation_id,
-                    representation_type,
-                    producer_type,
-                    producer_label,
-                    production_method,
-                    scope_locator,
-                    content,
-                    completeness_status,
-                    epistemic_qualification,
-                    limitations,
-                    recorded_by,
-                    recorded_at,
-                )| RepresentationView {
-                    artifact_id,
-                    representation_id,
-                    representation_type,
-                    producer_type,
-                    producer_label,
-                    production_method,
-                    scope_locator,
-                    content,
-                    completeness_status,
-                    epistemic_qualification,
-                    limitations,
-                    recorded_by,
-                    recorded_at,
-                    content_was_explicitly_supplied: true,
-                    artifact_was_parsed: false,
-                    representation_establishes_truth: false,
-                },
-            )
+            .map(RepresentationView::from)
             .collect(),
         relationships: relationship_rows
             .into_iter()
@@ -893,6 +898,32 @@ pub async fn record_storage_reference(
     }
     tx.commit().await?;
     Ok(!inserted && !event_inserted)
+}
+
+pub async fn get_representation(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    artifact: Uuid,
+    representation: Uuid,
+) -> Result<RepresentationView, ArtifactError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let row: RepresentationRow = sqlx::query_as(
+        "SELECT artifact_id,representation_id,representation_type,producer_type,
+                producer_label,production_method,scope_locator,content,completeness_status,
+                epistemic_qualification,limitations,recorded_by_principal_id,recorded_at::text
+         FROM niccolo.situation_artifact_representations
+         WHERE (workspace_id,situation_id,artifact_id,representation_id)=($1,$2,$3,$4)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(artifact)
+    .bind(representation)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ArtifactError::Invisible)?;
+    tx.commit().await?;
+    Ok(row.into())
 }
 
 /// Persist text explicitly supplied as an attributed representation of an

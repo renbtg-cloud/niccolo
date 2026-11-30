@@ -228,3 +228,27 @@ async fn direct_recording_and_handoff_have_one_winner_for_the_same_representatio
         usize::from(copied.0 == StatusCode::CREATED)
     );
 }
+
+#[tokio::test]
+async fn exact_representation_returns_the_supplied_content_only_under_its_artifact() {
+    let case = setup_with_focus("Inspect the transcript of the exact account.").await;
+    let (artifact, representation) = source_representation(&case).await;
+    let path = format!("artifacts/{artifact}/representations/{representation}");
+    let item = case.case_request(&path, None).await;
+    assert_eq!(item["content"], representation_input()["content"]);
+    assert_eq!(
+        item["producer_label"],
+        representation_input()["producer_label"]
+    );
+    assert_eq!(item["artifact_was_parsed"], false);
+    let bad = format!(
+        "artifacts/{}/representations/{representation}",
+        Uuid::new_v4()
+    );
+    let (status, _) = invoke(
+        case.router.clone(),
+        request("GET", &uri(&case, &bad), &case.token, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
