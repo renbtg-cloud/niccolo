@@ -61,6 +61,7 @@ pub struct TransferQuery {
     representation_id: Option<Uuid>,
     artifact_id: Option<Uuid>,
     related_situation_id: Option<Uuid>,
+    recorded_by: Option<Uuid>,
     after: Option<String>,
     limit: Option<u16>,
 }
@@ -121,6 +122,7 @@ pub async fn list(
            AND ($8::uuid IS NULL OR artifact_id=$8)
            AND ($9::uuid IS NULL OR CASE WHEN $6::boolean
                 THEN source_situation_id=$9 ELSE target_situation_id=$9 END)
+           AND ($10::uuid IS NULL OR recorded_by=$10)
          ORDER BY target_situation_id,transfer_id LIMIT $5",
     )
     .bind(workspace)
@@ -132,6 +134,7 @@ pub async fn list(
     .bind(query.representation_id)
     .bind(query.artifact_id)
     .bind(query.related_situation_id)
+    .bind(query.recorded_by)
     .fetch_all(&mut *tx)
     .await?
     .iter()

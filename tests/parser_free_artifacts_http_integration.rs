@@ -2323,6 +2323,10 @@ async fn alder_bend_replays_claires_correction_across_two_investigations() {
         )
         .await;
     assert_eq!(filtered["records"], json!([recorded]));
+    let credited = police
+        .case_request(&format!("{transfer_path}?recorded_by={owen}"), None)
+        .await;
+    assert_eq!(credited["records"], json!([recorded]));
     let unrelated = police
         .case_request(
             &format!("{transfer_path}?related_situation_id={}", Uuid::new_v4()),
