@@ -48,6 +48,28 @@ type HistoryRow = (
     Vec<Uuid>,
 );
 
+pub(crate) async fn archive_cursor(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    cursor: Option<Uuid>,
+) -> Result<Option<(Uuid, String)>, WorkbenchError> {
+    let Some(id) = cursor else {
+        return Ok(None);
+    };
+    let time = sqlx::query_scalar(
+        "SELECT created_at::text FROM niccolo.situation_analysis_snapshots
+         WHERE (workspace_id,situation_id,analysis_id)=($1,$2,$3)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(WorkbenchError::Invisible)?;
+    Ok(Some((id, time)))
+}
+
 pub async fn list(
     pool: &PgPool,
     workspace: Uuid,
@@ -77,23 +99,7 @@ pub async fn list(
     if !visible {
         return Err(WorkbenchError::Invisible);
     }
-    let before = if let Some(cursor) = query.before {
-        Some((
-            cursor,
-            sqlx::query_scalar::<_, String>(
-                "SELECT created_at::text FROM niccolo.situation_analysis_snapshots
-             WHERE (workspace_id,situation_id,analysis_id)=($1,$2,$3)",
-            )
-            .bind(workspace)
-            .bind(situation)
-            .bind(cursor)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or(WorkbenchError::Invisible)?,
-        ))
-    } else {
-        None
-    };
+    let before = archive_cursor(&mut tx, workspace, situation, query.before).await?;
     let key = json!({"routes":[route]}).to_string();
     let mut sql = QueryBuilder::<Postgres>::new(
         "SELECT s.analysis_id,s.input_revision,s.created_at::text,r.suspended_by_decision_id,r.use_decision_id,r.grounds_truncated,
