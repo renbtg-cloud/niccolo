@@ -4,7 +4,10 @@ use niccolo_evidence::{
     epistemic_workbench::GroundingRouteRef,
     model_adapter::{DeterministicModel, ModelFuture, ModelRequest, ModelResponse, ReasoningModel},
 };
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 const POLICE_GOAL: &str = "What can the disappearance inquiry support at this point?";
 const AUDIT_GOAL: &str =
@@ -12,7 +15,10 @@ const AUDIT_GOAL: &str =
 
 /// Project the available, human-authored routes in the packet. The fixture
 /// derives its response from the packet and does not receive the round number.
-struct ReplayModel;
+#[derive(Default)]
+struct ReplayModel {
+    seen_representations: Mutex<BTreeMap<Uuid, Vec<Value>>>,
+}
 
 impl ReasoningModel for ReplayModel {
     fn provider(&self) -> &str {
@@ -31,6 +37,14 @@ impl ReasoningModel for ReplayModel {
                     .await;
             }
             let input = &request.input["reasoning_packet"]["frozen_input"];
+            let received = input["artifact_representations"]
+                .as_array()
+                .unwrap()
+                .clone();
+            self.seen_representations
+                .lock()
+                .unwrap()
+                .insert(id(&request.input["analysis_id"]), received);
             let basis = &input["workbench_support"];
             assert_eq!(basis["truncated"], false);
             let mut grouped = BTreeMap::<Uuid, Vec<&Value>>::new();
@@ -84,6 +98,7 @@ impl ReasoningModel for ReplayModel {
 struct Case {
     setup: Setup,
     goal: &'static str,
+    model: Arc<ReplayModel>,
 }
 
 impl Case {
@@ -255,8 +270,17 @@ impl Case {
             alder_analysis(&self.setup, &self.base(), analysis, parent, self.goal).await;
         assert_eq!(status, StatusCode::OK, "{result}");
         assert_eq!(result["operation"]["state"], "SUCCEEDED", "{result}");
+        let received = self
+            .model
+            .seen_representations
+            .lock()
+            .unwrap()
+            .get(&analysis)
+            .cloned()
+            .unwrap();
         Analysis {
             id: analysis,
+            received,
             support: self
                 .get(&format!(
                     "analysis-snapshots/{analysis}/bff/reasoning-input"
@@ -293,10 +317,17 @@ impl Passage {
 struct Analysis {
     id: Uuid,
     support: Value,
+    received: Vec<Value>,
     output: Value,
 }
 
 impl Analysis {
+    fn received(&self, passage: Passage) -> Option<&Value> {
+        self.received.iter().find(|representation| {
+            representation["representation_id"] == json!(passage.representation)
+        })
+    }
+
     async fn check_archive(&self, case: &Case) {
         let input = case
             .get(&format!(
@@ -373,16 +404,18 @@ fn id(value: &Value) -> Uuid {
 
 async fn police_case() -> Case {
     let mut setup = setup_with_focus(POLICE_GOAL).await;
+    let model = Arc::new(ReplayModel::default());
     setup.router = api::router_with_model(
         PgPoolOptions::new()
             .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
             .await
             .unwrap(),
-        Arc::new(ReplayModel),
+        model.clone(),
     );
     Case {
         setup,
         goal: POLICE_GOAL,
+        model,
     }
 }
 
@@ -410,6 +443,7 @@ async fn audit_case(police: &Case) -> Case {
     let case = Case {
         setup,
         goal: AUDIT_GOAL,
+        model: police.model.clone(),
     };
     let (status, result) = invoke(
         case.setup.router.clone(),
@@ -1364,6 +1398,36 @@ async fn alder_bend_replays_the_four_round_investigation() {
     let police_after_receipt = police.analyze(Some(crossing.analysis.id)).await;
     police_after_receipt.check_route(received.original_route, Some(received.original_decision));
     police_after_receipt.check_route(received.approximate_route, None);
+    assert!(audit.baseline.received(correction.declaration).is_none());
+    assert!(crossing.analysis.received(correction.declaration).is_none());
+    assert!(
+        correction
+            .analysis
+            .received(correction.clock_record)
+            .is_some()
+    );
+    assert!(
+        police_after_receipt
+            .received(correction.clock_record)
+            .is_none()
+    );
+    let forwarded = police_after_receipt
+        .received(correction.declaration)
+        .unwrap();
+    assert_eq!(forwarded["producer_label"], "Claire Mercer");
+    assert_eq!(
+        forwarded["transfer_origin"]["source_situation_id"],
+        json!(audit.case.setup.situation)
+    );
+    assert_eq!(
+        police_after_receipt
+            .received
+            .iter()
+            .filter(|representation| representation["representation_id"]
+                == json!(correction.declaration.representation))
+            .count(),
+        1
+    );
     let archive = police
         .get(&format!(
             "{}/analysis-history",
