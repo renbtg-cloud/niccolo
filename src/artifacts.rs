@@ -475,6 +475,7 @@ pub async fn record_for_situation(
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, false).await?;
+    lock_situation(&mut tx, workspace, situation).await?;
     let inserted = sqlx::query(
         "INSERT INTO niccolo.artifacts
          (workspace_id,artifact_id,artifact_type,label,declared_mime_type,
