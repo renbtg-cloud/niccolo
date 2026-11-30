@@ -1353,7 +1353,76 @@ async fn alder_bend_replays_the_four_round_investigation() {
     police_after_photo.check_route(hat_route, Some(hat_suspension));
     police_after_photo.check_route(mara_truck_route, None);
     police_after_photo.check_route(mae_route, None);
+    police_after_photo.check_route(crossing.nina_crossing, None);
+    police_after_photo.check_route(crossing.nina_wave, Some(crossing.wave_suspension));
+    police_after_photo.check_route(crossing.jules_crossing, None);
     police_after_photo.check_route(leon_route, None);
+    let withdrew = police
+        .node(
+            "PROPOSITION",
+            "Leon says he could not see the cab.",
+            "His follow-up withdraws his earlier identification.",
+        )
+        .await;
+    police
+        .source(
+            withdrew,
+            "Leon's follow-up interview",
+            "Leon Pratt",
+            "I couldn't see the cab. I had heard people saying Frank was driving.",
+        )
+        .await;
+    let revision = police
+        .supersede(
+            leon,
+            withdrew,
+            "Record Leon's correction separately from Mara's exposure.",
+        )
+        .await;
+    assert_affected(
+        &police.get("epistemic/workbench").await,
+        revision,
+        leon_route,
+    );
+    let leon_suspension = police
+        .decide(
+            leon_route,
+            "SUSPEND",
+            None,
+            &[withdrew],
+            "Leon's corrected account supplies no direct view of the driver.",
+        )
+        .await;
+    let police_final = police.analyze(Some(police_after_photo.id)).await;
+    police_final.check_route(leon_route, Some(leon_suspension));
+    police_final.check_route(hat_route, Some(hat_suspension));
+    police_final.check_route(mara_truck_route, None);
+    police_final.check_route(mae_route, None);
+    police_final.check_route(crossing.jules_crossing, None);
+    police_final.check_route(received.approximate_route, None);
+    let final_claims = police
+        .get(&format!(
+            "analysis-snapshots/{}/bff/epistemic",
+            police_final.id
+        ))
+        .await;
+    assert!(
+        final_claims["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|claim| claim["kind"] == "UNCERTAINTY"
+                && claim["text"] == "No active route for Frank Vale was driving the tow truck.")
+    );
+    assert_eq!(
+        case_row(
+            &police.get("epistemic/workbench").await,
+            "nodes",
+            "object_id",
+            whereabouts
+        )["kind"],
+        "INFORMATION_GAP"
+    );
     assert_ne!(crossing.analysis.id, original.id);
     assert_eq!(
         case_row(
