@@ -3349,6 +3349,19 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         .await;
         assert_eq!(status, expected);
     }
+    let old_head = case
+        .case_request(
+            &format!("{filter}&latest_only=true&as_of_event_id={suspension}"),
+            None,
+        )
+        .await;
+    assert_eq!(old_head["records"], json!([decision]));
+    let compact = case.case_request(
+        &format!("{catalog}?basis_kind=ARTIFACT_DEPENDENCE&basis_id={relationship}&disposition=SUSPEND&include_basis=false"),None).await;
+    assert_eq!(compact["records"].as_array().unwrap().len(), 1);
+    let mut without_basis = decision.clone();
+    without_basis["basis"] = Value::Null;
+    assert_eq!(compact["records"][0], without_basis);
     assert_eq!(final_sighting["non_suspended_supporting_routes"], *active);
     assert_eq!(
         final_sighting["artifact_dependence_reviews"],
