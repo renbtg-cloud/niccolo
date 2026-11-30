@@ -2,6 +2,7 @@
 //! Input deltas and claim lineage are facts about records; they do not prove causal reason or truth.
 use crate::{
     analysis_compare,
+    analysis_output::workbench_links_in,
     analysis_structure::AnalysisScope,
     analysis_workbench_support::{
         self, Basis, FrozenSharedOrigin, Route, RouteCoverage, RouteDisposition,
@@ -99,6 +100,10 @@ pub struct ArchivedRouteChange {
     pub added_ground_representations: Vec<GroundRepresentation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed_ground_representations: Vec<GroundRepresentation>,
+    #[serde(default)]
+    pub prior_cited_claim_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub current_cited_claim_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +192,8 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
                 ground_representations_changed,
                 added_ground_representations,
                 removed_ground_representations,
+                prior_cited_claim_ids: Vec::new(),
+                current_cited_claim_ids: Vec::new(),
             })
         })
         .collect()
@@ -264,6 +271,37 @@ pub async fn explain(
     )
     .await?;
     let current_basis = analysis_workbench_support::read_in(&mut tx, scope).await?;
+    let mut workbench_route_changes = route_changes(prior_basis.as_ref(), current_basis.as_ref());
+    if !workbench_route_changes.is_empty() {
+        let prior_links = workbench_links_in(
+            &mut tx,
+            AnalysisScope {
+                analysis: prior,
+                ..scope
+            },
+        )
+        .await?
+        .unwrap_or_default();
+        let current_links = workbench_links_in(&mut tx, scope)
+            .await?
+            .unwrap_or_default();
+        for change in &mut workbench_route_changes {
+            let selected = |links: &[analysis_workbench_support::SupportLink]| {
+                links
+                    .iter()
+                    .filter(|link| {
+                        (link.argument_id, link.grounding_set_id)
+                            == (change.route.argument_id, change.route.grounding_set_id)
+                    })
+                    .map(|link| link.claim_id)
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
+            };
+            change.prior_cited_claim_ids = selected(&prior_links);
+            change.current_cited_claim_ids = selected(&current_links);
+        }
+    }
     tx.commit().await?;
     let c = analysis_compare::compare_direct_reanalysis(
         pool,
@@ -289,7 +327,7 @@ pub async fn explain(
                 current: analysis_workbench_support::route_coverage(current_basis.as_ref()),
             }
         }),
-        workbench_route_changes: route_changes(prior_basis.as_ref(), current_basis.as_ref()),
+        workbench_route_changes,
         shared_origin_changes: origin_changes(prior_basis, current_basis),
         retained,
         refined,
