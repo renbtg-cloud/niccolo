@@ -5045,8 +5045,8 @@ async fn get_route_use_decision(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     guard(&state, &headers, workspace, Capability::Read).await?;
-    let decision = route_use::get(&state.pool, workspace, situation, event).await?;
-    Ok(no_store(json!({"decision": decision}), StatusCode::OK))
+    let record = route_use::get(&state.pool, workspace, situation, event).await?;
+    Ok(no_store(json!(record), StatusCode::OK))
 }
 
 async fn record_detail_route_use(

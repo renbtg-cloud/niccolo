@@ -126,19 +126,41 @@ fn read_decision(
     })
 }
 
+#[derive(Serialize)]
+pub struct DecisionRecord {
+    pub decision: Decision,
+    pub previous_event_id: Option<Uuid>,
+}
+
 pub async fn get(
     pool: &PgPool,
     workspace: Uuid,
     situation: Uuid,
     event_id: Uuid,
-) -> Result<Decision, WorkbenchError> {
+) -> Result<DecisionRecord, WorkbenchError> {
     let mut tx = scoped(pool, workspace, true).await?;
     let decision = load(&mut tx, workspace, situation, Some(event_id))
         .await?
         .pop()
         .ok_or(WorkbenchError::Invisible)?;
+    let previous_event_id = sqlx::query_scalar(
+        "SELECT prior.event_id FROM niccolo.epistemic_route_use_decisions prior
+         JOIN niccolo.epistemic_route_use_decisions selected
+           USING (workspace_id,situation_id,argument_id,grounding_set_id)
+         WHERE selected.workspace_id=$1 AND selected.situation_id=$2 AND selected.event_id=$3
+           AND prior.event_no < selected.event_no
+         ORDER BY prior.event_no DESC LIMIT 1",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(event_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(decision)
+    Ok(DecisionRecord {
+        decision,
+        previous_event_id,
+    })
 }
 
 #[derive(Clone, Copy, Deserialize)]
