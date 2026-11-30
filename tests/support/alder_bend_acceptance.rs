@@ -194,6 +194,36 @@ impl Case {
         passage
     }
 
+    async fn supersede(&self, prior: Uuid, correction: Uuid, rationale: &str) -> Uuid {
+        let relation = Uuid::new_v4();
+        self.create(
+            &format!("epistemic/relations/{relation}"),
+            json!({"family":"GENEALOGY","kind":"SUPERSEDES","left_object_id":correction,
+                "right_object_id":prior,"rationale":rationale}),
+        )
+        .await;
+        relation
+    }
+
+    async fn decide(
+        &self,
+        route: GroundingRouteRef,
+        disposition: &str,
+        prior: Option<Uuid>,
+        basis_objects: &[Uuid],
+        rationale: &str,
+    ) -> Uuid {
+        let event = Uuid::new_v4();
+        let input = decision_input(route, disposition, prior, basis_objects, rationale);
+        let saved = self
+            .create(&format!("epistemic/route-use-decisions/{event}"), input)
+            .await;
+        assert_eq!(saved["decision"]["event_id"], json!(event));
+        assert_eq!(saved["decision"]["route"], json!(route));
+        assert_eq!(saved["decision"]["disposition"], disposition);
+        event
+    }
+
     async fn transfer(&self, from: &Case, passage: Passage, note: &str) -> Value {
         let transfer = Uuid::new_v4();
         self.create(
@@ -269,6 +299,24 @@ impl Analysis {
             });
         assert_eq!(cited, suspended_by.is_none());
     }
+}
+
+fn decision_input(
+    route: GroundingRouteRef,
+    disposition: &str,
+    prior: Option<Uuid>,
+    basis_objects: &[Uuid],
+    rationale: &str,
+) -> Value {
+    let expected = prior.map_or(
+        json!({"state":"NO_DECISION"}),
+        |event| json!({"state":"DECISION","event_id":event}),
+    );
+    json!({
+        "argument_id":route.argument_id,"grounding_set_id":route.grounding_set_id,
+        "disposition":disposition,"expected_route_state":expected,
+        "basis_object_ids":basis_objects,"rationale":rationale,
+    })
 }
 
 fn id(value: &Value) -> Uuid {
@@ -444,6 +492,202 @@ async fn open_audit(police: &Case, police_note: Passage) -> Audit {
     }
 }
 
+const WAVE: &str = "Daniel's gesture was directed to the tow truck driver.";
+
+struct CrossingReview {
+    analysis: Analysis,
+    nina_crossing: GroundingRouteRef,
+    nina_wave: GroundingRouteRef,
+    jules_crossing: GroundingRouteRef,
+    wave_suspension: Uuid,
+}
+
+async fn review_ninas_statement(police: &Case, parent: Uuid) -> CrossingReview {
+    let crossing = police.node("FINDING","Daniel crossed toward the side exit.",
+        "His path through the lot can be considered separately from any contact with the driver.").await;
+    let directed_wave = police
+        .node(
+            "HYPOTHESIS",
+            WAVE,
+            "An authored interpretation of the gesture, with a potentially limited sightline.",
+        )
+        .await;
+    let nina_cross = police
+        .node(
+            "PROPOSITION",
+            "Nina says she saw Daniel cross the parking lot.",
+            "Keep the observed movement distinct from the interpretation of his gesture.",
+        )
+        .await;
+    let nina_gesture = police
+        .node(
+            "PROPOSITION",
+            "Nina says Daniel made a gesture toward the truck.",
+            "This records her account, including her interpretation.",
+        )
+        .await;
+    let claimed_position = police
+        .node(
+            "PROPOSITION",
+            "Nina first says she stood at the college entrance.",
+            "Her original account of where she stood.",
+        )
+        .await;
+    let nina_interview = police
+        .source(
+            nina_cross,
+            "Nina's initial statement",
+            "Nina Shah",
+            "I was by the entrance. I saw Daniel cross and wave toward the tow truck driver.",
+        )
+        .await;
+    for detail in [nina_gesture, claimed_position] {
+        police.attach(detail, nina_interview.representation).await;
+    }
+    let nina_crossing = police
+        .support(
+            crossing,
+            &[nina_cross],
+            "The crossing is a distinct part of Nina's account.",
+        )
+        .await;
+    let nina_wave = police
+        .support(
+            directed_wave,
+            &[nina_gesture, claimed_position],
+            "Interpreting the gesture toward a driver relies on the claimed sightline.",
+        )
+        .await;
+
+    let jules = police
+        .node(
+            "PROPOSITION",
+            "Jules independently recalls Daniel crossing toward the side exit.",
+            "Owen asked Jules what else he saw after the original truck question.",
+        )
+        .await;
+    let jules_interview = police
+        .source(
+            jules,
+            "Jules's follow-up interview",
+            "Jules Navarro",
+            "I saw Daniel cross toward the side exit while I was waiting for my ride.",
+        )
+        .await;
+    let jules_crossing = police
+        .support(
+            crossing,
+            &[jules],
+            "Jules's follow-up supplies a second route for the crossing.",
+        )
+        .await;
+    let with_nina = police.analyze(Some(parent)).await;
+    for route in [nina_crossing, nina_wave, jules_crossing] {
+        with_nina.check_route(route, None);
+    }
+
+    let actual_position = police
+        .node(
+            "PROPOSITION",
+            "Nina corrects her location to Sam's passenger seat.",
+            "Her new statement changes the location from which she observed the lot.",
+        )
+        .await;
+    let corrected = police
+        .source(
+            actual_position,
+            "Nina's corrected statement",
+            "Nina Shah",
+            "I was in Sam's passenger seat near the pillar. I did not stand at the entrance.",
+        )
+        .await;
+    police
+        .supersede(
+            claimed_position,
+            actual_position,
+            "Nina's later statement corrects where she observed the lot.",
+        )
+        .await;
+    let checked_position = police.node("PROPOSITION","The investigator's location check indicates a view of the crossing with the cab obscured.",
+        "The investigator records the two sightlines separately.").await;
+    let location_check = police.source(checked_position,"Recorded check of Sam's parking position","Owen Pike",
+        "From the passenger position the path across the lot is visible; a pillar blocks the cab.").await;
+    assert_ne!(corrected.representation, location_check.representation);
+
+    let crossing_suspension = police
+        .decide(
+            nina_crossing,
+            "SUSPEND",
+            None,
+            &[actual_position],
+            "Temporarily set aside Nina's passages pending separate review of the sightlines.",
+        )
+        .await;
+    let wave_suspension = police.decide(nina_wave,"SUSPEND",None,&[actual_position],
+        "Temporarily set aside Nina's passages while her stated observation position is in question.").await;
+    let suspended = police.analyze(Some(with_nina.id)).await;
+    suspended.check_route(nina_crossing, Some(crossing_suspension));
+    suspended.check_route(nina_wave, Some(wave_suspension));
+    suspended.check_route(jules_crossing, None);
+
+    let resumed = police
+        .decide(
+            nina_crossing,
+            "USE",
+            Some(crossing_suspension),
+            &[checked_position, jules_interview.object],
+            "Use Nina's account of the crossing given the view from the checked location.",
+        )
+        .await;
+    let analysis = police.analyze(Some(suspended.id)).await;
+    analysis.check_route(nina_crossing, None);
+    analysis.check_route(nina_wave, Some(wave_suspension));
+    analysis.check_route(jules_crossing, None);
+    assert_eq!(
+        case_row(
+            &analysis.support,
+            "routes",
+            "grounding_set_id",
+            nina_crossing.grounding_set_id
+        )["use_decision_id"],
+        json!(resumed)
+    );
+    let epistemic = police
+        .get(&format!("analysis-snapshots/{}/bff/epistemic", analysis.id))
+        .await;
+    assert!(
+        epistemic["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|claim| claim["kind"] == "UNCERTAINTY"
+                && claim["text"] == format!("No active route for {WAVE}"))
+    );
+    let list = police
+        .get(&format!(
+            "epistemic/route-use-decisions?basis_kind=INVESTIGATOR&basis_id={actual_position}"
+        ))
+        .await;
+    assert_eq!(list["records"].as_array().unwrap().len(), 2);
+    let recorded = police
+        .get(&format!(
+            "epistemic/route-use-decisions/{crossing_suspension}"
+        ))
+        .await;
+    assert_eq!(recorded["next_event_id"], json!(resumed));
+    assert_eq!(
+        recorded["decision"]["basis"]["result"]["materials"][0]["representation_ids"],
+        json!([corrected.representation])
+    );
+    CrossingReview {
+        analysis,
+        nina_crossing,
+        nina_wave,
+        jules_crossing,
+        wave_suspension,
+    }
+}
+
 #[tokio::test]
 async fn alder_bend_replays_the_four_round_investigation() {
     let police = police_case().await;
@@ -598,6 +842,8 @@ async fn alder_bend_replays_the_four_round_investigation() {
     police_second.check_route(early_route, None);
 
     let audit = open_audit(&police, police_note).await;
+    let crossing = review_ninas_statement(&police, police_second.id).await;
+    assert_ne!(crossing.analysis.id, original.id);
     assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
     assert_ne!(mare, Uuid::nil());
     assert_eq!(
