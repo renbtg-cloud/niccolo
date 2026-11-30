@@ -1,4 +1,4 @@
-use super::{Setup, StatusCode, Uuid, Value, invoke, json, request, setup_with_focus};
+use super::{Setup, StatusCode, Uuid, Value, authz, invoke, json, request, setup_with_focus};
 use sqlx::postgres::PgPoolOptions;
 
 const TRANSFERS: &str = "artifacts/representation-transfers";
@@ -108,4 +108,47 @@ async fn outgoing_handoffs_keep_reused_transfer_ids_on_distinct_pages() {
     assert_eq!(page["records"][0]["transfer_id"], json!(transfer));
     assert_eq!(next["records"][0]["transfer_id"], json!(transfer));
     assert_eq!(next["next_after"], Value::Null);
+}
+
+#[tokio::test]
+async fn handoff_discovery_requires_a_visible_situation_and_workspace_membership() {
+    let source = setup_with_focus("Which witness account was handed off?").await;
+    let (_, representation) = source_representation(&source).await;
+    let target = new_situation(&source).await;
+    target
+        .case_request(
+            &format!("{TRANSFERS}/{}", Uuid::new_v4()),
+            Some(handoff_input(&source, representation)),
+        )
+        .await;
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let reader = authz::provision_token(&admin, Uuid::new_v4(), source.workspace, true, false, 1)
+        .await
+        .unwrap();
+    let other = setup_with_focus("A separate workspace.").await;
+    for (token, expected) in [
+        (&reader, StatusCode::OK),
+        (&other.token, StatusCode::FORBIDDEN),
+    ] {
+        let (status, _) = invoke(
+            target.router.clone(),
+            request("GET", &uri(&target, TRANSFERS), token, None),
+        )
+        .await;
+        assert_eq!(status, expected);
+    }
+    let missing = format!(
+        "/v1/workspaces/{}/situations/{}/{TRANSFERS}",
+        source.workspace,
+        Uuid::new_v4()
+    );
+    let (status, _) = invoke(
+        target.router.clone(),
+        request("GET", &missing, &reader, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
