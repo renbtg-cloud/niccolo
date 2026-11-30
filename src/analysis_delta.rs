@@ -158,6 +158,7 @@ pub struct AnalysisDelta {
     pub workbench_route_coverage: RouteCoverage,
     pub newly_recorded_shared_origin_count: usize,
     pub newly_recorded_shared_origins: Vec<NewlyRecordedOrigin>,
+    pub shared_origin_comparison_is_partial: bool,
 }
 
 async fn scoped(
@@ -205,9 +206,9 @@ async fn newly_recorded_origins(
     scope: AnalysisScope,
     current_revision: i64,
     basis: Option<&Basis>,
-) -> Result<Vec<NewlyRecordedOrigin>, sqlx::Error> {
+) -> Result<(Vec<NewlyRecordedOrigin>, bool), sqlx::Error> {
     let Some(frozen) = basis else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     };
     let cited: BTreeSet<_> = frozen
         .routes
@@ -216,7 +217,7 @@ async fn newly_recorded_origins(
         .map(|route| (route.argument_id, route.grounding_set_id))
         .collect();
     if cited.len() < 2 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), frozen.shared_origins_are_partial()));
     }
     let current = analysis_workbench_support::capture_basis(
         tx,
@@ -225,7 +226,14 @@ async fn newly_recorded_origins(
         current_revision,
     )
     .await?;
-    Ok(select_new_shared_origins(frozen, current, &cited))
+    let comparison_is_partial = frozen.shared_origins_are_partial()
+        || current
+            .as_ref()
+            .is_some_and(Basis::shared_origins_are_partial);
+    Ok((
+        select_new_shared_origins(frozen, current, &cited),
+        comparison_is_partial,
+    ))
 }
 
 fn select_new_shared_origins(
@@ -372,17 +380,18 @@ pub async fn get(
         }
         Some(_) => RouteCoverage::Complete,
     };
-    let newly_recorded_shared_origins = newly_recorded_origins(
-        &mut tx,
-        AnalysisScope {
-            workspace,
-            situation,
-            analysis,
-        },
-        now.revision,
-        basis.as_ref(),
-    )
-    .await?;
+    let (newly_recorded_shared_origins, shared_origin_comparison_is_partial) =
+        newly_recorded_origins(
+            &mut tx,
+            AnalysisScope {
+                workspace,
+                situation,
+                analysis,
+            },
+            now.revision,
+            basis.as_ref(),
+        )
+        .await?;
     tx.commit().await?;
     Ok(AnalysisDelta {
         analysis_id: analysis,
@@ -402,5 +411,6 @@ pub async fn get(
         workbench_route_coverage,
         newly_recorded_shared_origin_count: newly_recorded_shared_origins.len(),
         newly_recorded_shared_origins,
+        shared_origin_comparison_is_partial,
     })
 }
