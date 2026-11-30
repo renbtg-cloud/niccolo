@@ -3446,6 +3446,34 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         withdrawn["expected_route_state"],
         while_active["expected_route_state"]
     );
+
+    let mut restore = incoming;
+    restore["disposition"] = json!("USE");
+    restore["expected_route_state"] = withdrawn["expected_route_state"].clone();
+    restore["expected_review_sha256"] = while_active["review_sha256"].clone();
+    let event = Uuid::new_v4();
+    let stale_restore = format!("{base}/{route_use}/{event}");
+    let (status, result) = invoke(
+        case.router.clone(),
+        request("POST", &stale_restore, &case.token, Some(restore.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        result["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("artifact dependence review changed")
+    );
+    restore["expected_review_sha256"] = withdrawn["review_sha256"].clone();
+    let resumed = case
+        .case_request(&format!("{route_use}/{event}"), Some(restore))
+        .await;
+    assert_eq!(resumed["decision"]["basis"]["result"], withdrawn["basis"]);
+    assert_eq!(
+        case.case_request(&candidates, None).await["records"],
+        json!([])
+    );
 }
 
 struct DependenceSynthesis {
