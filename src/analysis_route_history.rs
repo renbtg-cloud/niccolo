@@ -31,9 +31,19 @@ pub struct HistoryEntry {
     pub frozen_decision_event_id: Option<Uuid>,
     pub grounds_truncated: bool,
     pub has_published_output: bool,
+    pub cited_claim_ids: Vec<Uuid>,
 }
 
-type HistoryRow = (Uuid, i64, String, Option<Uuid>, Option<Uuid>, bool, bool);
+type HistoryRow = (
+    Uuid,
+    i64,
+    String,
+    Option<Uuid>,
+    Option<Uuid>,
+    bool,
+    bool,
+    Vec<Uuid>,
+);
 
 pub async fn list(
     pool: &PgPool,
@@ -84,7 +94,12 @@ pub async fn list(
     let key = json!({"routes":[route]}).to_string();
     let mut sql = QueryBuilder::<Postgres>::new(
         "SELECT s.analysis_id,s.input_revision,s.created_at::text,r.suspended_by_decision_id,r.use_decision_id,r.grounds_truncated,
-                o.analysis_id IS NOT NULL
+                o.analysis_id IS NOT NULL, ARRAY(
+                  SELECT DISTINCT link.claim_id
+                  FROM jsonb_to_recordset(o.workbench_support_links)
+                    AS link(claim_id uuid,argument_id uuid,grounding_set_id uuid)
+                  WHERE (link.argument_id,link.grounding_set_id)=(r.argument_id,r.grounding_set_id)
+                  ORDER BY link.claim_id)
          FROM niccolo.situation_analysis_snapshots s
          LEFT JOIN niccolo.situation_analysis_outputs o USING (workspace_id,situation_id,analysis_id)
          CROSS JOIN LATERAL jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
@@ -133,6 +148,7 @@ pub async fn list(
                 use_decision,
                 grounds_truncated,
                 has_published_output,
+                cited_claim_ids,
             )| HistoryEntry {
                 analysis_id,
                 input_revision,
@@ -140,6 +156,7 @@ pub async fn list(
                 frozen_decision_event_id: suspension.or(use_decision),
                 grounds_truncated,
                 has_published_output,
+                cited_claim_ids,
                 disposition: if suspension.is_some() {
                     RouteDisposition::Suspend
                 } else {
