@@ -227,6 +227,9 @@ Na lista de relatos de ordem, `state=active` e `state=withdrawn` filtram pelo es
 
 Os endpoints de relato de ordem e de exposição pública têm uma rota `/correction-history?known_through=YYYY-MM-DD`. Cada transição mostra os identificadores das duas versões, a data, a autoria e a razão da correção. O histórico indica se há mais transições em alguma direção e mostra uma retirada sem substituto quando ela encerra a cadeia no corte escolhido.
 
+Os relatos que ligam uma exposição diretamente a um depoimento têm o mesmo histórico em `GET .../epistemic/detail-exposure-review/order-reports/{report}/correction-history`. Na lista desse par, `state` filtra relatos vigentes ou retirados, `direction` filtra a ordem declarada, e `recorded_by` filtra a autoria. O par `source_object_id` e `source_representation_id` restringe a busca à passagem citada. A data de corte considera a disponibilidade do relato e da exposição a que ele se refere.
+
+
 Nas cronologias gravadas, `selected_report_id` encontra comparações que selecionaram o relato, inclusive quando ele ficou fora do caminho retornado. `withdrawn_report_id` encontra comparações que registraram a retirada, e `unavailable_report_id` encontra comparações feitas antes da disponibilidade do relato. Ao reexaminar uma comparação, Niccolò mostra quais relatos foram retirados e quais substituições foram registradas. Cabe ao investigador selecionar o relato substituto para uma nova comparação.
 
 
