@@ -701,6 +701,7 @@ pub async fn lookup(
 #[serde(deny_unknown_fields)]
 pub struct CatalogQuery {
     known_through: String,
+    state: Option<CatalogState>,
     claim_object_id: Option<Uuid>,
     representation_id: Option<Uuid>,
     cue: Option<Cue>,
@@ -715,6 +716,13 @@ pub struct CatalogQuery {
 pub struct CatalogPage {
     records: Vec<RecordHistory>,
     next_after: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CatalogState {
+    Active,
+    Withdrawn,
 }
 
 pub async fn catalog(
@@ -755,6 +763,7 @@ pub async fn catalog(
               AND ($8::text IS NULL OR p.cue=$8)
               AND ($9::text IS NULL OR p.observation=$9)
               AND ($10::uuid IS NULL OR (p.claim_object_id,p.representation_id)=($10,$11))
+              AND ($12::boolean IS NULL OR (w.record_id IS NULL)=$12)
             ORDER BY p.record_id LIMIT $5
          ) catalog ORDER BY record_id"
     );
@@ -770,6 +779,11 @@ pub async fn catalog(
         .bind(query.observation.map(encode))
         .bind(query.claim_object_id)
         .bind(query.representation_id)
+        .bind(
+            query
+                .state
+                .map(|state| matches!(state, CatalogState::Active)),
+        )
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
