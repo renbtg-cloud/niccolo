@@ -468,6 +468,9 @@ pub async fn record_artifact_dependence(
 pub struct DependenceReconsiderationQuery {
     relationship_id: Uuid,
     via_relationship_id: Option<Uuid>,
+    after_argument_id: Option<Uuid>,
+    after_grounding_set_id: Option<Uuid>,
+    limit: Option<u16>,
 }
 
 pub async fn reconsiderable_dependence(
@@ -476,7 +479,16 @@ pub async fn reconsiderable_dependence(
     situation: Uuid,
     query: DependenceReconsiderationQuery,
 ) -> Result<Value, WorkbenchError> {
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=100).contains(&limit)
+        || query.after_argument_id.is_some() != query.after_grounding_set_id.is_some()
+    {
+        return Err(WorkbenchError::Invalid);
+    }
     let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
     let identity = dependence_identity(query.relationship_id, query.via_relationship_id);
     let rows: Vec<(Uuid,Uuid,Uuid)> = sqlx::query_as(
         "SELECT argument_id,grounding_set_id,event_id FROM (
@@ -491,15 +503,17 @@ pub async fn reconsiderable_dependence(
             WHERE (w.workspace_id,w.situation_id)=($1,$2)
               AND w.relationship_id IN ($4,$5)
           )
-        ORDER BY argument_id,grounding_set_id LIMIT 101",
+          AND ($6::uuid IS NULL OR (argument_id,grounding_set_id)>($6,$7))
+        ORDER BY argument_id,grounding_set_id LIMIT $8",
     ).bind(workspace).bind(situation).bind(identity.to_string())
      .bind(query.relationship_id).bind(query.via_relationship_id)
+     .bind(query.after_argument_id).bind(query.after_grounding_set_id).bind(i64::from(limit)+1)
      .fetch_all(&mut *tx).await?;
     tx.commit().await?;
-    let truncated = rows.len() > 100;
+    let truncated = rows.len() > usize::from(limit);
     let records: Vec<_> = rows
         .into_iter()
-        .take(100)
+        .take(usize::from(limit))
         .map(
             |(argument_id, grounding_set_id, suspension_event_id)| ReconsiderableSuspension {
                 route: GroundingRouteRef {
@@ -510,7 +524,11 @@ pub async fn reconsiderable_dependence(
             },
         )
         .collect();
-    Ok(json!({"records":records,"truncated":truncated}))
+    let next_after = records
+        .last()
+        .filter(|_| truncated)
+        .map(|record| record.route);
+    Ok(json!({"records":records,"truncated":truncated,"next_after":next_after}))
 }
 
 #[derive(Deserialize)]
