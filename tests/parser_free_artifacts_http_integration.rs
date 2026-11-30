@@ -5594,3 +5594,6 @@ mod representation_transfer_replay;
 
 #[path = "support/artifact_storage_replay.rs"]
 mod artifact_storage_replay;
+
+#[path = "support/alder_bend_acceptance.rs"]
+mod alder_bend_acceptance;
