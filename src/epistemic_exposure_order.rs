@@ -101,6 +101,7 @@ pub struct ListReports {
     pub direction: Option<Direction>,
     pub source_object_id: Option<Uuid>,
     pub source_representation_id: Option<Uuid>,
+    pub recorded_by: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -340,6 +341,7 @@ pub async fn list_reports(
              AND ($9::boolean IS NULL OR (w.report_id IS NULL)=$9)
              AND ($10::text IS NULL OR r.direction=$10)
              AND ($11::uuid IS NULL OR (r.source_object_id,r.source_representation_id)=($11,$12))
+             AND ($13::uuid IS NULL OR r.recorded_by=$13)
            ORDER BY r.report_id LIMIT $8
          ) report ORDER BY report_id"
     );
@@ -360,6 +362,7 @@ pub async fn list_reports(
         .bind(input.direction.map(Direction::db_value))
         .bind(input.source_object_id)
         .bind(input.source_representation_id)
+        .bind(input.recorded_by)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()

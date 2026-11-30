@@ -4946,6 +4946,11 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
             .0,
         StatusCode::BAD_REQUEST
     );
+    let recorder = current["order_reports"][0]["recorded_by"].as_str().unwrap();
+    let (_, by_recorder) = page("2026-11-23", &format!("&recorded_by={recorder}")).await;
+    assert_eq!(by_recorder["records"].as_array().unwrap().len(), 2);
+    let (_, other_recorder) = page("2026-11-23", &format!("&recorded_by={}", Uuid::new_v4())).await;
+    assert_eq!(other_recorder["records"], json!([]));
     let (status, first_page) = page("2026-11-23", "&limit=1").await;
     assert_eq!(status, StatusCode::OK, "{first_page}");
     let cursor = first_page["next_after"].as_str().unwrap();
