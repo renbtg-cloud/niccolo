@@ -59,6 +59,8 @@ async fn find(
 pub struct TransferQuery {
     direction: Option<Direction>,
     representation_id: Option<Uuid>,
+    artifact_id: Option<Uuid>,
+    related_situation_id: Option<Uuid>,
     after: Option<String>,
     limit: Option<u16>,
 }
@@ -116,6 +118,9 @@ pub async fn list(
              OR (NOT $6::boolean AND source_situation_id=$2))
            AND ($3::uuid IS NULL OR (target_situation_id,transfer_id)>($3,$4))
            AND ($7::uuid IS NULL OR representation_id=$7)
+           AND ($8::uuid IS NULL OR artifact_id=$8)
+           AND ($9::uuid IS NULL OR CASE WHEN $6::boolean
+                THEN source_situation_id=$9 ELSE target_situation_id=$9 END)
          ORDER BY target_situation_id,transfer_id LIMIT $5",
     )
     .bind(workspace)
@@ -125,6 +130,8 @@ pub async fn list(
     .bind(i64::from(limit) + 1)
     .bind(!matches!(query.direction, Some(Direction::Outgoing)))
     .bind(query.representation_id)
+    .bind(query.artifact_id)
+    .bind(query.related_situation_id)
     .fetch_all(&mut *tx)
     .await?
     .iter()

@@ -2312,6 +2312,24 @@ async fn alder_bend_replays_claires_correction_across_two_investigations() {
         )
         .await;
     assert_eq!(scoped["records"], json!([recorded]));
+    let filtered = police
+        .case_request(
+            &format!(
+                "{transfer_path}?related_situation_id={}&artifact_id={}",
+                audit.situation,
+                recorded["artifact_id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(filtered["records"], json!([recorded]));
+    let unrelated = police
+        .case_request(
+            &format!("{transfer_path}?related_situation_id={}", Uuid::new_v4()),
+            None,
+        )
+        .await;
+    assert_eq!(unrelated["records"], json!([]));
     let police_outgoing = police
         .case_request(&format!("{transfer_path}?direction=outgoing"), None)
         .await;
