@@ -182,3 +182,49 @@ async fn exact_transfer_history_preserves_each_situation_in_the_handoff_chain() 
     assert_eq!(chain[1]["source_situation_id"], json!(source.situation));
     assert_eq!(received["truncated"], false);
 }
+
+#[tokio::test]
+async fn direct_recording_and_handoff_have_one_winner_for_the_same_representation_id() {
+    let source = setup_with_focus("Preserve the first record of a received witness passage.").await;
+    let (artifact, representation) = source_representation(&source).await;
+    let target = new_situation(&source).await;
+    target
+        .case_request(
+            &format!("artifacts/{artifact}"),
+            Some(json!({
+                "artifact_type":"DOCUMENT","label":"Witness account"
+            })),
+        )
+        .await;
+    let mut manual = representation_input();
+    manual["content"] = json!("An independent transcript with a different phrasing.");
+    let view = format!("artifacts/{artifact}/representations/{representation}");
+    let manual_request = request("POST", &uri(&target, &view), &target.token, Some(manual));
+    let transfer = Uuid::new_v4();
+    let transfer_path = format!("{TRANSFERS}/{transfer}");
+    let transfer_request = request(
+        "POST",
+        &uri(&target, &transfer_path),
+        &target.token,
+        Some(handoff_input(&source, representation)),
+    );
+    let (direct, copied) = tokio::join!(
+        invoke(target.router.clone(), manual_request),
+        invoke(target.router.clone(), transfer_request),
+    );
+    assert!(
+        matches!(
+            (direct.0, copied.0),
+            (StatusCode::CREATED, StatusCode::CONFLICT)
+                | (StatusCode::CONFLICT, StatusCode::CREATED)
+        ),
+        "{direct:?} {copied:?}"
+    );
+    let history = target
+        .case_request(&format!("{view}/transfer-history"), None)
+        .await;
+    assert_eq!(
+        history["received_via"].as_array().unwrap().len(),
+        usize::from(copied.0 == StatusCode::CREATED)
+    );
+}
