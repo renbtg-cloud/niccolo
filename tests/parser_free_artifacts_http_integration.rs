@@ -2302,6 +2302,16 @@ async fn alder_bend_replays_claires_correction_across_two_investigations() {
         .case_request(&format!("{transfer_path}?direction=outgoing"), None)
         .await;
     assert!(outgoing["records"].as_array().unwrap().contains(&recorded));
+    let scoped = audit
+        .case_request(
+            &format!(
+                "{transfer_path}?direction=outgoing&representation_id={}",
+                recorded["representation_id"].as_str().unwrap()
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(scoped["records"], json!([recorded]));
     let police_outgoing = police
         .case_request(&format!("{transfer_path}?direction=outgoing"), None)
         .await;

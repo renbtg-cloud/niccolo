@@ -58,6 +58,7 @@ async fn find(
 #[serde(deny_unknown_fields)]
 pub struct TransferQuery {
     direction: Option<Direction>,
+    representation_id: Option<Uuid>,
     after: Option<String>,
     limit: Option<u16>,
 }
@@ -114,6 +115,7 @@ pub async fn list(
            AND (($6::boolean AND target_situation_id=$2)
              OR (NOT $6::boolean AND source_situation_id=$2))
            AND ($3::uuid IS NULL OR (target_situation_id,transfer_id)>($3,$4))
+           AND ($7::uuid IS NULL OR representation_id=$7)
          ORDER BY target_situation_id,transfer_id LIMIT $5",
     )
     .bind(workspace)
@@ -122,6 +124,7 @@ pub async fn list(
     .bind(after_transfer)
     .bind(i64::from(limit) + 1)
     .bind(!matches!(query.direction, Some(Direction::Outgoing)))
+    .bind(query.representation_id)
     .fetch_all(&mut *tx)
     .await?
     .iter()
