@@ -67,6 +67,7 @@ pub struct ArchivedRouteChange {
 pub struct ArchivedRouteState {
     pub disposition: RouteDisposition,
     pub grounds_truncated: bool,
+    pub decision_event_id: Option<Uuid>,
 }
 
 impl From<&Route> for ArchivedRouteState {
@@ -76,6 +77,7 @@ impl From<&Route> for ArchivedRouteState {
                 route.suspended_by_decision_id.is_some(),
             ),
             grounds_truncated: route.grounds_truncated,
+            decision_event_id: route.suspended_by_decision_id.or(route.use_decision_id),
         }
     }
 }
@@ -110,7 +112,18 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
             let current_route = after.get(&route).copied();
             let prior = prior_route.map(ArchivedRouteState::from);
             let current = current_route.map(ArchivedRouteState::from);
-            if prior == current {
+            let changed = match (&prior, &current) {
+                (Some(prior), Some(current)) => {
+                    prior.disposition != current.disposition
+                        || prior.grounds_truncated != current.grounds_truncated
+                        || prior
+                            .decision_event_id
+                            .zip(current.decision_event_id)
+                            .is_some_and(|(before, after)| before != after)
+                }
+                _ => true,
+            };
+            if !changed {
                 return None;
             }
             let conclusion_object_id = prior_route.or(current_route)?.conclusion_object_id;
