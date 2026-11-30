@@ -1232,6 +1232,44 @@ async fn review_ninas_statement(police: &Case, parent: Uuid) -> CrossingReview {
     }
 }
 
+async fn record_friday_review(audit: &Case, analysis: Uuid) {
+    let root = format!("analysis-snapshots/{analysis}");
+    let decision = Uuid::new_v4();
+    let path = format!("{root}/decision-points/{decision}");
+    audit.create(&path,json!({
+        "question":"What can the audit bring to Friday's contract review?",
+        "context_note":"The renewal vote is scheduled for Friday. The invoice and access arrangements remain distinct questions."
+    })).await;
+    let defer = Uuid::new_v4();
+    audit.create(&format!("{path}/options/{defer}"),json!({
+        "ordinal":1,"text":"Refer the unresolved quarry charge for a documented follow-up.",
+        "tradeoff_note":"The charge remains open while the reviewer seeks a record of completion."
+    })).await;
+    audit.create(&format!("{path}/options/{}",Uuid::new_v4()),json!({
+        "ordinal":2,"text":"Proceed with the contract review while disclosing the unresolved charge.",
+        "tradeoff_note":"The deadline remains, and the decision maker must weigh that outstanding issue."
+    })).await;
+    let readiness = audit.create(&format!("{path}/readiness/{}",Uuid::new_v4()),json!({
+        "subject_label":"Quarry charge","readiness":"NOT_READY",
+        "rationale":"The invoice and dispatch chronology leave actual completion unresolved.",
+        "unresolved_unknowns":"Whether the quarry removal took place and whether Caleb took the keys.",
+        "reversal_conditions":[{"condition_id":Uuid::new_v4(),"condition_text":"An independent contemporaneous record establishing actual completion.",
+            "impact":"MAY_REVERSE"}]
+    })).await;
+    assert_eq!(readiness["readiness"], "NOT_READY");
+    assert_eq!(readiness["human_owns_decision"], true);
+    let selection = audit.create(&format!("{path}/selections/{}",Uuid::new_v4()),json!({
+        "kind":"SELECTED","option_id":defer,"note":"Ruth records a bounded follow-up for Friday's review."
+    })).await;
+    assert_eq!(selection["selection_means_executed"], false);
+    let package = audit.get(&format!("{root}/decision-points")).await;
+    assert_eq!(package["package_executes_actions"], false);
+    let item = case_row(&package, "decisions", "decision_id", decision);
+    assert_eq!(item["selected_option_id"], json!(defer));
+    assert_eq!(item["options"].as_array().unwrap().len(), 2);
+    assert_eq!(item["selection_means_system_recommendation"], false);
+}
+
 #[tokio::test]
 async fn alder_bend_replays_the_four_round_investigation() {
     let police = police_case().await;
@@ -1514,6 +1552,7 @@ async fn alder_bend_replays_the_four_round_investigation() {
         )["kind"],
         "INFORMATION_GAP"
     );
+    record_friday_review(&audit.case, audited_keys.id).await;
     for archived in [
         &original,
         &police_second,
