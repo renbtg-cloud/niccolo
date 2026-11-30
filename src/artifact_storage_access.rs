@@ -3,8 +3,8 @@ use super::{
     AccessEventInput, ArtifactError, checkpoint, lock_situation, record_storage_access_event_in,
     scoped, valid_access_status, valid_optional,
 };
-use serde::Deserialize;
-use sqlx::{PgPool, Postgres, Transaction};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -94,4 +94,101 @@ pub async fn record(
     }
     tx.commit().await?;
     Ok(created)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Query {
+    before: Option<Uuid>,
+    limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct Event {
+    access_event_id: Uuid,
+    access_status: String,
+    status_basis: String,
+    note: Option<String>,
+    recorded_by: Uuid,
+    recorded_at: String,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    records: Vec<Event>,
+    next_before: Option<Uuid>,
+}
+
+fn decode(row: sqlx::postgres::PgRow) -> Result<Event, sqlx::Error> {
+    Ok(Event {
+        access_event_id: row.try_get("access_event_id")?,
+        access_status: row.try_get("access_status")?,
+        status_basis: row.try_get("status_basis")?,
+        note: row.try_get("note")?,
+        recorded_by: row.try_get("recorded_by_principal_id")?,
+        recorded_at: row.try_get("recorded_at")?,
+    })
+}
+
+const COLUMNS: &str = "access_event_id,access_status,status_basis,note,recorded_by_principal_id,
+    to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS recorded_at";
+
+pub async fn list(pool: &PgPool, scope: Scope, query: Query) -> Result<Page, ArtifactError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(ArtifactError::Invalid);
+    }
+    let mut tx = scoped(pool, scope.workspace, true).await?;
+    require_reference(
+        &mut tx,
+        scope.workspace,
+        scope.situation,
+        scope.artifact,
+        scope.reference,
+    )
+    .await?;
+    let before: Option<i64> = if let Some(event) = query.before {
+        Some(
+            sqlx::query_scalar(
+                "SELECT event_no FROM niccolo.artifact_storage_access_events
+             WHERE (workspace_id,artifact_id,storage_reference_id,access_event_id)=($1,$2,$3,$4)",
+            )
+            .bind(scope.workspace)
+            .bind(scope.artifact)
+            .bind(scope.reference)
+            .bind(event)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ArtifactError::Invisible)?,
+        )
+    } else {
+        None
+    };
+    let mut records = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM niccolo.artifact_storage_access_events
+         WHERE (workspace_id,artifact_id,storage_reference_id)=($1,$2,$3)
+           AND ($4::bigint IS NULL OR event_no<$4)
+         ORDER BY event_no DESC LIMIT $5",
+    ))
+    .bind(scope.workspace)
+    .bind(scope.artifact)
+    .bind(scope.reference)
+    .bind(before)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(decode)
+    .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_before = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|entry| entry.access_event_id)
+    } else {
+        None
+    };
+    Ok(Page {
+        records,
+        next_before,
+    })
 }

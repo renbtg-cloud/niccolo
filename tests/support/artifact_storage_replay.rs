@@ -103,7 +103,7 @@ async fn storage_reference_discovery_pages_the_artifacts_declared_locations() {
 #[tokio::test]
 async fn access_updates_record_an_attributed_declaration_without_replacing_location_metadata() {
     let (case, artifact) = storage_case().await;
-    let (reference, _) = add_reference(&case, artifact, "AVAILABLE").await;
+    let (reference, initial_event) = add_reference(&case, artifact, "AVAILABLE").await;
     let location = format!("artifacts/{artifact}/storage-references/{reference}");
     let prior = case.case_request(&location, None).await;
     let event = Uuid::new_v4();
@@ -128,4 +128,21 @@ async fn access_updates_record_an_attributed_declaration_without_replacing_locat
     assert_eq!(current["locator"], prior["locator"]);
     assert_eq!(current["access_status"], "ACCESS_DENIED");
     assert_eq!(current["access_status_basis"], "HUMAN_DECLARATION");
+    let history = format!("{location}/access-events");
+    let latest = case.case_request(&format!("{history}?limit=1"), None).await;
+    assert_eq!(latest["records"][0]["access_event_id"], json!(event));
+    assert_eq!(latest["records"][0]["recorded_by"], prior["recorded_by"]);
+    assert!(
+        latest["records"][0]["recorded_at"]
+            .as_str()
+            .unwrap()
+            .ends_with('Z')
+    );
+    let cursor = latest["next_before"].as_str().unwrap();
+    let next = case
+        .case_request(&format!("{history}?limit=1&before={cursor}"), None)
+        .await;
+    assert_eq!(next["records"][0]["access_event_id"], json!(initial_event));
+    assert_eq!(next["records"][0]["access_status"], "AVAILABLE");
+    assert!(next["next_before"].is_null());
 }
