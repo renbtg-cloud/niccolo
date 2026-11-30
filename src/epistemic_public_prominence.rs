@@ -701,6 +701,8 @@ pub async fn lookup(
 #[serde(deny_unknown_fields)]
 pub struct CatalogQuery {
     known_through: String,
+    claim_object_id: Option<Uuid>,
+    representation_id: Option<Uuid>,
     cue: Option<Cue>,
     observation: Option<Observation>,
     subject_actor_id: Option<Uuid>,
@@ -722,7 +724,10 @@ pub async fn catalog(
     query: CatalogQuery,
 ) -> Result<CatalogPage, WorkbenchError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) || !calendar_date(&query.known_through) {
+    if !(1..=100).contains(&limit)
+        || !calendar_date(&query.known_through)
+        || query.claim_object_id.is_some() != query.representation_id.is_some()
+    {
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -749,6 +754,7 @@ pub async fn catalog(
               AND ($7::uuid IS NULL OR p.audience_actor_id=$7)
               AND ($8::text IS NULL OR p.cue=$8)
               AND ($9::text IS NULL OR p.observation=$9)
+              AND ($10::uuid IS NULL OR (p.claim_object_id,p.representation_id)=($10,$11))
             ORDER BY p.record_id LIMIT $5
          ) catalog ORDER BY record_id"
     );
@@ -762,6 +768,8 @@ pub async fn catalog(
         .bind(query.audience_actor_id)
         .bind(query.cue.map(encode))
         .bind(query.observation.map(encode))
+        .bind(query.claim_object_id)
+        .bind(query.representation_id)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
