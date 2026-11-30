@@ -6,6 +6,7 @@ pub mod analysis_coverage;
 pub mod analysis_delta;
 pub mod analysis_output;
 pub mod analysis_review;
+mod analysis_route_history;
 pub mod analysis_snapshot;
 pub mod analysis_workbench_support;
 pub mod api;

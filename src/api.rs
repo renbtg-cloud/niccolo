@@ -8,6 +8,7 @@ use crate::analysis_coverage::{self, AnalysisCoverageError};
 use crate::analysis_delta::{self, AnalysisDeltaError};
 use crate::analysis_output::{self, AnalysisOutputError};
 use crate::analysis_review::{self, AnalysisReviewError};
+use crate::analysis_route_history;
 use crate::analysis_snapshot::{self, AnalysisSnapshotError};
 use crate::artifacts::{
     self, ArtifactError, ArtifactInput, ArtifactRelationshipInput, RepresentationInput,
@@ -525,6 +526,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/arguments/{argument}/grounding/{grounding}",
             post(create_expert_grounding_set),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/arguments/{argument}/grounding/{grounding}/analysis-history",
+            get(list_route_analysis_history),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/arguments/{argument}/grounding/{grounding}/applicability/{event}",
@@ -2675,6 +2680,22 @@ async fn analysis_context_summary(
         }),
         StatusCode::OK,
     ))
+}
+
+async fn list_route_analysis_history(
+    State(state): State<AppState>,
+    Path((workspace, situation, argument, grounding_set)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<analysis_route_history::HistoryQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let route = epistemic_workbench::GroundingRouteRef {
+        argument_id: argument,
+        grounding_set_id: grounding_set,
+    };
+    let history =
+        analysis_route_history::list(&state.pool, workspace, situation, route, query).await?;
+    Ok(no_store(json!(history), StatusCode::OK))
 }
 
 async fn analysis_delta(
