@@ -701,6 +701,7 @@ pub async fn lookup(
 #[serde(deny_unknown_fields)]
 pub struct CatalogQuery {
     known_through: String,
+    on: Option<String>,
     recorded_by: Option<Uuid>,
     state: Option<CatalogState>,
     claim_object_id: Option<Uuid>,
@@ -736,6 +737,7 @@ pub async fn catalog(
     if !(1..=100).contains(&limit)
         || !calendar_date(&query.known_through)
         || query.claim_object_id.is_some() != query.representation_id.is_some()
+        || query.on.as_deref().is_some_and(|on| !calendar_date(on))
     {
         return Err(WorkbenchError::Invalid);
     }
@@ -766,6 +768,7 @@ pub async fn catalog(
               AND ($10::uuid IS NULL OR (p.claim_object_id,p.representation_id)=($10,$11))
               AND ($12::boolean IS NULL OR (w.record_id IS NULL)=$12)
               AND ($13::uuid IS NULL OR p.recorded_by=$13)
+              AND ($14::text IS NULL OR $14::text::date BETWEEN p.effective_from AND p.effective_through)
             ORDER BY p.record_id LIMIT $5
          ) catalog ORDER BY record_id"
     );
@@ -787,6 +790,7 @@ pub async fn catalog(
                 .map(|state| matches!(state, CatalogState::Active)),
         )
         .bind(query.recorded_by)
+        .bind(&query.on)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
