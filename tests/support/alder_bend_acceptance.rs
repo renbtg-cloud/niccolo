@@ -610,6 +610,89 @@ async fn correct_the_audit_sighting(audit: &Audit, police: &Case) -> AuditCorrec
     }
 }
 
+async fn interpret_dispatch_field(audit: &Audit, correction: &AuditCorrection) -> Analysis {
+    let case = &audit.case;
+    let column = case
+        .node(
+            "PROPOSITION",
+            "The source form defines Time as the opening of the dispatch call.",
+            "The field definition supplies the meaning of the ambiguous column.",
+        )
+        .await;
+    case.source(
+        column,
+        "Dispatch form definition",
+        "Dispatch office",
+        "Time records when the call was opened. Separate fields record arrival and completion.",
+    )
+    .await;
+    let clarification = case.supersede(audit.initial_reading,column,
+        "Replace the unconfirmed reading of the dispatch extract with the documented definition.").await;
+    assert_affected(
+        &case.get("epistemic/workbench").await,
+        clarification,
+        audit.call_route,
+    );
+
+    let registration = case
+        .node(
+            "PROPOSITION",
+            "Eli recalls the order being entered the next morning at 08:14.",
+            "Eli was at the counter on Wednesday and describes the act of registration.",
+        )
+        .await;
+    case.source(
+        registration,
+        "Eli's registration statement",
+        "Eli Boone",
+        "I saw the order entered at 08:14 Wednesday. I was at the counter that morning.",
+    )
+    .await;
+    let office_entry = case
+        .node(
+            "FINDING",
+            "The dossier records when the pharmacy order was entered.",
+            "The registration time concerns the order entry.",
+        )
+        .await;
+    let registration_route = case
+        .support(
+            office_entry,
+            &[registration],
+            "The statement addresses the order's entry into the system.",
+        )
+        .await;
+
+    let call_suspension = case.decide(audit.call_route,"SUSPEND",None,&[column],
+        "The 20:00 call opening supplies no basis for placing the unit at the pharmacy at 20:00.").await;
+    let analysis = case.analyze(Some(correction.analysis.id)).await;
+    analysis.check_route(audit.old_sighting_route, Some(correction.suspension));
+    analysis.check_route(audit.call_route, Some(call_suspension));
+    analysis.check_route(audit.billed_route, None);
+    analysis.check_route(registration_route, None);
+    let view = case
+        .get(&format!("analysis-snapshots/{}/bff/epistemic", analysis.id))
+        .await;
+    assert!(
+        view["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|claim| claim["kind"] == "UNCERTAINTY"
+                && claim["text"] == format!("No active route for {AUDIT_CONFLICT}"))
+    );
+    assert_eq!(
+        case_row(
+            &case.get("epistemic/workbench").await,
+            "nodes",
+            "object_id",
+            audit.execution_gap
+        )["kind"],
+        "INFORMATION_GAP"
+    );
+    analysis
+}
+
 const WAVE: &str = "Daniel's gesture was directed to the tow truck driver.";
 
 struct CrossingReview {
@@ -966,6 +1049,9 @@ async fn alder_bend_replays_the_four_round_investigation() {
         correction.clock_record.representation
     );
     let crossing = review_ninas_statement(&police, police_second.id).await;
+    crossing.analysis.check_route(early_route, None);
+    let audit_final = interpret_dispatch_field(&audit, &correction).await;
+    assert_ne!(audit_final.id, audit.baseline.id);
     assert_ne!(crossing.analysis.id, original.id);
     assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
     assert_ne!(mare, Uuid::nil());
