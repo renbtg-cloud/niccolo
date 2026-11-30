@@ -499,7 +499,20 @@ async fn investigator_basis(
         let kind = object_available_in_situation(tx, workspace, situation, object)
             .await?
             .ok_or(WorkbenchError::Invisible)?;
-        materials.push(json!({"object_id":object,"kind":kind}));
+        let mut representations: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT representation_id FROM niccolo.workbench_artifact_provenance
+             WHERE (workspace_id,situation_id,object_id)=($1,$2,$3)
+             ORDER BY representation_id LIMIT 17",
+        )
+        .bind(workspace)
+        .bind(situation)
+        .bind(object)
+        .fetch_all(&mut **tx)
+        .await?;
+        let truncated = representations.len() > 16;
+        representations.truncate(16);
+        materials.push(json!({"object_id":object, "kind":kind,
+            "representation_ids":representations,"representations_truncated":truncated}));
     }
     Ok(json!({"kind":"INVESTIGATOR_REVIEW","materials":materials}))
 }
