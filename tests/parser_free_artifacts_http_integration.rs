@@ -692,6 +692,38 @@ async fn alder_bend_queries_recognizability_by_audience_and_two_dates() {
         "/v1/workspaces/{}/situations/{}/",
         case.workspace, case.situation
     );
+    let catalog = "epistemic/public-prominence/records";
+    let mut expected: Vec<_> = ids[..2].to_vec();
+    expected.sort_unstable();
+    let page = case
+        .case_request(&format!("{catalog}?known_through=2026-11-18&limit=1"), None)
+        .await;
+    assert_eq!(page["records"][0]["record_id"], json!(expected[0]));
+    assert_eq!(page["next_after"], json!(expected[0]));
+    let after = expected[0];
+    let page = case
+        .case_request(
+            &format!("{catalog}?known_through=2026-11-18&limit=1&after={after}"),
+            None,
+        )
+        .await;
+    assert_eq!(page["records"][0]["record_id"], json!(expected[1]));
+    assert_eq!(page["next_after"], Value::Null);
+    let author = page["records"][0]["recorded_by"].as_str().unwrap();
+    let one_claim = case.case_request(&format!("{catalog}?known_through=2026-11-20&on=2026-11-17&subject_actor_id={frank}&audience_actor_id={students}&cue=NAME&observation=RECOGNITION_REPORTED&claim_object_id={roll_call}&representation_id={name_source}&recorded_by={author}"), None).await;
+    assert_eq!(one_claim["records"].as_array().unwrap().len(), 1);
+    assert_eq!(one_claim["records"][0]["record_id"], json!(ids[1]));
+    let (status, _) = invoke(
+        case.router.clone(),
+        request(
+            "GET",
+            &format!("{base}{catalog}?known_through=2026-11-20&claim_object_id={roll_call}"),
+            &case.token,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut foreign_basis = create[0].clone();
     foreign_basis["representation_id"] = json!(name_source);
     let mut changed_scope = create[0].clone();
