@@ -2988,6 +2988,28 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         json!(sighting)
     );
     assert_eq!(decision["basis"]["result"]["review"], *review);
+    let catalog = "epistemic/route-use-decisions";
+    let audit_uri = format!("{base}/{catalog}/{suspension}");
+    let response = case
+        .router
+        .clone()
+        .oneshot(request("GET", &audit_uri, &reader, None))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let audit: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(&audit["decision"], decision);
+    assert_eq!(audit["previous_event_id"], Value::Null);
+    assert_eq!(audit["next_event_id"], Value::Null);
+    let absent = format!(
+        "/v1/workspaces/{}/situations/{}/{catalog}/{suspension}",
+        case.workspace,
+        Uuid::new_v4()
+    );
+    let (status, _) = invoke(case.router.clone(), request("GET", &absent, &reader, None)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let advice = &case.case_request(&dashboard_path, None).await["reanalysis"];
     assert_eq!(advice["recommended"], true);
     assert_eq!(advice["input_revision"], advice["current_revision"]);
