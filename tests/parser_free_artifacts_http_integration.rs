@@ -2027,6 +2027,22 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
     restore["rationale"] = json!("Restore this route after accepting its limited value.");
     case.case_request(&format!("{route_use}/{restore_id}"), Some(restore))
         .await;
+    assert_eq!(
+        case.case_request(&first_delta, None).await["workbench_route_use_changes"],
+        json!([])
+    );
+    let revised_delta = case
+        .case_request(&format!("analysis-snapshots/{second_analysis}/delta"), None)
+        .await;
+    assert_eq!(
+        revised_delta["workbench_route_use_changes"],
+        json!([{
+            "argument_id":identity_argument, "grounding_set_id":hat_route, "conclusion_object_id":hypothesis,
+            "frozen_disposition":"SUSPEND","current_disposition":"USE",
+            "frozen_suspension_event_id":suspend_id,"frozen_use_event_id":null,
+            "current_decision_event_id":restore_id,"cited_claim_ids":[]
+        }])
+    );
     let restored = case.case_request("epistemic/workbench", None).await;
     let current = case_row(
         &restored,
