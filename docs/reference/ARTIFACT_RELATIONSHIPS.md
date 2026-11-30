@@ -54,3 +54,25 @@ a replacement, the response includes its author, rationale, and date.
 Records are ordered by relationship UUID for traversal. This ordering is
 independent of event order and correction lineage. Archived records show
 their withdrawal details and replacement ID when one exists.
+
+## Supplied representations and handoffs
+
+Use `GET /artifacts/{artifact}/representations` for a page of metadata and
+`GET /artifacts/{artifact}/representations/{representation}` for the exact
+supplied content and its attribution. The collection supports `after`,
+`limit`, `representation_type`, `producer_type`, `completeness_status`,
+and `origin=local|received`. Received entries identify the handoff and
+the Situation that supplied them.
+
+`GET /artifacts/representation-transfers` lists incoming handoffs by default.
+Set `direction=outgoing` to see handoffs from the Situation. Optional
+`artifact_id`, `representation_id`, `related_situation_id`, and
+`recorded_by` narrow either view. To page, use the returned `next_after`
+with the same filters. The cursor includes the receiving Situation because
+different recipients can use the same transfer ID.
+
+`GET /artifacts/{artifact}/representations/{representation}/transfer-history`
+follows documented handoffs back from the requested Situation. The newest
+handoff appears first. The result identifies whether additional steps remain
+after the first 32. Continue from the source Situation of the last returned
+handoff to view those steps.
