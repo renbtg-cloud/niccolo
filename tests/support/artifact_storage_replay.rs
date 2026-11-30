@@ -162,3 +162,27 @@ async fn access_updates_record_an_attributed_declaration_without_replacing_locat
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn storage_access_revision_preserves_the_declaration_seen_by_an_earlier_analysis() {
+    let (case, artifact) = storage_case().await;
+    let (reference, _) = add_reference(&case, artifact, "AVAILABLE").await;
+    let before = super::cross_case_freeze(&case, None).await;
+    case.case_request(
+        &format!(
+            "artifacts/{artifact}/storage-references/{reference}/access-events/{}",
+            Uuid::new_v4()
+        ),
+        Some(json!({"access_status":"NOT_FOUND","note":"The registrar reported a move."})),
+    )
+    .await;
+    let after = super::cross_case_freeze(&case, Some(before)).await;
+    for (revision, status) in [(before, "AVAILABLE"), (after, "NOT_FOUND")] {
+        let packet = super::cross_case_packet(&case, revision).await;
+        let refs = packet.frozen_input.artifact_storage_references;
+        assert_eq!(refs.len(), 1);
+        assert_eq!(refs[0].storage_reference_id, reference);
+        assert_eq!(refs[0].access_status, status);
+        assert_eq!(refs[0].access_status_basis, "HUMAN_DECLARATION");
+    }
+}
