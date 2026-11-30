@@ -145,4 +145,20 @@ async fn access_updates_record_an_attributed_declaration_without_replacing_locat
     assert_eq!(next["records"][0]["access_event_id"], json!(initial_event));
     assert_eq!(next["records"][0]["access_status"], "AVAILABLE");
     assert!(next["next_before"].is_null());
+    assert_eq!(
+        case.case_request(&format!("{history}/{initial_event}"), None)
+            .await,
+        next["records"][0]
+    );
+    let (another, _) = add_reference(&case, artifact, "AVAILABLE").await;
+    let wrong = uri(
+        &case,
+        &format!("artifacts/{artifact}/storage-references/{another}/access-events/{initial_event}"),
+    );
+    let (status, _) = invoke(
+        case.router.clone(),
+        request("GET", &wrong, &case.token, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

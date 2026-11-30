@@ -133,6 +133,31 @@ fn decode(row: sqlx::postgres::PgRow) -> Result<Event, sqlx::Error> {
 const COLUMNS: &str = "access_event_id,access_status,status_basis,note,recorded_by_principal_id,
     to_char(recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS recorded_at";
 
+pub async fn get(pool: &PgPool, scope: Scope, event: Uuid) -> Result<Event, ArtifactError> {
+    let mut tx = scoped(pool, scope.workspace, true).await?;
+    require_reference(
+        &mut tx,
+        scope.workspace,
+        scope.situation,
+        scope.artifact,
+        scope.reference,
+    )
+    .await?;
+    let row = sqlx::query(&format!(
+        "SELECT {COLUMNS} FROM niccolo.artifact_storage_access_events
+         WHERE (workspace_id,artifact_id,storage_reference_id,access_event_id)=($1,$2,$3,$4)"
+    ))
+    .bind(scope.workspace)
+    .bind(scope.artifact)
+    .bind(scope.reference)
+    .bind(event)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ArtifactError::Invisible)?;
+    tx.commit().await?;
+    Ok(decode(row)?)
+}
+
 pub async fn list(pool: &PgPool, scope: Scope, query: Query) -> Result<Page, ArtifactError> {
     let limit = query.limit.unwrap_or(25);
     if !(1..=100).contains(&limit) {
