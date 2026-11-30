@@ -1970,6 +1970,40 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
         json!(suspend_id)
     );
 
+    let history_path =
+        format!("epistemic/arguments/{identity_argument}/grounding/{hat_route}/analysis-history");
+    let newest = case
+        .case_request(&format!("{history_path}?limit=1"), None)
+        .await;
+    assert_eq!(
+        newest["route"],
+        json!({"argument_id":identity_argument,"grounding_set_id":hat_route})
+    );
+    assert_eq!(newest["records"][0]["analysis_id"], json!(second_analysis));
+    assert_eq!(newest["records"][0]["disposition"], "SUSPEND");
+    assert_eq!(
+        newest["records"][0]["frozen_decision_event_id"],
+        json!(suspend_id)
+    );
+    assert_eq!(newest["records"][0]["cited_claim_ids"], json!([]));
+    assert_eq!(newest["next_before"], json!(second_analysis));
+    let older = case
+        .case_request(
+            &format!("{history_path}?limit=1&before={second_analysis}"),
+            None,
+        )
+        .await;
+    assert_eq!(older["records"][0]["analysis_id"], json!(first_analysis));
+    assert_eq!(older["records"][0]["has_published_output"], true);
+    assert_eq!(
+        older["records"][0]["frozen_decision_event_id"],
+        json!(keep_id)
+    );
+    assert_eq!(
+        older["records"][0]["cited_claim_ids"],
+        json!([cited_hat["claim_id"]])
+    );
+    assert_eq!(older["next_before"], Value::Null);
     let (status, invalid_operation, invalid) = alder_analysis(
         &case,
         &base,
