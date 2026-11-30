@@ -99,6 +99,8 @@ pub struct ListReports {
     pub limit: Option<u16>,
     pub state: Option<ReportState>,
     pub direction: Option<Direction>,
+    pub source_object_id: Option<Uuid>,
+    pub source_representation_id: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -309,7 +311,10 @@ pub async fn list_reports(
     input: ListReports,
 ) -> Result<ReportPage, WorkbenchError> {
     let limit = input.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) || !calendar_date(&input.known_through) {
+    if !(1..=100).contains(&limit)
+        || !calendar_date(&input.known_through)
+        || input.source_object_id.is_some() != input.source_representation_id.is_some()
+    {
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -325,6 +330,7 @@ pub async fn list_reports(
              AND ($7::uuid IS NULL OR r.report_id > $7)
              AND ($9::boolean IS NULL OR (w.report_id IS NULL)=$9)
              AND ($10::text IS NULL OR r.direction=$10)
+             AND ($11::uuid IS NULL OR (r.source_object_id,r.source_representation_id)=($11,$12))
            ORDER BY r.report_id LIMIT $8
          ) report ORDER BY report_id"
     );
@@ -343,6 +349,8 @@ pub async fn list_reports(
                 .map(|state| matches!(state, ReportState::Active)),
         )
         .bind(input.direction.map(Direction::db_value))
+        .bind(input.source_object_id)
+        .bind(input.source_representation_id)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()

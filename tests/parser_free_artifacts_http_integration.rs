@@ -4914,6 +4914,20 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
     )
     .await;
     assert_eq!(active_before["records"], json!([]));
+    let source = format!("&source_object_id={viewing}&source_representation_id={viewing_source}");
+    let (_, cited) = page("2026-11-23", &source).await;
+    assert_eq!(cited["records"].as_array().unwrap().len(), 2);
+    let absent = format!(
+        "&source_object_id={viewing}&source_representation_id={}",
+        Uuid::new_v4()
+    );
+    assert_eq!(page("2026-11-23", &absent).await.1["records"], json!([]));
+    assert_eq!(
+        page("2026-11-23", &format!("&source_object_id={viewing}"))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     let (status, first_page) = page("2026-11-23", "&limit=1").await;
     assert_eq!(status, StatusCode::OK, "{first_page}");
     let cursor = first_page["next_after"].as_str().unwrap();
