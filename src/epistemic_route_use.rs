@@ -146,6 +146,8 @@ pub async fn get(
 pub struct ListQuery {
     pub limit: Option<u16>,
     pub before: Option<Uuid>,
+    pub argument_id: Option<Uuid>,
+    pub grounding_set_id: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -161,7 +163,9 @@ pub async fn list(
     query: ListQuery,
 ) -> Result<DecisionPage, WorkbenchError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit)
+        || query.grounding_set_id.is_some() && query.argument_id.is_none()
+    {
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -177,6 +181,8 @@ pub async fn list(
             .bind(workspace)
             .bind(situation)
             .bind(before)
+            .bind(query.argument_id)
+            .bind(query.grounding_set_id)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(WorkbenchError::Invisible)?,
@@ -189,6 +195,8 @@ pub async fn list(
                 recorded_at::text, basis::text
          FROM niccolo.epistemic_route_use_decisions
          WHERE workspace_id=$1 AND situation_id=$2 AND ($4::bigint IS NULL OR event_no < $4)
+           AND ($5::uuid IS NULL OR argument_id=$5)
+           AND ($6::uuid IS NULL OR grounding_set_id=$6)
          ORDER BY event_no DESC LIMIT $3",
     )
     .bind(workspace)
