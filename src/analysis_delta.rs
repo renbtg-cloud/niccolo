@@ -1,10 +1,12 @@
 //! Deterministic difference between an analysis' frozen Situation input and the
 //! Situation as it exists now. A delta is a change log, not a truth judgement.
+use crate::epistemic_workbench::GroundingRouteRef;
 use crate::{
     analysis_structure::AnalysisScope,
     analysis_workbench_support::{self, Basis},
     situation_store,
 };
+use serde::Serialize;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -30,6 +32,65 @@ pub struct RemovedContribution {
     pub corrected_by: Option<Uuid>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RouteUseChange {
+    #[serde(flatten)]
+    pub route: GroundingRouteRef,
+    pub frozen_disposition: RouteDisposition,
+    pub current_disposition: RouteDisposition,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RouteDisposition {
+    Use,
+    Suspend,
+}
+
+impl RouteDisposition {
+    fn from_suspension(suspended: bool) -> Self {
+        if suspended { Self::Suspend } else { Self::Use }
+    }
+}
+
+pub(crate) async fn route_use_changes_in(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: AnalysisScope,
+) -> Result<Vec<RouteUseChange>, sqlx::Error> {
+    let changes: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT r.argument_id,r.grounding_set_id,r.suspended_by_decision_id IS NOT NULL,
+                COALESCE(latest.disposition='SUSPEND',false)
+         FROM niccolo.situation_analysis_snapshots s
+         CROSS JOIN LATERAL jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
+           argument_id uuid,grounding_set_id uuid,suspended_by_decision_id uuid,grounds_truncated boolean)
+         LEFT JOIN LATERAL (
+           SELECT disposition FROM niccolo.epistemic_route_use_decisions d
+           WHERE (d.workspace_id,d.situation_id,d.argument_id,d.grounding_set_id)=
+                 (s.workspace_id,s.situation_id,r.argument_id,r.grounding_set_id)
+           ORDER BY event_no DESC LIMIT 1
+         ) latest ON true
+         WHERE (s.workspace_id,s.situation_id,s.analysis_id)=($1,$2,$3)
+           AND NOT r.grounds_truncated
+           AND (r.suspended_by_decision_id IS NOT NULL) <> COALESCE(latest.disposition='SUSPEND',false)
+         ORDER BY r.argument_id,r.grounding_set_id",
+    )
+    .bind(scope.workspace).bind(scope.situation).bind(scope.analysis)
+    .fetch_all(&mut **tx).await?;
+    Ok(changes
+        .into_iter()
+        .map(
+            |(argument_id, grounding_set_id, frozen, current)| RouteUseChange {
+                route: GroundingRouteRef {
+                    argument_id,
+                    grounding_set_id,
+                },
+                frozen_disposition: RouteDisposition::from_suspension(frozen),
+                current_disposition: RouteDisposition::from_suspension(current),
+            },
+        )
+        .collect())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalysisDelta {
     pub analysis_id: Uuid,
@@ -45,6 +106,7 @@ pub struct AnalysisDelta {
     pub added_contributions: Vec<situation_store::SnapshotContribution>,
     pub removed_contributions: Vec<RemovedContribution>,
     pub changed_workbench_route_use_count: i64,
+    pub workbench_route_use_changes: Vec<RouteUseChange>,
     pub newly_recorded_shared_origin_count: usize,
 }
 
@@ -220,25 +282,16 @@ pub async fn get(
             corrected_by,
         });
     }
-    let changed_workbench_route_use_count = sqlx::query_scalar(
-        "SELECT count(*) FROM niccolo.situation_analysis_snapshots s
-         CROSS JOIN LATERAL jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
-           argument_id uuid,grounding_set_id uuid,suspended_by_decision_id uuid,grounds_truncated boolean)
-         LEFT JOIN LATERAL (
-           SELECT disposition FROM niccolo.epistemic_route_use_decisions d
-           WHERE (d.workspace_id,d.situation_id,d.argument_id,d.grounding_set_id)=
-                 (s.workspace_id,s.situation_id,r.argument_id,r.grounding_set_id)
-           ORDER BY event_no DESC LIMIT 1
-         ) latest ON true
-         WHERE (s.workspace_id,s.situation_id,s.analysis_id)=($1,$2,$3)
-           AND NOT r.grounds_truncated
-           AND (r.suspended_by_decision_id IS NOT NULL) <> COALESCE(latest.disposition='SUSPEND',false)",
+    let workbench_route_use_changes = route_use_changes_in(
+        &mut tx,
+        AnalysisScope {
+            workspace,
+            situation,
+            analysis,
+        },
     )
-    .bind(workspace)
-    .bind(situation)
-    .bind(analysis)
-    .fetch_one(&mut *tx)
     .await?;
+    let changed_workbench_route_use_count = workbench_route_use_changes.len() as i64;
     let newly_recorded_shared_origin_count = newly_recorded_origins(
         &mut tx,
         AnalysisScope {
@@ -264,6 +317,7 @@ pub async fn get(
         added_contributions,
         removed_contributions,
         changed_workbench_route_use_count,
+        workbench_route_use_changes,
         newly_recorded_shared_origin_count,
     })
 }
