@@ -222,6 +222,7 @@ pub struct ListQuery {
     pub disposition: Option<Disposition>,
     pub recorded_by: Option<Uuid>,
     pub basis_kind: Option<BasisKind>,
+    pub basis_id: Option<Uuid>,
     #[serde(default)]
     pub latest_only: bool,
 }
@@ -263,6 +264,7 @@ pub async fn list(
     let limit = query.limit.unwrap_or(25);
     if !(1..=100).contains(&limit)
         || query.grounding_set_id.is_some() && query.argument_id.is_none()
+        || query.basis_id.is_some() && query.basis_kind.is_none()
     {
         return Err(WorkbenchError::Invalid);
     }
@@ -290,6 +292,7 @@ pub async fn list(
            AND ($7::text IS NULL OR disposition=$7)
            AND ($8::uuid IS NULL OR recorded_by=$8)
            AND ($9::text IS NULL OR (basis->'input') ? $9)
+           AND ($12::text IS NULL OR (basis->'input'->>$9)=$12)
          ORDER BY event_no DESC LIMIT $3",
     )
     .bind(workspace)
@@ -303,6 +306,7 @@ pub async fn list(
     .bind(query.basis_kind.map(BasisKind::identity_key))
     .bind(query.latest_only)
     .bind(as_of)
+    .bind(query.basis_id.map(|id| id.to_string()))
     .fetch_all(&mut *tx)
     .await?;
     let mut records = rows
