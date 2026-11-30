@@ -789,6 +789,8 @@ pub async fn situation_view(
 #[serde(deny_unknown_fields)]
 pub struct StorageReferenceQuery {
     access_status: Option<String>,
+    storage_type: Option<String>,
+    provider: Option<String>,
     after: Option<Uuid>,
     limit: Option<u16>,
 }
@@ -812,6 +814,14 @@ pub async fn list_storage_references(
             .access_status
             .as_deref()
             .is_some_and(|status| !valid_access_status(status))
+        || query
+            .storage_type
+            .as_deref()
+            .is_some_and(|kind| !one_line(kind, 64))
+        || query
+            .provider
+            .as_deref()
+            .is_some_and(|provider| !one_line(provider, 256))
     {
         return Err(ArtifactError::Invalid);
     }
@@ -832,6 +842,8 @@ pub async fn list_storage_references(
         "{STORAGE_REFERENCE_SELECT} AND r.artifact_id=$3
          AND ($4::uuid IS NULL OR r.storage_reference_id>$4)
          AND ($6::text IS NULL OR COALESCE(access.access_status,'UNKNOWN')=$6)
+         AND ($7::text IS NULL OR r.storage_type=$7)
+         AND ($8::text IS NULL OR r.provider=$8)
          ORDER BY r.storage_reference_id LIMIT $5"
     ))
     .bind(workspace)
@@ -840,6 +852,8 @@ pub async fn list_storage_references(
     .bind(query.after)
     .bind(i64::from(limit) + 1)
     .bind(query.access_status)
+    .bind(query.storage_type)
+    .bind(query.provider)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

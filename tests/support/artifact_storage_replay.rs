@@ -20,7 +20,8 @@ async fn add_reference(case: &Setup, artifact: Uuid, access_status: &str) -> (Uu
         &format!("artifacts/{artifact}/storage-references/{reference}"),
         Some(json!({
             "access_event_id":event,"storage_type":"LOCAL_FILE",
-            "locator":format!("records/{reference}.txt"),"access_status":access_status
+            "locator":format!("records/{reference}.txt"),"access_status":access_status,
+                "provider":"Archive operator"
         })),
     )
     .await;
@@ -73,6 +74,17 @@ async fn storage_reference_discovery_pages_the_artifacts_declared_locations() {
         available["records"][0]["storage_reference_id"],
         json!(first)
     );
+    let selected = case
+        .case_request(
+            &format!("{path}?storage_type=LOCAL_FILE&provider=Archive%20operator"),
+            None,
+        )
+        .await;
+    assert_eq!(selected["records"].as_array().unwrap().len(), 2);
+    let missing = case
+        .case_request(&format!("{path}?storage_type=S3"), None)
+        .await;
+    assert_eq!(missing["records"], json!([]));
     let page = case.case_request(&format!("{path}?limit=1"), None).await;
     let cursor = page["next_after"].as_str().unwrap();
     let final_page = case
