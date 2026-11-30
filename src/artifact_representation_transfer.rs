@@ -161,6 +161,77 @@ pub async fn list(
     })
 }
 
+#[derive(Serialize)]
+pub struct TransferHistory {
+    artifact_id: Uuid,
+    representation_id: Uuid,
+    situation_id: Uuid,
+    received_via: Vec<Transfer>,
+    truncated: bool,
+}
+
+pub async fn history(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    artifact: Uuid,
+    representation: Uuid,
+) -> Result<TransferHistory, ArtifactError> {
+    const MAX_TRANSFERS: i32 = 32;
+    let mut tx = scoped(pool, workspace, true).await?;
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifact_representations
+         WHERE (workspace_id,situation_id,artifact_id,representation_id)=($1,$2,$3,$4))",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(artifact)
+    .bind(representation)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !visible {
+        return Err(ArtifactError::Invisible);
+    }
+    let mut received_via = sqlx::query(
+        "WITH RECURSIVE chain(situation_id,depth,visited) AS (
+           SELECT $2::uuid,0,ARRAY[$2::uuid]
+           UNION ALL
+           SELECT t.source_situation_id,c.depth+1,c.visited||t.source_situation_id
+           FROM chain c JOIN niccolo.artifact_representation_transfers t
+             ON (t.workspace_id,t.target_situation_id,t.representation_id,t.artifact_id)
+               =($1,c.situation_id,$4,$3)
+           WHERE c.depth<$5 AND NOT(t.source_situation_id=ANY(c.visited))
+         )
+         SELECT t.transfer_id,t.source_situation_id,t.target_situation_id,t.representation_id,
+                t.artifact_id,t.note,t.recorded_by,t.recorded_at::text
+         FROM chain c JOIN niccolo.artifact_representation_transfers t
+           ON (t.workspace_id,t.target_situation_id,t.representation_id,t.artifact_id)
+             =($1,c.situation_id,$4,$3)
+         WHERE c.depth<$5 AND NOT(t.source_situation_id=ANY(c.visited))
+         ORDER BY c.depth",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(artifact)
+    .bind(representation)
+    .bind(MAX_TRANSFERS + 1)
+    .fetch_all(&mut *tx)
+    .await?
+    .iter()
+    .map(decode_transfer)
+    .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let truncated = received_via.len() > MAX_TRANSFERS as usize;
+    received_via.truncate(MAX_TRANSFERS as usize);
+    Ok(TransferHistory {
+        artifact_id: artifact,
+        representation_id: representation,
+        situation_id: situation,
+        received_via,
+        truncated,
+    })
+}
+
 pub async fn get(
     pool: &PgPool,
     workspace: Uuid,

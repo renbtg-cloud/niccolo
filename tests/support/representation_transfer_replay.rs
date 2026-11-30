@@ -152,3 +152,33 @@ async fn handoff_discovery_requires_a_visible_situation_and_workspace_membership
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn exact_transfer_history_preserves_each_situation_in_the_handoff_chain() {
+    let source = setup_with_focus("Trace the supplied witness passage.").await;
+    let (artifact, representation) = source_representation(&source).await;
+    let intermediate = new_situation(&source).await;
+    let target = new_situation(&source).await;
+    let first_transfer = Uuid::new_v4();
+    let second_transfer = Uuid::new_v4();
+    for (from, to, id) in [
+        (&source, &intermediate, first_transfer),
+        (&intermediate, &target, second_transfer),
+    ] {
+        to.case_request(
+            &format!("{TRANSFERS}/{id}"),
+            Some(handoff_input(from, representation)),
+        )
+        .await;
+    }
+    let path = format!("artifacts/{artifact}/representations/{representation}/transfer-history");
+    let original = source.case_request(&path, None).await;
+    assert_eq!(original["received_via"], json!([]));
+    let received = target.case_request(&path, None).await;
+    let chain = received["received_via"].as_array().unwrap();
+    assert_eq!(chain.len(), 2);
+    assert_eq!(chain[0]["transfer_id"], json!(second_transfer));
+    assert_eq!(chain[1]["transfer_id"], json!(first_transfer));
+    assert_eq!(chain[1]["source_situation_id"], json!(source.situation));
+    assert_eq!(received["truncated"], false);
+}
