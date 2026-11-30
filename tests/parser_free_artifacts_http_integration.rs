@@ -4909,3 +4909,6 @@ mod event_order_replay;
 mod relationship_history_replay;
 #[path = "support/shared_exposure_replay.rs"]
 mod shared_exposure_replay;
+
+#[path = "support/representation_transfer_replay.rs"]
+mod representation_transfer_replay;

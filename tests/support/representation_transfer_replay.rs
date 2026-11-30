@@ -1,0 +1,111 @@
+use super::{Setup, StatusCode, Uuid, Value, invoke, json, request, setup_with_focus};
+use sqlx::postgres::PgPoolOptions;
+
+const TRANSFERS: &str = "artifacts/representation-transfers";
+
+async fn new_situation(parent: &Setup) -> Setup {
+    let case = Setup {
+        router: parent.router.clone(),
+        workspace: parent.workspace,
+        situation: Uuid::new_v4(),
+        token: parent.token.clone(),
+        service: parent.service.clone(),
+    };
+    let uri = format!(
+        "/v1/workspaces/{}/situations/{}",
+        case.workspace, case.situation
+    );
+    let (status, reply) = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &uri,
+            &case.token,
+            Some(json!({"focus":"Compare the received passage."})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{reply}");
+    case
+}
+
+fn representation_input() -> Value {
+    json!({
+        "representation_type":"HUMAN_TRANSCRIPTION",
+        "producer_type":"USER",
+        "producer_label":"The reporter",
+        "scope_locator":"Page 1",
+        "content":"I saw the truck behind the pharmacy.",
+        "completeness_status":"PARTIAL"
+    })
+}
+
+async fn source_representation(case: &Setup) -> (Uuid, Uuid) {
+    let (artifact, representation) = (Uuid::new_v4(), Uuid::new_v4());
+    case.case_request(
+        &format!("artifacts/{artifact}"),
+        Some(json!({
+            "artifact_type":"DOCUMENT","label":"Witness account"
+        })),
+    )
+    .await;
+    case.case_request(
+        &format!("artifacts/{artifact}/representations/{representation}"),
+        Some(representation_input()),
+    )
+    .await;
+    (artifact, representation)
+}
+
+fn handoff_input(source: &Setup, representation: Uuid) -> Value {
+    json!({
+        "source_situation_id":source.situation,
+        "source_representation_id":representation,
+        "note":"The investigator requested the recorded passage."
+    })
+}
+
+fn uri(case: &Setup, path: &str) -> String {
+    format!(
+        "/v1/workspaces/{}/situations/{}/{path}",
+        case.workspace, case.situation
+    )
+}
+
+#[tokio::test]
+async fn outgoing_handoffs_keep_reused_transfer_ids_on_distinct_pages() {
+    let source = setup_with_focus("Which Situations received the witness account?").await;
+    let (_, representation) = source_representation(&source).await;
+    let first = new_situation(&source).await;
+    let second = new_situation(&source).await;
+    let transfer = Uuid::new_v4();
+    for target in [&first, &second] {
+        target
+            .case_request(
+                &format!("{TRANSFERS}/{transfer}"),
+                Some(handoff_input(&source, representation)),
+            )
+            .await;
+    }
+    let page = source
+        .case_request(&format!("{TRANSFERS}?direction=outgoing&limit=1"), None)
+        .await;
+    let cursor = page["next_after"].as_str().unwrap();
+    let next = source
+        .case_request(
+            &format!("{TRANSFERS}?direction=outgoing&limit=1&after={cursor}"),
+            None,
+        )
+        .await;
+    let mut ids = [
+        page["records"][0]["target_situation_id"].clone(),
+        next["records"][0]["target_situation_id"].clone(),
+    ];
+    ids.sort_by(|left, right| left.as_str().cmp(&right.as_str()));
+    let mut expected = [first.situation, second.situation];
+    expected.sort_unstable();
+    assert_eq!(json!(ids), json!(expected));
+    assert_eq!(page["records"][0]["transfer_id"], json!(transfer));
+    assert_eq!(next["records"][0]["transfer_id"], json!(transfer));
+    assert_eq!(next["next_after"], Value::Null);
+}
