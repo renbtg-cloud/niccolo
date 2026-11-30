@@ -113,7 +113,7 @@ pub async fn list(
     sql.push_bind(workspace)
         .push(" AND s.situation_id=")
         .push_bind(situation)
-        .push(" AND s.workbench_support_basis @> ")
+        .push(" AND s.workbench_support_basis IS NOT NULL AND s.workbench_support_basis @> ")
         .push_bind(key)
         .push("::jsonb")
         .push(" AND r.argument_id=")
