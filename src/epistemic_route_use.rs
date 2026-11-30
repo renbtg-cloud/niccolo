@@ -225,6 +225,7 @@ pub struct ListQuery {
     pub basis_id: Option<Uuid>,
     #[serde(default)]
     pub latest_only: bool,
+    pub include_basis: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -276,7 +277,7 @@ pub async fn list(
     let as_of = event_number(&mut tx, workspace, situation, query.as_of_event_id).await?;
     let rows: Vec<StoredRouteDecisionRow> = sqlx::query_as(
         "SELECT event_id, argument_id, grounding_set_id, disposition, rationale, recorded_by,
-                recorded_at::text, basis::text
+                recorded_at::text, CASE WHEN $13 THEN basis::text ELSE 'null' END
          FROM niccolo.epistemic_route_use_decisions selected
          WHERE workspace_id=$1 AND situation_id=$2 AND ($4::bigint IS NULL OR event_no < $4)
            AND ($11::bigint IS NULL OR selected.event_no <= $11)
@@ -307,6 +308,7 @@ pub async fn list(
     .bind(query.latest_only)
     .bind(as_of)
     .bind(query.basis_id.map(|id| id.to_string()))
+    .bind(query.include_basis.unwrap_or(true))
     .fetch_all(&mut *tx)
     .await?;
     let mut records = rows
