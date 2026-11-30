@@ -523,8 +523,17 @@ pub async fn preview_dependence(
         query.via_relationship_id,
         &route,
     )
-    .await?
-    .ok_or(WorkbenchError::Invisible)?;
+    .await?;
+    let (basis, allowed_dispositions) = if let Some(active) = basis {
+        (active, &[Disposition::Use, Disposition::Suspend][..])
+    } else {
+        let identity = dependence_identity(query.relationship_id, query.via_relationship_id);
+        let withdrawn =
+            withdrawn_dependence_basis(&mut tx, workspace, situation, &route, &identity)
+                .await?
+                .ok_or(WorkbenchError::Invisible)?;
+        (withdrawn, &[Disposition::Use][..])
+    };
     let latest_event_id = current_event(&mut tx, workspace, situation, &route).await?;
     let expected_route_state = latest_event_id.map_or(ExpectedRouteState::NoDecision, |event_id| {
         ExpectedRouteState::Decision { event_id }
@@ -533,7 +542,7 @@ pub async fn preview_dependence(
     let review_sha256 = basis_digest(&basis)?;
     Ok(
         json!({"route": route, "basis": basis, "review_sha256": review_sha256,
-                "expected_route_state": expected_route_state}),
+                "expected_route_state": expected_route_state, "allowed_dispositions": allowed_dispositions}),
     )
 }
 
