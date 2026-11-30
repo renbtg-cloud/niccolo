@@ -526,8 +526,11 @@ async fn validate_withdrawal(
         return Err(WorkbenchError::Invalid);
     }
     let earliest: String = sqlx::query_scalar(
-        "SELECT to_char(available_on, 'YYYY-MM-DD') FROM niccolo.exposure_order_reports
-         WHERE (workspace_id,situation_id,report_id)=($1,$2,$3) AND recorded_by=$4",
+        "SELECT to_char(GREATEST(r.available_on,e.available_on), 'YYYY-MM-DD')
+         FROM niccolo.exposure_order_reports r
+         JOIN niccolo.public_prominence_records e
+           ON (e.workspace_id,e.situation_id,e.record_id)=(r.workspace_id,r.situation_id,r.exposure_record_id)
+         WHERE (r.workspace_id,r.situation_id,r.report_id)=($1,$2,$3) AND r.recorded_by=$4",
     )
     .bind(workspace)
     .bind(situation)
