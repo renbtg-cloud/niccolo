@@ -360,6 +360,7 @@ pub async fn withdraw(
         recorded_by: author,
         replacement_report_id: None,
     };
+    validate_withdrawal(&mut tx, workspace, situation, report_id, &withdrawal).await?;
     let created = withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await?;
     tx.commit().await?;
     Ok(created)
@@ -378,6 +379,13 @@ pub async fn correct(
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, false).await?;
+    let withdrawal = Withdrawal {
+        available_on: input.replacement.available_on.clone(),
+        rationale: input.rationale,
+        recorded_by: author,
+        replacement_report_id: Some(replacement_id),
+    };
+    validate_withdrawal(&mut tx, workspace, situation, report_id, &withdrawal).await?;
     let recorded = record_in(
         &mut tx,
         workspace,
@@ -387,12 +395,6 @@ pub async fn correct(
         &input.replacement,
     )
     .await?;
-    let withdrawal = Withdrawal {
-        available_on: input.replacement.available_on,
-        rationale: input.rationale,
-        recorded_by: author,
-        replacement_report_id: Some(replacement_id),
-    };
     let withdrawn = withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await?;
     if recorded != withdrawn {
         return Err(WorkbenchError::Conflict);
@@ -401,13 +403,13 @@ pub async fn correct(
     Ok(recorded)
 }
 
-async fn withdraw_in(
+async fn validate_withdrawal(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     situation: Uuid,
     report_id: Uuid,
     withdrawal: &Withdrawal,
-) -> Result<bool, WorkbenchError> {
+) -> Result<(), WorkbenchError> {
     let rationale = withdrawal.rationale.trim();
     if !calendar_date(&withdrawal.available_on) || !valid_text(rationale, 4096) {
         return Err(WorkbenchError::Invalid);
@@ -426,6 +428,16 @@ async fn withdraw_in(
     if withdrawal.available_on < earliest {
         return Err(WorkbenchError::Invalid);
     }
+    Ok(())
+}
+
+async fn withdraw_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    report_id: Uuid,
+    withdrawal: &Withdrawal,
+) -> Result<bool, WorkbenchError> {
     let created = sqlx::query(
         "INSERT INTO niccolo.exposure_order_report_withdrawals
           (workspace_id,situation_id,report_id,available_on,rationale,recorded_by,replacement_report_id)
@@ -436,7 +448,7 @@ async fn withdraw_in(
     .bind(situation)
     .bind(report_id)
     .bind(&withdrawal.available_on)
-    .bind(rationale)
+    .bind(withdrawal.rationale.trim())
     .bind(withdrawal.recorded_by)
     .bind(withdrawal.replacement_report_id)
     .execute(&mut **tx)
@@ -456,7 +468,7 @@ async fn withdraw_in(
         .await?
         .ok_or(WorkbenchError::Conflict)?;
         if stored.0 != withdrawal.available_on
-            || stored.1 != rationale
+            || stored.1 != withdrawal.rationale.trim()
             || stored.2 != withdrawal.replacement_report_id
         {
             return Err(WorkbenchError::Conflict);

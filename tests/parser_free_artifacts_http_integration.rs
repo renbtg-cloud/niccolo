@@ -4824,6 +4824,8 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
     let chosen: Uuid = serde_json::from_value(accepted.1["replacement_report_id"].clone()).unwrap();
     let mut replay = correction;
     replay["replacement_report_id"] = json!(chosen);
+    let unauthorized = post(correction_path.clone(), &non_author, replay.clone()).await;
+    assert_eq!(unauthorized.0, StatusCode::NOT_FOUND);
     let (status, replayed) = post(correction_path, &case.token, replay).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(replayed["replayed"], true);
