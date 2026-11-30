@@ -14,6 +14,7 @@ pub struct HistoryQuery {
     limit: Option<u16>,
     before: Option<Uuid>,
     cited: Option<bool>,
+    suspended: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -124,6 +125,10 @@ pub async fn list(
             .push_bind(citation)
             .push("::jsonb,false)=")
             .push_bind(cited);
+    }
+    if let Some(suspended) = query.suspended {
+        sql.push(" AND (r.suspended_by_decision_id IS NOT NULL)=")
+            .push_bind(suspended);
     }
     if let Some((cursor, before)) = before {
         sql.push(" AND (s.created_at,s.analysis_id)<(")
