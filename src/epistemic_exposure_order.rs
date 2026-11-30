@@ -490,7 +490,17 @@ pub async fn withdraw(
         recorded_by: author,
         replacement_report_id: None,
     };
-    validate_withdrawal(&mut tx, workspace, situation, report_id, &withdrawal).await?;
+    let earliest = withdrawal_floor(&mut tx, workspace, situation, report_id, &withdrawal).await?;
+    if withdrawal.available_on < earliest {
+        verify_withdrawal_replay(&mut tx, workspace, situation, report_id, &withdrawal)
+            .await
+            .map_err(|error| match error {
+                WorkbenchError::Conflict => WorkbenchError::Invalid,
+                other => other,
+            })?;
+        tx.commit().await?;
+        return Ok(false);
+    }
     let created = withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await?;
     tx.commit().await?;
     Ok(created)
@@ -515,7 +525,7 @@ pub async fn correct(
         recorded_by: author,
         replacement_report_id: Some(replacement_id),
     };
-    validate_withdrawal(&mut tx, workspace, situation, report_id, &withdrawal).await?;
+    let earliest = withdrawal_floor(&mut tx, workspace, situation, report_id, &withdrawal).await?;
     let exposure_available: String = sqlx::query_scalar(
         "SELECT to_char(available_on,'YYYY-MM-DD')
          FROM niccolo.public_prominence_records
@@ -527,9 +537,6 @@ pub async fn correct(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(WorkbenchError::Invisible)?;
-    if withdrawal.available_on < exposure_available {
-        return Err(WorkbenchError::Invalid);
-    }
     let recorded = record_in(
         &mut tx,
         workspace,
@@ -544,6 +551,9 @@ pub async fn correct(
         tx.commit().await?;
         return Ok(false);
     }
+    if withdrawal.available_on < earliest || withdrawal.available_on < exposure_available {
+        return Err(WorkbenchError::Invalid);
+    }
     if !withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await? {
         return Err(WorkbenchError::Conflict);
     }
@@ -551,18 +561,18 @@ pub async fn correct(
     Ok(true)
 }
 
-async fn validate_withdrawal(
+async fn withdrawal_floor(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     situation: Uuid,
     report_id: Uuid,
     withdrawal: &Withdrawal,
-) -> Result<(), WorkbenchError> {
+) -> Result<String, WorkbenchError> {
     let rationale = withdrawal.rationale.trim();
     if !calendar_date(&withdrawal.available_on) || !valid_text(rationale, 4096) {
         return Err(WorkbenchError::Invalid);
     }
-    let earliest: String = sqlx::query_scalar(
+    sqlx::query_scalar(
         "SELECT to_char(GREATEST(r.available_on,e.available_on), 'YYYY-MM-DD')
          FROM niccolo.exposure_order_reports r
          JOIN niccolo.public_prominence_records e
@@ -575,11 +585,7 @@ async fn validate_withdrawal(
     .bind(withdrawal.recorded_by)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or(WorkbenchError::Invisible)?;
-    if withdrawal.available_on < earliest {
-        return Err(WorkbenchError::Invalid);
-    }
-    Ok(())
+    .ok_or(WorkbenchError::Invisible)
 }
 
 async fn withdraw_in(
