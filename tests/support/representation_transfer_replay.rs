@@ -184,6 +184,28 @@ async fn exact_transfer_history_preserves_each_situation_in_the_handoff_chain() 
     let catalog = target
         .case_request(&format!("artifacts/{artifact}/representations"), None)
         .await;
+    let loc = format!("artifacts/{artifact}/representations");
+    assert_eq!(
+        target
+            .case_request(&format!("{loc}?origin=received"), None)
+            .await,
+        catalog
+    );
+    assert_eq!(
+        target
+            .case_request(&format!("{loc}?origin=local"), None)
+            .await["records"],
+        json!([])
+    );
+    assert_eq!(
+        source
+            .case_request(&format!("{loc}?origin=local"), None)
+            .await["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(
         catalog["records"][0]["transfer_origin"]["transfer_id"],
         json!(second_transfer)

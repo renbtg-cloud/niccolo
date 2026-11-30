@@ -12,6 +12,7 @@ pub struct Query {
     representation_type: Option<String>,
     producer_type: Option<String>,
     completeness_status: Option<Completeness>,
+    origin: Option<Origin>,
 }
 
 #[derive(Deserialize)]
@@ -20,6 +21,13 @@ enum Completeness {
     Complete,
     Partial,
     Unknown,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Origin {
+    Local,
+    Received,
 }
 
 #[derive(Serialize)]
@@ -90,6 +98,7 @@ pub async fn list(
            AND ($6::text IS NULL OR r.representation_type=$6)
            AND ($7::text IS NULL OR r.producer_type=$7)
            AND ($8::text IS NULL OR r.completeness_status=$8)
+           AND ($9::boolean IS NULL OR (t.transfer_id IS NOT NULL)=$9)
          ORDER BY r.representation_id LIMIT $5",
     )
     .bind(workspace)
@@ -104,6 +113,7 @@ pub async fn list(
         Completeness::Partial => "PARTIAL",
         Completeness::Unknown => "UNKNOWN",
     }))
+    .bind(query.origin.map(|origin| matches!(origin, Origin::Received)))
     .fetch_all(&mut *tx)
     .await?
     .iter()
