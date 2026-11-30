@@ -32,6 +32,14 @@ struct Summary {
     completeness_status: String,
     recorded_by: Uuid,
     recorded_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transfer_origin: Option<TransferOrigin>,
+}
+
+#[derive(Serialize)]
+struct TransferOrigin {
+    transfer_id: Uuid,
+    source_situation_id: Uuid,
 }
 
 #[derive(Serialize)]
@@ -70,15 +78,19 @@ pub async fn list(
         return Err(ArtifactError::Invisible);
     }
     let mut records = sqlx::query(
-        "SELECT representation_id,representation_type,producer_type,producer_label,scope_locator,
-                completeness_status,recorded_by_principal_id,recorded_at::text
-         FROM niccolo.situation_artifact_representations
-         WHERE (workspace_id,situation_id,artifact_id)=($1,$2,$3)
-           AND ($4::uuid IS NULL OR representation_id>$4)
-           AND ($6::text IS NULL OR representation_type=$6)
-           AND ($7::text IS NULL OR producer_type=$7)
-           AND ($8::text IS NULL OR completeness_status=$8)
-         ORDER BY representation_id LIMIT $5",
+        "SELECT r.representation_id,r.representation_type,r.producer_type,r.producer_label,r.scope_locator,
+                r.completeness_status,r.recorded_by_principal_id,r.recorded_at::text,
+                t.transfer_id,t.source_situation_id
+         FROM niccolo.situation_artifact_representations r
+         LEFT JOIN niccolo.artifact_representation_transfers t
+           ON (t.workspace_id,t.target_situation_id,t.artifact_id,t.representation_id)
+             =(r.workspace_id,r.situation_id,r.artifact_id,r.representation_id)
+         WHERE (r.workspace_id,r.situation_id,r.artifact_id)=($1,$2,$3)
+           AND ($4::uuid IS NULL OR r.representation_id>$4)
+           AND ($6::text IS NULL OR r.representation_type=$6)
+           AND ($7::text IS NULL OR r.producer_type=$7)
+           AND ($8::text IS NULL OR r.completeness_status=$8)
+         ORDER BY r.representation_id LIMIT $5",
     )
     .bind(workspace)
     .bind(situation)
@@ -105,6 +117,13 @@ pub async fn list(
             completeness_status: row.try_get("completeness_status")?,
             recorded_by: row.try_get("recorded_by_principal_id")?,
             recorded_at: row.try_get("recorded_at")?,
+            transfer_origin: row.try_get::<Option<Uuid>, _>("transfer_id")?
+                .map(|transfer_id| -> Result<_, sqlx::Error> {
+                    Ok(TransferOrigin {
+                        transfer_id,
+                        source_situation_id: row.try_get("source_situation_id")?,
+                    })
+                }).transpose()?,
         })
     })
     .collect::<Result<Vec<_>, _>>()?;

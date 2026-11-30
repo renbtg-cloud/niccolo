@@ -181,6 +181,17 @@ async fn exact_transfer_history_preserves_each_situation_in_the_handoff_chain() 
     assert_eq!(chain[1]["transfer_id"], json!(first_transfer));
     assert_eq!(chain[1]["source_situation_id"], json!(source.situation));
     assert_eq!(received["truncated"], false);
+    let catalog = target
+        .case_request(&format!("artifacts/{artifact}/representations"), None)
+        .await;
+    assert_eq!(
+        catalog["records"][0]["transfer_origin"]["transfer_id"],
+        json!(second_transfer)
+    );
+    assert_eq!(
+        catalog["records"][0]["transfer_origin"]["source_situation_id"],
+        json!(intermediate.situation)
+    );
 }
 
 #[tokio::test]
