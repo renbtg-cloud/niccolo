@@ -92,37 +92,52 @@ async fn load(
     .bind(event_id)
     .fetch_all(&mut **tx)
     .await?;
-    rows.into_iter()
-        .map(
-            |(
-                event_id,
-                argument_id,
-                grounding_set_id,
-                disposition,
-                rationale,
-                recorded_by,
-                recorded_at,
-                basis,
-            )| {
-                Ok(Decision {
-                    event_id,
-                    route: GroundingRouteRef {
-                        argument_id,
-                        grounding_set_id,
-                    },
-                    disposition: match disposition.as_str() {
-                        "USE" => Disposition::Use,
-                        "SUSPEND" => Disposition::Suspend,
-                        _ => return Err(WorkbenchError::Invalid),
-                    },
-                    rationale,
-                    recorded_by,
-                    recorded_at,
-                    basis: serde_json::from_str(&basis).map_err(|_| WorkbenchError::Invalid)?,
-                })
-            },
-        )
-        .collect()
+    rows.into_iter().map(read_decision).collect()
+}
+
+fn read_decision(
+    (
+        event_id,
+        argument_id,
+        grounding_set_id,
+        disposition,
+        rationale,
+        recorded_by,
+        recorded_at,
+        basis,
+    ): StoredRouteDecisionRow,
+) -> Result<Decision, WorkbenchError> {
+    Ok(Decision {
+        event_id,
+        route: GroundingRouteRef {
+            argument_id,
+            grounding_set_id,
+        },
+        disposition: match disposition.as_str() {
+            "USE" => Disposition::Use,
+            "SUSPEND" => Disposition::Suspend,
+            _ => return Err(WorkbenchError::Invalid),
+        },
+        rationale,
+        recorded_by,
+        recorded_at,
+        basis: serde_json::from_str(&basis).map_err(|_| WorkbenchError::Invalid)?,
+    })
+}
+
+pub async fn get(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    event_id: Uuid,
+) -> Result<Decision, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let decision = load(&mut tx, workspace, situation, Some(event_id))
+        .await?
+        .pop()
+        .ok_or(WorkbenchError::Invisible)?;
+    tx.commit().await?;
+    Ok(decision)
 }
 
 pub(super) async fn history(

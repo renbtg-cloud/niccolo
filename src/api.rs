@@ -434,6 +434,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             get(get_exposure_order_lineage),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/route-use-decisions/{event}",
+            get(get_route_use_decision),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/route-use/{event}",
             post(record_detail_route_use),
         )
@@ -5018,6 +5022,16 @@ async fn correct_exposure_order(
             StatusCode::OK
         },
     ))
+}
+
+async fn get_route_use_decision(
+    State(state): State<AppState>,
+    Path((workspace, situation, event)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let decision = route_use::get(&state.pool, workspace, situation, event).await?;
+    Ok(no_store(json!({"decision": decision}), StatusCode::OK))
 }
 
 async fn record_detail_route_use(
