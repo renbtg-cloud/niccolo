@@ -3188,6 +3188,34 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         .await;
     assert_eq!(latest["previous_event_id"], json!(suspension));
     assert_eq!(latest["next_event_id"], Value::Null);
+    let author = decision["recorded_by"].as_str().unwrap();
+    let filter = format!(
+        "{catalog}?argument_id={note_argument}&grounding_set_id={owen_route}&recorded_by={author}&basis_kind=ARTIFACT_DEPENDENCE&disposition=SUSPEND"
+    );
+    assert_eq!(
+        case.case_request(&filter, None).await["records"],
+        json!([decision])
+    );
+    assert_eq!(
+        case.case_request(&format!("{filter}&latest_only=true"), None)
+            .await["records"],
+        json!([])
+    );
+    for (suffix, expected) in [
+        (
+            format!("?grounding_set_id={owen_route}"),
+            StatusCode::BAD_REQUEST,
+        ),
+        (format!("?before={}", Uuid::new_v4()), StatusCode::NOT_FOUND),
+        ("?limit=101".into(), StatusCode::BAD_REQUEST),
+    ] {
+        let (status, _) = invoke(
+            case.router.clone(),
+            request("GET", &format!("{base}/{catalog}{suffix}"), &reader, None),
+        )
+        .await;
+        assert_eq!(status, expected);
+    }
     assert_eq!(final_sighting["non_suspended_supporting_routes"], *active);
     assert_eq!(
         final_sighting["artifact_dependence_reviews"],
