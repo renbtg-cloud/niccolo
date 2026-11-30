@@ -4807,6 +4807,24 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
         1
     );
 
+    let later_exposure = Uuid::new_v4();
+    case.case_request(
+        &format!("epistemic/public-prominence/{later_exposure}"),
+        Some(json!({
+            "subject_actor_id":frank, "audience_actor_id":mara, "cue":"FACE",
+            "observation":"EXPOSURE_REPORTED","audience_scope":"Mara at the archive",
+            "available_on":"2026-11-24","claim_object_id":viewing,"representation_id":viewing_source
+        })),
+    )
+    .await;
+    let mut impossible = correction.clone();
+    impossible["replacement"]["exposure_record_id"] = json!(later_exposure);
+    assert_eq!(
+        post(correction_path.clone(), &case.token, impossible)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
     let already_recorded = Uuid::new_v4();
     let mut separate = correction["replacement"].clone();
     separate["available_on"] = json!("2026-11-26");

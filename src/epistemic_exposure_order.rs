@@ -493,6 +493,20 @@ pub async fn correct(
         replacement_report_id: Some(replacement_id),
     };
     validate_withdrawal(&mut tx, workspace, situation, report_id, &withdrawal).await?;
+    let exposure_available: String = sqlx::query_scalar(
+        "SELECT to_char(available_on,'YYYY-MM-DD')
+         FROM niccolo.public_prominence_records
+         WHERE (workspace_id,situation_id,record_id)=($1,$2,$3)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(input.replacement.exposure_record_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(WorkbenchError::Invisible)?;
+    if withdrawal.available_on < exposure_available {
+        return Err(WorkbenchError::Invalid);
+    }
     let recorded = record_in(
         &mut tx,
         workspace,
