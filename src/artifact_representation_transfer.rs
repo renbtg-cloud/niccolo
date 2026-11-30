@@ -1,5 +1,5 @@
 //! An attributed, within-workspace handoff of already recorded material.
-use super::{ArtifactError, checkpoint, scoped, valid_text};
+use super::{ArtifactError, checkpoint, lock_situation, scoped, valid_text};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -84,17 +84,7 @@ pub async fn record(
     }
     let mut tx = scoped(pool, workspace, false).await?;
     // Serialize receiving the same representation against the target revision.
-    let target_revision: Option<i64> = sqlx::query_scalar(
-        "SELECT current_revision FROM niccolo.situations
-         WHERE workspace_id=$1 AND situation_id=$2 FOR UPDATE",
-    )
-    .bind(workspace)
-    .bind(target)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if target_revision.is_none() {
-        return Err(ArtifactError::Invisible);
-    }
+    lock_situation(&mut tx, workspace, target).await?;
     if let Some(stored) = find(&mut tx, workspace, target, transfer_id).await? {
         if stored.source_situation_id != source
             || stored.representation_id != representation

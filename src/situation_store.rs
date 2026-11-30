@@ -227,7 +227,7 @@ pub(crate) async fn checkpoint(
 ) -> Result<SituationSnapshot, SituationStoreError> {
     let row: Option<(String, i64)> = sqlx::query_as(
         "SELECT focus,current_revision FROM niccolo.situations \
-         WHERE workspace_id=$1 AND situation_id=$2 FOR UPDATE",
+         WHERE workspace_id=$1 AND situation_id=$2 FOR NO KEY UPDATE",
     )
     .bind(workspace)
     .bind(situation)

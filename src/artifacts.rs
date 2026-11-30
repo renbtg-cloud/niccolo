@@ -59,6 +59,23 @@ async fn scoped(
     Ok(tx)
 }
 
+async fn lock_situation(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+) -> Result<(), ArtifactError> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT current_revision FROM niccolo.situations
+         WHERE workspace_id=$1 AND situation_id=$2 FOR NO KEY UPDATE",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(ArtifactError::Invisible)?;
+    Ok(())
+}
+
 async fn checkpoint(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
