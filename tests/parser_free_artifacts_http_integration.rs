@@ -3169,7 +3169,7 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     let restored_id = Uuid::new_v4();
-    let mut restore = body;
+    let mut restore = body.clone();
     restore["disposition"] = json!("USE");
     restore["rationale"] = json!("Revisit the note as a qualified secondary lead.");
     let preview_after = case.case_request(&preview_path, None).await;
@@ -3204,6 +3204,24 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
         final_snapshot["route_use_history"],
         json!([decision, restored["decision"]])
     );
+    let (status, replay) = invoke(
+        case.router.clone(),
+        request("POST", &uri, &case.token, Some(body.clone())),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(replay, json!({"decision":decision,"replayed":true}));
+    let (status, _) = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &format!("{base}/{route_use}/{}", Uuid::new_v4()),
+            &case.token,
+            Some(body),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
     let first = case.case_request(&format!("{catalog}?limit=1"), None).await;
     assert_eq!(first["records"], json!([restored["decision"]]));
     assert_eq!(first["next_before"], json!(restored_id));
