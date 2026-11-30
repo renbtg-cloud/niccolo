@@ -405,6 +405,8 @@ struct Audit {
     initial_reading: Uuid,
     old_sighting_route: GroundingRouteRef,
     call_route: GroundingRouteRef,
+    exclusive_access: Uuid,
+    exclusive_route: GroundingRouteRef,
     billed_route: GroundingRouteRef,
     execution_gap: Uuid,
 }
@@ -497,8 +499,42 @@ async fn open_audit(police: &Case, police_note: Passage) -> Audit {
         )
         .await;
 
+    let exclusive_access = audit
+        .node(
+            "PROPOSITION",
+            "Frank says only he had access to the keys.",
+            "The current record attributes this statement to Frank.",
+        )
+        .await;
+    audit
+        .source(
+            exclusive_access,
+            "Frank's initial statement about keys",
+            "Frank Vale",
+            "Only I had access to the keys to the unit.",
+        )
+        .await;
+    let exclusivity = audit
+        .node(
+            "HYPOTHESIS",
+            "Access to the unit's keys may have been exclusive to Frank.",
+            "Exclusivity is an issue for the contract audit.",
+        )
+        .await;
+    let exclusive_route = audit
+        .support(
+            exclusivity,
+            &[exclusive_access],
+            "This account relies on Frank's own statement.",
+        )
+        .await;
     let baseline = audit.analyze(None).await;
-    for route in [old_sighting_route, call_route, billed_route] {
+    for route in [
+        old_sighting_route,
+        call_route,
+        billed_route,
+        exclusive_route,
+    ] {
         baseline.check_route(route, None);
     }
     Audit {
@@ -508,6 +544,8 @@ async fn open_audit(police: &Case, police_note: Passage) -> Audit {
         initial_reading,
         old_sighting_route,
         call_route,
+        exclusive_access,
+        exclusive_route,
         billed_route,
         execution_gap,
     }
@@ -687,6 +725,74 @@ async fn interpret_dispatch_field(audit: &Audit, correction: &AuditCorrection) -
             "nodes",
             "object_id",
             audit.execution_gap
+        )["kind"],
+        "INFORMATION_GAP"
+    );
+    analysis
+}
+
+async fn distinguish_authorization_from_key_use(audit: &Audit, parent: Uuid) -> Analysis {
+    let case = &audit.case;
+    let acknowledgement = case
+        .node(
+            "PROPOSITION",
+            "Frank acknowledges Caleb could still borrow unit 07 with permission.",
+            "The acknowledgement concerns access arrangements.",
+        )
+        .await;
+    case.source(acknowledgement,"Frank's follow-up about keys","Frank Vale",
+        "Caleb could still borrow a unit with my permission. I cannot tell you whether he took it that Tuesday.").await;
+    let revision = case
+        .supersede(
+            audit.exclusive_access,
+            acknowledgement,
+            "Correct the earlier exclusive-access statement.",
+        )
+        .await;
+    assert_affected(
+        &case.get("epistemic/workbench").await,
+        revision,
+        audit.exclusive_route,
+    );
+    let suspension = case
+        .decide(
+            audit.exclusive_route,
+            "SUSPEND",
+            None,
+            &[acknowledgement],
+            "Set aside exclusive access as a basis for identifying the person who used the unit.",
+        )
+        .await;
+    let access = case
+        .node(
+            "FINDING",
+            "Caleb retained permission to borrow the unit.",
+            "This is an attributed account of the arrangement.",
+        )
+        .await;
+    let access_route = case
+        .support(
+            access,
+            &[acknowledgement],
+            "The follow-up concerns permission to borrow.",
+        )
+        .await;
+    let actual_use = case
+        .node(
+            "INFORMATION_GAP",
+            "Did Caleb take the keys on Tuesday?",
+            "Actual access on the night is still a question for the audit.",
+        )
+        .await;
+    let analysis = case.analyze(Some(parent)).await;
+    analysis.check_route(audit.exclusive_route, Some(suspension));
+    analysis.check_route(access_route, None);
+    assert_eq!(
+        case_row(
+            &case.get("epistemic/workbench").await,
+            "nodes",
+            "object_id",
+            actual_use
         )["kind"],
         "INFORMATION_GAP"
     );
@@ -1051,6 +1157,8 @@ async fn alder_bend_replays_the_four_round_investigation() {
     let crossing = review_ninas_statement(&police, police_second.id).await;
     crossing.analysis.check_route(early_route, None);
     let audit_final = interpret_dispatch_field(&audit, &correction).await;
+    let audited_keys = distinguish_authorization_from_key_use(&audit, audit_final.id).await;
+    audited_keys.check_route(audit.billed_route, None);
     assert_ne!(audit_final.id, audit.baseline.id);
     assert_ne!(crossing.analysis.id, original.id);
     assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
