@@ -395,12 +395,16 @@ pub async fn correct(
         &input.replacement,
     )
     .await?;
-    let withdrawn = withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await?;
-    if recorded != withdrawn {
+    if !recorded {
+        verify_withdrawal_replay(&mut tx, workspace, situation, report_id, &withdrawal).await?;
+        tx.commit().await?;
+        return Ok(false);
+    }
+    if !withdraw_in(&mut tx, workspace, situation, report_id, &withdrawal).await? {
         return Err(WorkbenchError::Conflict);
     }
     tx.commit().await?;
-    Ok(recorded)
+    Ok(true)
 }
 
 async fn validate_withdrawal(
@@ -456,25 +460,37 @@ async fn withdraw_in(
     .rows_affected()
         == 1;
     if !created {
-        let stored: (String, String, Option<Uuid>) = sqlx::query_as(
-            "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,replacement_report_id
-             FROM niccolo.exposure_order_report_withdrawals
-             WHERE (workspace_id,situation_id,report_id)=($1,$2,$3)",
-        )
-        .bind(workspace)
-        .bind(situation)
-        .bind(report_id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(WorkbenchError::Conflict)?;
-        if stored.0 != withdrawal.available_on
-            || stored.1 != withdrawal.rationale.trim()
-            || stored.2 != withdrawal.replacement_report_id
-        {
-            return Err(WorkbenchError::Conflict);
-        }
+        verify_withdrawal_replay(tx, workspace, situation, report_id, withdrawal).await?;
     }
     Ok(created)
+}
+
+async fn verify_withdrawal_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    report_id: Uuid,
+    withdrawal: &Withdrawal,
+) -> Result<(), WorkbenchError> {
+    let stored: (String, String, Uuid, Option<Uuid>) = sqlx::query_as(
+        "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by,replacement_report_id
+         FROM niccolo.exposure_order_report_withdrawals
+         WHERE (workspace_id,situation_id,report_id)=($1,$2,$3)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(report_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(WorkbenchError::Conflict)?;
+    if stored.0 != withdrawal.available_on
+        || stored.1 != withdrawal.rationale.trim()
+        || stored.2 != withdrawal.recorded_by
+        || stored.3 != withdrawal.replacement_report_id
+    {
+        return Err(WorkbenchError::Conflict);
+    }
+    Ok(())
 }
 
 const REPORTS_PER_GROUP: usize = 50;

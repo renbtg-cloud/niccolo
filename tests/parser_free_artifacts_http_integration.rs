@@ -4807,6 +4807,19 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
         1
     );
 
+    let already_recorded = Uuid::new_v4();
+    let mut separate = correction["replacement"].clone();
+    separate["available_on"] = json!("2026-11-26");
+    case.case_request(
+        &format!("{reports}/{already_recorded}"),
+        Some(separate.clone()),
+    )
+    .await;
+    let mut collision = correction.clone();
+    collision["replacement_report_id"] = json!(already_recorded);
+    collision["replacement"] = separate;
+    let (status, _) = post(correction_path.clone(), &case.token, collision).await;
+    assert_eq!(status, StatusCode::CONFLICT);
     let mut competing = correction.clone();
     let orphan = Uuid::new_v4();
     competing["replacement_report_id"] = json!(orphan);
