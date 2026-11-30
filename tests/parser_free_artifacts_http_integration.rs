@@ -2054,6 +2054,21 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
         .await;
         assert_eq!(status, expected, "{result}");
     }
+    let archived_difference = format!("analysis-snapshots/{second_analysis}/reanalysis-revision");
+    let archived = case.case_request(&archived_difference, None).await;
+    assert_eq!(
+        archived["workbench_route_coverage"],
+        json!({"prior":"COMPLETE","current":"COMPLETE"})
+    );
+    assert_eq!(
+        archived["workbench_route_changes"],
+        json!([{
+            "argument_id":identity_argument,"grounding_set_id":hat_route,"conclusion_object_id":hypothesis,
+            "prior":{"disposition":"USE","decision_event_id":keep_id,"grounds_truncated":false},
+            "current":{"disposition":"SUSPEND","decision_event_id":suspend_id,"grounds_truncated":false},
+            "ground_representations_changed":null,"prior_cited_claim_ids":[cited_hat["claim_id"]],"current_cited_claim_ids":[]
+        }])
+    );
     let (status, invalid_operation, invalid) = alder_analysis(
         &case,
         &base,
@@ -2142,6 +2157,10 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
     assert_eq!(history.len(), 3);
     assert_eq!(history[0], kept["decision"]);
     assert_eq!(&history[1], suspended);
+    assert_eq!(
+        case.case_request(&archived_difference, None).await,
+        archived
+    );
     assert_eq!(history[2]["event_id"], json!(restore_id));
     assert_eq!(
         case.case_request(&first_output, None).await,
