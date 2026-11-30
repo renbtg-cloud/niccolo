@@ -279,7 +279,7 @@ pub async fn lineage(
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
-    let start = report_history_in(&mut tx, workspace, situation, report_id, cutoff).await?;
+    report_history_in(&mut tx, workspace, situation, report_id, cutoff).await?;
     let paths = correction_history::paths(
         &mut tx,
         correction_history::Stream::ExposureOrder,
@@ -290,18 +290,29 @@ pub async fn lineage(
     )
     .await?;
     let terminal_withdrawal = if let Some(terminal) = paths.terminal(report_id) {
-        let history = if terminal == report_id {
-            start
-        } else {
-            report_history_in(&mut tx, workspace, situation, terminal, cutoff).await?
-        };
-        history
-            .withdrawal
-            .filter(|entry| entry.replacement_report_id.is_none())
-            .map(|withdrawal| TerminalWithdrawal {
+        let row: Option<(String, String, Uuid)> = sqlx::query_as(
+            "SELECT to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
+             FROM niccolo.exposure_order_report_withdrawals
+             WHERE (workspace_id,situation_id,report_id)=($1,$2,$3)
+               AND available_on<=$4::text::date AND replacement_report_id IS NULL",
+        )
+        .bind(workspace)
+        .bind(situation)
+        .bind(terminal)
+        .bind(cutoff)
+        .fetch_optional(&mut *tx)
+        .await?;
+        row.map(
+            |(available_on, rationale, recorded_by)| TerminalWithdrawal {
                 report_id: terminal,
-                withdrawal,
-            })
+                withdrawal: Withdrawal {
+                    available_on,
+                    rationale,
+                    recorded_by,
+                    replacement_report_id: None,
+                },
+            },
+        )
     } else {
         None
     };

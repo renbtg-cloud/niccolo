@@ -4984,6 +4984,24 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
         read(chosen, "2026-02-30", case.situation, &reader).await.0,
         StatusCode::BAD_REQUEST
     );
+    case.case_request(&format!("{reports}/{chosen}/withdraw"), Some(json!({
+        "available_on":"2026-11-24","rationale":"The reporter could no longer place the viewing."
+    }))).await;
+    let before_terminal = case
+        .case_request(&format!("{path}?known_through=2026-11-23"), None)
+        .await;
+    assert!(before_terminal.get("terminal_withdrawal").is_none());
+    let after_terminal = case
+        .case_request(&format!("{path}?known_through=2026-11-24"), None)
+        .await;
+    assert_eq!(
+        after_terminal["terminal_withdrawal"]["report_id"],
+        json!(chosen)
+    );
+    assert_eq!(
+        after_terminal["terminal_withdrawal"]["available_on"],
+        "2026-11-24"
+    );
 }
 
 #[path = "support/event_order_replay.rs"]
