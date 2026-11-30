@@ -3,11 +3,12 @@
 use crate::{
     analysis_compare,
     analysis_structure::AnalysisScope,
-    analysis_workbench_support::{self, Basis, FrozenSharedOrigin},
+    analysis_workbench_support::{self, Basis, FrozenSharedOrigin, Route, RouteDisposition},
+    epistemic_workbench::GroundingRouteRef,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 #[derive(Debug, thiserror::Error)]
 pub enum RevisionError {
@@ -31,6 +32,8 @@ pub struct RevisionExplanation {
     pub removed_context_count: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_origin_changes: Option<SharedOriginChanges>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workbench_route_changes: Vec<ArchivedRouteChange>,
     pub retained: i64,
     pub refined: i64,
     pub reversed: i64,
@@ -49,6 +52,76 @@ pub struct SharedOriginChanges {
     pub removed: Vec<FrozenSharedOrigin>,
     pub changed: Vec<FrozenSharedOrigin>,
     pub comparison_is_partial: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchivedRouteChange {
+    #[serde(flatten)]
+    pub route: GroundingRouteRef,
+    pub conclusion_object_id: Uuid,
+    pub prior: Option<ArchivedRouteState>,
+    pub current: Option<ArchivedRouteState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchivedRouteState {
+    pub disposition: RouteDisposition,
+    pub grounds_truncated: bool,
+}
+
+impl From<&Route> for ArchivedRouteState {
+    fn from(route: &Route) -> Self {
+        Self {
+            disposition: RouteDisposition::from_suspension(
+                route.suspended_by_decision_id.is_some(),
+            ),
+            grounds_truncated: route.grounds_truncated,
+        }
+    }
+}
+
+fn index_routes(basis: Option<&Basis>) -> BTreeMap<GroundingRouteRef, &Route> {
+    basis
+        .into_iter()
+        .flat_map(|basis| &basis.routes)
+        .map(|route| {
+            (
+                GroundingRouteRef {
+                    argument_id: route.argument_id,
+                    grounding_set_id: route.grounding_set_id,
+                },
+                route,
+            )
+        })
+        .collect()
+}
+
+fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<ArchivedRouteChange> {
+    let before = index_routes(prior);
+    let after = index_routes(current);
+    before
+        .keys()
+        .chain(after.keys())
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|route| {
+            let prior_route = before.get(&route).copied();
+            let current_route = after.get(&route).copied();
+            let prior = prior_route.map(ArchivedRouteState::from);
+            let current = current_route.map(ArchivedRouteState::from);
+            if prior == current {
+                return None;
+            }
+            let conclusion_object_id = prior_route.or(current_route)?.conclusion_object_id;
+            Some(ArchivedRouteChange {
+                route,
+                conclusion_object_id,
+                prior,
+                current,
+            })
+        })
+        .collect()
 }
 
 fn origin_changes(prior: Option<Basis>, current: Option<Basis>) -> Option<SharedOriginChanges> {
@@ -142,6 +215,7 @@ pub async fn explain(
         removed_source_count,
         added_context_count,
         removed_context_count,
+        workbench_route_changes: route_changes(prior_basis.as_ref(), current_basis.as_ref()),
         shared_origin_changes: origin_changes(prior_basis, current_basis),
         retained,
         refined,
