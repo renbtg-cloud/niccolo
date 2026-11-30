@@ -702,6 +702,8 @@ pub async fn lookup(
 pub struct CatalogQuery {
     known_through: String,
     on: Option<String>,
+    encountered_object_id: Option<Uuid>,
+    encountered_representation_id: Option<Uuid>,
     recorded_by: Option<Uuid>,
     state: Option<CatalogState>,
     claim_object_id: Option<Uuid>,
@@ -737,6 +739,7 @@ pub async fn catalog(
     if !(1..=100).contains(&limit)
         || !calendar_date(&query.known_through)
         || query.claim_object_id.is_some() != query.representation_id.is_some()
+        || query.encountered_object_id.is_some() != query.encountered_representation_id.is_some()
         || query.on.as_deref().is_some_and(|on| !calendar_date(on))
     {
         return Err(WorkbenchError::Invalid);
@@ -769,6 +772,7 @@ pub async fn catalog(
               AND ($12::boolean IS NULL OR (w.record_id IS NULL)=$12)
               AND ($13::uuid IS NULL OR p.recorded_by=$13)
               AND ($14::text IS NULL OR $14::text::date BETWEEN p.effective_from AND p.effective_through)
+              AND ($15::uuid IS NULL OR (p.encountered_object_id,p.encountered_representation_id)=($15,$16))
             ORDER BY p.record_id LIMIT $5
          ) catalog ORDER BY record_id"
     );
@@ -791,6 +795,8 @@ pub async fn catalog(
         )
         .bind(query.recorded_by)
         .bind(&query.on)
+        .bind(query.encountered_object_id)
+        .bind(query.encountered_representation_id)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
