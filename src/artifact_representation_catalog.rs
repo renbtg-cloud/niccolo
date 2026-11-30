@@ -1,5 +1,5 @@
 //! Bounded discovery of supplied representations belonging to an exact artifact.
-use super::{ArtifactError, scoped};
+use super::{ArtifactError, one_line, scoped};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -9,6 +9,8 @@ use uuid::Uuid;
 pub struct Query {
     after: Option<Uuid>,
     limit: Option<u16>,
+    representation_type: Option<String>,
+    producer_type: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -37,7 +39,12 @@ pub async fn list(
     query: Query,
 ) -> Result<Page, ArtifactError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit)
+        || [&query.representation_type, &query.producer_type]
+            .into_iter()
+            .flatten()
+            .any(|entry| !one_line(entry, 128))
+    {
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -59,6 +66,8 @@ pub async fn list(
          FROM niccolo.situation_artifact_representations
          WHERE (workspace_id,situation_id,artifact_id)=($1,$2,$3)
            AND ($4::uuid IS NULL OR representation_id>$4)
+           AND ($6::text IS NULL OR representation_type=$6)
+           AND ($7::text IS NULL OR producer_type=$7)
          ORDER BY representation_id LIMIT $5",
     )
     .bind(workspace)
@@ -66,6 +75,8 @@ pub async fn list(
     .bind(artifact)
     .bind(query.after)
     .bind(i64::from(limit) + 1)
+    .bind(query.representation_type)
+    .bind(query.producer_type)
     .fetch_all(&mut *tx)
     .await?
     .iter()

@@ -260,3 +260,29 @@ async fn exact_representation_returns_the_supplied_content_only_under_its_artifa
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn representation_discovery_filters_by_declared_producer_and_kind() {
+    let case = setup_with_focus("Find a human transcript of the account.").await;
+    let (artifact, first) = source_representation(&case).await;
+    let second = Uuid::new_v4();
+    let mut different = representation_input();
+    different["representation_type"] = json!("HUMAN_DESCRIPTION");
+    different["producer_type"] = json!("THIRD_PARTY_HUMAN");
+    let catalog = format!("artifacts/{artifact}/representations");
+    case.case_request(&format!("{catalog}/{second}"), Some(different))
+        .await;
+    let first_page = case
+        .case_request(
+            &format!("{catalog}?representation_type=HUMAN_TRANSCRIPTION"),
+            None,
+        )
+        .await;
+    assert_eq!(first_page["records"].as_array().unwrap().len(), 1);
+    assert_eq!(first_page["records"][0]["representation_id"], json!(first));
+    let other = case
+        .case_request(&format!("{catalog}?producer_type=THIRD_PARTY_HUMAN"), None)
+        .await;
+    assert_eq!(other["records"].as_array().unwrap().len(), 1);
+    assert_eq!(other["records"][0]["representation_id"], json!(second));
+}
