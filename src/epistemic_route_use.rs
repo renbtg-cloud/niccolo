@@ -45,6 +45,7 @@ pub struct ArtifactDependenceInput {
     pub rationale: String,
     pub relationship_id: Uuid,
     pub via_relationship_id: Option<Uuid>,
+    pub expected_review_sha256: Option<String>,
 }
 
 enum ReviewBasis {
@@ -413,7 +414,7 @@ pub async fn record_artifact_dependence(
                 relationship_id: input.relationship_id,
                 via_relationship_id: input.via_relationship_id,
             },
-            expected_review_sha256: None,
+            expected_review_sha256: input.expected_review_sha256,
         },
     )
     .await
@@ -647,7 +648,7 @@ async fn record_choice(
                     &choice.route,
                 )
                 .await?;
-                match matching {
+                let result = match matching {
                     Some(review) => review,
                     None if choice.disposition == Disposition::Use => withdrawn_dependence_basis(
                         &mut tx,
@@ -659,7 +660,13 @@ async fn record_choice(
                     .await?
                     .ok_or(WorkbenchError::Invalid)?,
                     None => return Err(WorkbenchError::Invalid),
+                };
+                if let Some(expected) = &choice.expected_review_sha256
+                    && basis_digest(&result)? != *expected
+                {
+                    return Err(WorkbenchError::ArtifactDependenceReviewChanged);
                 }
+                result
             }
         };
         let mut basis = json!({"input": review_input, "result": result});

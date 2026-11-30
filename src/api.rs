@@ -4076,6 +4076,10 @@ impl From<WorkbenchError> for ApiError {
                 StatusCode::CONFLICT,
                 "exposure review changed. Check the order again before recording a decision",
             ),
+            WorkbenchError::ArtifactDependenceReviewChanged => Self(
+                StatusCode::CONFLICT,
+                "artifact dependence review changed. Check the basis again before recording a decision",
+            ),
             WorkbenchError::ChronologyComparisonChanged => Self(
                 StatusCode::PRECONDITION_FAILED,
                 "chronology comparison changed before it could be saved",

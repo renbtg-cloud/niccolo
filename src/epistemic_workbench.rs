@@ -68,6 +68,8 @@ pub enum WorkbenchError {
     Conflict,
     #[error("exposure review changed")]
     ExposureReviewChanged,
+    #[error("artifact dependence review changed")]
+    ArtifactDependenceReviewChanged,
     #[error("chronology comparison changed")]
     ChronologyComparisonChanged,
     #[error("shared exposure comparison changed")]
