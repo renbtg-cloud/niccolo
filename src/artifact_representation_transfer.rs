@@ -24,34 +24,40 @@ pub struct Transfer {
     recorded_at: String,
 }
 
+fn decode_transfer(row: &sqlx::postgres::PgRow) -> Result<Transfer, sqlx::Error> {
+    Ok(Transfer {
+        transfer_id: row.try_get("transfer_id")?,
+        source_situation_id: row.try_get("source_situation_id")?,
+        target_situation_id: row.try_get("target_situation_id")?,
+        representation_id: row.try_get("representation_id")?,
+        artifact_id: row.try_get("artifact_id")?,
+        note: row.try_get("note")?,
+        recorded_by: row.try_get("recorded_by")?,
+        recorded_at: row.try_get("recorded_at")?,
+    })
+}
+
 async fn find(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
     target: Uuid,
     transfer: Uuid,
 ) -> Result<Option<Transfer>, ArtifactError> {
-    let row: Option<(Uuid, Uuid, Uuid, String, Uuid, String)> = sqlx::query_as(
-        "SELECT source_situation_id,representation_id,artifact_id,note,recorded_by,recorded_at::text
+    sqlx::query(
+        "SELECT transfer_id,source_situation_id,target_situation_id,representation_id,
+                artifact_id,note,recorded_by,recorded_at::text
          FROM niccolo.artifact_representation_transfers
-         WHERE workspace_id=$1 AND target_situation_id=$2 AND transfer_id=$3",
+         WHERE (workspace_id,target_situation_id,transfer_id)=($1,$2,$3)",
     )
     .bind(workspace)
     .bind(target)
     .bind(transfer)
     .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row.map(
-        |(source, representation_id, artifact_id, note, recorded_by, recorded_at)| Transfer {
-            transfer_id: transfer,
-            source_situation_id: source,
-            target_situation_id: target,
-            representation_id,
-            artifact_id,
-            note,
-            recorded_by,
-            recorded_at,
-        },
-    ))
+    .await?
+    .as_ref()
+    .map(decode_transfer)
+    .transpose()
+    .map_err(ArtifactError::from)
 }
 
 #[derive(Deserialize)]
@@ -138,18 +144,7 @@ pub async fn list(
     .fetch_all(&mut *tx)
     .await?
     .iter()
-    .map(|row| -> Result<_, sqlx::Error> {
-        Ok(Transfer {
-            transfer_id: row.try_get("transfer_id")?,
-            source_situation_id: row.try_get("source_situation_id")?,
-            target_situation_id: row.try_get("target_situation_id")?,
-            representation_id: row.try_get("representation_id")?,
-            artifact_id: row.try_get("artifact_id")?,
-            note: row.try_get("note")?,
-            recorded_by: row.try_get("recorded_by")?,
-            recorded_at: row.try_get("recorded_at")?,
-        })
-    })
+    .map(decode_transfer)
     .collect::<Result<Vec<_>, _>>()?;
     tx.commit().await?;
     let next_after = if records.len() > usize::from(limit) {
