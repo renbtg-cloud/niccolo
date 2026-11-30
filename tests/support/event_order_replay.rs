@@ -1277,6 +1277,44 @@ async fn chronology_correction_replaces_a_report_once_and_retains_both_versions(
     assert_eq!(current["replaces_report_id"], json!(original));
     assert_eq!(current["earlier"], interview);
     assert_eq!(current["later"], viewing);
+    let author = current["recorded_by"].as_str().unwrap();
+    let source_id = source["object_id"].as_str().unwrap();
+    let source_representation = source["representation_id"].as_str().unwrap();
+    let browse = format!(
+        "{PATH}?known_through=2026-11-26&available_from=2026-11-26&source_object_id={source_id}&source_representation_id={source_representation}"
+    );
+    let by_author = case
+        .case_request(&format!("{browse}&recorded_by={author}"), None)
+        .await;
+    let mut retained: Vec<_> = by_author["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["report_id"].as_str().unwrap().parse::<Uuid>().unwrap())
+        .collect();
+    retained.sort_unstable();
+    let mut expected = [chosen, separate];
+    expected.sort_unstable();
+    assert_eq!(retained, expected);
+    let different = case
+        .case_request(&format!("{browse}&recorded_by={}", Uuid::new_v4()), None)
+        .await;
+    assert_eq!(different["records"], json!([]));
+    for range in ["2026-11-27", "2026-11-31"] {
+        let invalid = uri(
+            &case,
+            &format!("{PATH}?known_through=2026-11-26&available_from={range}"),
+        );
+        assert_eq!(
+            invoke(
+                case.router.clone(),
+                request("GET", &invalid, &case.token, None)
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
     let active = case
         .case_request(
             &format!("{PATH}?known_through=2026-11-26&state=active"),
