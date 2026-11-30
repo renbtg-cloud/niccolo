@@ -4876,6 +4876,23 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
     assert_eq!(replacement_history["report"], current["order_reports"][0]);
     assert_eq!(replacement_history["replaces_report_id"], json!(original));
     assert_eq!(replacement_history["withdrawal"], Value::Null);
+    let path = format!("{reports}/{original}/correction-history");
+    let old_lineage = case
+        .case_request(&format!("{path}?known_through=2026-11-22"), None)
+        .await;
+    assert_eq!(old_lineage["successors"], json!([]));
+    let lineage = case
+        .case_request(&format!("{path}?known_through=2026-11-23"), None)
+        .await;
+    assert_eq!(
+        lineage["successors"][0]["prior_version_id"],
+        json!(original)
+    );
+    assert_eq!(lineage["successors"][0]["next_version_id"], json!(chosen));
+    assert_eq!(
+        lineage["successors"][0]["rationale"],
+        withdrawn["withdrawal"]["rationale"]
+    );
     let page = |cutoff: &str, options: &str| {
         let uri = format!(
             "{root}/situations/{}/{reports}?exposure_record_id={exposure}&testimony_representation_id={interview}&candidate_representation_id={image}&known_through={cutoff}{options}",

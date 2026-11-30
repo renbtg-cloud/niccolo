@@ -430,6 +430,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(correct_exposure_order),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/order-reports/{report}/correction-history",
+            get(get_exposure_order_lineage),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/route-use/{event}",
             post(record_detail_route_use),
         )
@@ -4918,6 +4922,17 @@ async fn record_shared_exposure_snapshot(
         json!({"snapshot":stored,"replayed":!created}),
         status,
     ))
+}
+
+async fn get_exposure_order_lineage(
+    State(state): State<AppState>,
+    Path((workspace, situation, report)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<exposure_order::ReportLookup>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let lineage = exposure_order::lineage(&state.pool, workspace, situation, report, query).await?;
+    Ok(no_store(json!(lineage), StatusCode::OK))
 }
 
 async fn list_exposure_order_reports(

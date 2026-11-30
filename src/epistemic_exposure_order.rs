@@ -3,6 +3,7 @@ use super::{
     WorkbenchError, detail_exposure::DetailSource, public_prominence::calendar_date, scoped,
     situation_visible, valid_text,
 };
+use crate::correction_history;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
@@ -191,6 +192,25 @@ pub async fn report_history(
         return Err(WorkbenchError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
+    let history = report_history_in(
+        &mut tx,
+        workspace,
+        situation,
+        report_id,
+        &lookup.known_through,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(history)
+}
+
+async fn report_history_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    report_id: Uuid,
+    cutoff: &str,
+) -> Result<ReportHistory, WorkbenchError> {
     let sql = format!(
         "SELECT {REPORT_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
                 replacement_report_id, replaces_report_id
@@ -202,13 +222,75 @@ pub async fn report_history(
         .bind(workspace)
         .bind(situation)
         .bind(report_id)
-        .bind(&lookup.known_through)
-        .fetch_optional(&mut *tx)
+        .bind(cutoff)
+        .fetch_optional(&mut **tx)
         .await?
         .ok_or(WorkbenchError::Invisible)?;
-    let history = read_history(row, &lookup.known_through)?;
+    read_history(row, cutoff)
+}
+
+#[derive(Serialize)]
+pub struct Lineage {
+    report_id: Uuid,
+    known_through: String,
+    #[serde(flatten)]
+    paths: correction_history::Paths,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    terminal_withdrawal: Option<TerminalWithdrawal>,
+}
+
+#[derive(Serialize)]
+struct TerminalWithdrawal {
+    report_id: Uuid,
+    #[serde(flatten)]
+    withdrawal: Withdrawal,
+}
+
+pub async fn lineage(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    report_id: Uuid,
+    lookup: ReportLookup,
+) -> Result<Lineage, WorkbenchError> {
+    let cutoff = lookup.known_through.as_str();
+    if !calendar_date(cutoff) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let start = report_history_in(&mut tx, workspace, situation, report_id, cutoff).await?;
+    let paths = correction_history::paths(
+        &mut tx,
+        correction_history::Stream::ExposureOrder,
+        workspace,
+        situation,
+        report_id,
+        Some(cutoff),
+    )
+    .await?;
+    let terminal_withdrawal = if let Some(terminal) = paths.terminal(report_id) {
+        let history = if terminal == report_id {
+            start
+        } else {
+            report_history_in(&mut tx, workspace, situation, terminal, cutoff).await?
+        };
+        history
+            .withdrawal
+            .filter(|entry| entry.replacement_report_id.is_none())
+            .map(|withdrawal| TerminalWithdrawal {
+                report_id: terminal,
+                withdrawal,
+            })
+    } else {
+        None
+    };
     tx.commit().await?;
-    Ok(history)
+    Ok(Lineage {
+        report_id,
+        known_through: lookup.known_through,
+        paths,
+        terminal_withdrawal,
+    })
 }
 
 pub async fn list_reports(
