@@ -141,6 +141,22 @@ pub async fn get(
     Ok(decision)
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BasisKind {
+    DetailExposure,
+    ArtifactDependence,
+}
+
+impl BasisKind {
+    fn identity_key(self) -> &'static str {
+        match self {
+            Self::DetailExposure => "exposure_record_id",
+            Self::ArtifactDependence => "relationship_id",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ListQuery {
@@ -150,6 +166,7 @@ pub struct ListQuery {
     pub grounding_set_id: Option<Uuid>,
     pub disposition: Option<Disposition>,
     pub recorded_by: Option<Uuid>,
+    pub basis_kind: Option<BasisKind>,
 }
 
 #[derive(Serialize)]
@@ -187,6 +204,7 @@ pub async fn list(
             .bind(query.grounding_set_id)
             .bind(query.disposition.map(Disposition::db_value))
             .bind(query.recorded_by)
+            .bind(query.basis_kind.map(BasisKind::identity_key))
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(WorkbenchError::Invisible)?,
@@ -203,6 +221,7 @@ pub async fn list(
            AND ($6::uuid IS NULL OR grounding_set_id=$6)
            AND ($7::text IS NULL OR disposition=$7)
            AND ($8::uuid IS NULL OR recorded_by=$8)
+           AND ($9::text IS NULL OR (basis->'input') ? $9)
          ORDER BY event_no DESC LIMIT $3",
     )
     .bind(workspace)
