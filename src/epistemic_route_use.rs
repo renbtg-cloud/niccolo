@@ -707,11 +707,9 @@ async fn record_choice(
         } => dependence_identity(*relationship_id, *via_relationship_id),
     };
     let mut tx = scoped(pool, workspace, false).await?;
-    // Check and write under the same route lock, including for legacy callers.
-    let key = format!(
-        "niccolo:route-use:{workspace}:{situation}:{}:{}",
-        choice.route.argument_id, choice.route.grounding_set_id
-    );
+    // Serialize decisions within a Situation so a later commit cannot fill in
+    // an earlier position of its route-use history.
+    let key = format!("niccolo:route-use:{workspace}:{situation}");
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(key)
         .execute(&mut *tx)
