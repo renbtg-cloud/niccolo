@@ -98,6 +98,8 @@ pub struct Route {
     pub grounds_truncated: bool,
     pub suspended_by_decision_id: Option<Uuid>,
     pub suspension_rationale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_decision_id: Option<Uuid>,
 }
 
 impl Route {
@@ -161,6 +163,7 @@ pub(crate) async fn capture_basis(
         "WITH routes AS (
            SELECT a.argument_id, g.grounding_set_id, a.conclusion_object_id,
                   g.adequacy, g.created_at,
+                  CASE WHEN d.disposition='USE' THEN d.event_id END AS use_decision_id,
                   CASE WHEN d.disposition='SUSPEND' THEN d.event_id END AS suspended_by_decision_id,
                   CASE WHEN d.disposition='SUSPEND' THEN left(d.rationale,512) END AS suspension_rationale
            FROM niccolo.epistemic_arguments a JOIN niccolo.epistemic_grounding_sets g
@@ -193,7 +196,8 @@ pub(crate) async fn capture_basis(
            'conclusion_object_id',r.conclusion_object_id,'conclusion_text',left(c.text,384),
            'adequacy',r.adequacy,'grounds',COALESCE(m.grounds,'[]'::jsonb),
            'grounds_truncated',COALESCE(m.truncated,false),
-           'suspended_by_decision_id',r.suspended_by_decision_id,'suspension_rationale',r.suspension_rationale
+           'suspended_by_decision_id',r.suspended_by_decision_id,'suspension_rationale',r.suspension_rationale,
+           'use_decision_id',r.use_decision_id
          )::text
          FROM routes r LEFT JOIN texts c ON c.object_id=r.conclusion_object_id
          LEFT JOIN LATERAL (
@@ -357,6 +361,7 @@ mod tests {
             grounds_truncated: false,
             suspended_by_decision_id: None,
             suspension_rationale: None,
+            use_decision_id: None,
         };
         let mut basis = Basis {
             routes: vec![route],
