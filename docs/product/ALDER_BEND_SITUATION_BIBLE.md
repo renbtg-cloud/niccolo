@@ -329,6 +329,18 @@ Uma suspensão ou retomada que altera o uso de uma rota congelada aparece como m
 
 O endpoint `POST /v1/workspaces/{workspace}/situations/{situation}/epistemic/artifact-dependence-review/route-use/{event}` recebe `relationship_id`, `argument_id`, `grounding_set_id`, `disposition` e `rationale`. A API verifica a permissão de escrita e a participação da rota no alerta. As escolhas são `USE` e `SUSPEND`.
 
+#### Histórico e confirmação de decisões de rota
+
+`GET .../epistemic/route-use-decisions/{event}` devolve o autor, a escolha, a justificativa e a revisão que embasou o evento. Os campos `previous_event_id` e `next_event_id` navegam pelas decisões da mesma rota.
+
+Na lista `GET .../epistemic/route-use-decisions`, use `limit` de 1 a 100 e o `next_before` da resposta como `before` na página seguinte. A lista aceita `argument_id`, `grounding_set_id` acompanhado de `argument_id`, `disposition`, `recorded_by` e `basis_kind` (`DETAIL_EXPOSURE` ou `ARTIFACT_DEPENDENCE`). Com `basis_kind`, `basis_id` indica o relato de exposição ou a relação de derivação consultada. `include_basis=false` devolve os metadados com `basis: null`. O evento individual sempre inclui a revisão gravada.
+
+`as_of_event_id` fixa a consulta na ordem de registro até o evento indicado. `latest_only=true` aplica os filtros à última decisão de cada rota nesse recorte. Por exemplo, a busca por suspensões vigentes deixa de mostrar uma suspensão quando um evento subsequente retomou a rota.
+
+Antes de registrar uma decisão por dependência, o cliente pode consultar `GET .../epistemic/artifact-dependence-review/route-use-preview` com `argument_id`, `grounding_set_id`, `relationship_id` e, para dois elos, `via_relationship_id`. A resposta traz a base, as escolhas possíveis, `review_sha256` e `expected_route_state`. Envie o hash como `expected_review_sha256` e o estado como `expected_route_state` no POST. Se a base ou a última escolha mudou, a API devolve `409` e o investigador pode rever a informação. Uma repetição exata do evento já gravado devolve o primeiro registro. O POST de exposição também aceita `expected_route_state`.
+
+Quando um vínculo usado para suspender a rota é retirado, `GET .../epistemic/artifact-dependence-review/reconsiderable-suspensions` encontra as suspensões ainda vigentes para aquele vínculo ou par de vínculos. Para avançar, copie as duas partes de `next_after` para `after_argument_id` e `after_grounding_set_id`. Nessa situação, a prévia pode embasar uma decisão `USE` e inclui a suspensão anterior e a retirada atribuída. A retomada ocorre quando o investigador registra essa escolha.
+
 ### Décimo replay — derivação delimitada a dois trechos
 
 Nesta variante sintética, Owen e Claire dizem ter visto o guincho 07 atrás da farmácia. A primeira passagem da nota de Owen descreve o que ele viu durante a ronda. A segunda dá o horário aproximado de 21h20, que Owen atribui a Claire. O investigador registra a derivação entre a segunda passagem da nota e o trecho correspondente do depoimento. [Replay HTTP com PostgreSQL](../../tests/parser_free_artifacts_http_integration.rs#L3154)
