@@ -95,6 +95,10 @@ pub struct ArchivedRouteChange {
     pub prior: Option<ArchivedRouteState>,
     pub current: Option<ArchivedRouteState>,
     pub ground_representations_changed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_ground_representations: Vec<GroundRepresentation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_ground_representations: Vec<GroundRepresentation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,6 +170,14 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
             if !changed && ground_representations_changed != Some(true) {
                 return None;
             }
+            let (added_ground_representations, removed_ground_representations) = representations
+                .map(|(prior, current)| {
+                    (
+                        current.difference(&prior).copied().collect(),
+                        prior.difference(&current).copied().collect(),
+                    )
+                })
+                .unwrap_or_default();
             let conclusion_object_id = prior_route.or(current_route)?.conclusion_object_id;
             Some(ArchivedRouteChange {
                 route,
@@ -173,6 +185,8 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
                 prior,
                 current,
                 ground_representations_changed,
+                added_ground_representations,
+                removed_ground_representations,
             })
         })
         .collect()
