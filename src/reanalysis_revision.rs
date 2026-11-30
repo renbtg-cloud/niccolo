@@ -349,6 +349,54 @@ mod tests {
         analysis_workbench_support::FrozenOriginDerivation, epistemic_workbench::GroundingRouteRef,
     };
 
+    fn route_basis(representation: u128) -> Basis {
+        let id = Uuid::from_u128;
+        Basis {
+            routes: vec![Route {
+                argument_id: id(1),
+                grounding_set_id: id(2),
+                conclusion_object_id: id(3),
+                conclusion_text: None,
+                adequacy: "SUFFICIENT".into(),
+                grounds: vec![serde_json::json!({
+                    "object_id":id(4),"artifact_representation_ids":[id(representation)]
+                })],
+                grounds_truncated: false,
+                suspended_by_decision_id: None,
+                suspension_rationale: None,
+                use_decision_id: None,
+            }],
+            truncated: false,
+            shared_artifact_origins: vec![],
+            shared_artifact_origins_truncated: false,
+        }
+    }
+
+    #[test]
+    fn compares_frozen_links_for_an_unchanged_authored_ground() {
+        let before = route_basis(5);
+        let after = route_basis(6);
+        let changes = route_changes(Some(&before), Some(&after));
+        assert_eq!(changes.len(), 1);
+        let change = &changes[0];
+        assert_eq!(change.prior, change.current);
+        assert_eq!(change.ground_representations_changed, Some(true));
+        assert_eq!(
+            change.added_ground_representations,
+            vec![GroundRepresentation {
+                ground_object_id: Uuid::from_u128(4),
+                representation_id: Uuid::from_u128(6)
+            }]
+        );
+        assert_eq!(
+            change.removed_ground_representations,
+            vec![GroundRepresentation {
+                ground_object_id: Uuid::from_u128(4),
+                representation_id: Uuid::from_u128(5)
+            }]
+        );
+    }
+
     #[test]
     fn compares_origin_keys_and_reports_incomplete_frozen_support() {
         let origin = |source, route| FrozenSharedOrigin {
