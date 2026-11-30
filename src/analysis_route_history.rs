@@ -28,9 +28,11 @@ pub struct HistoryEntry {
     pub input_revision: i64,
     pub frozen_at: String,
     pub disposition: RouteDisposition,
+    pub frozen_decision_event_id: Option<Uuid>,
+    pub grounds_truncated: bool,
 }
 
-type HistoryRow = (Uuid, i64, String, Option<Uuid>);
+type HistoryRow = (Uuid, i64, String, Option<Uuid>, Option<Uuid>, bool);
 
 pub async fn list(
     pool: &PgPool,
@@ -80,10 +82,11 @@ pub async fn list(
     };
     let key = json!({"routes":[route]}).to_string();
     let mut sql = QueryBuilder::<Postgres>::new(
-        "SELECT s.analysis_id,s.input_revision,s.created_at::text,r.suspended_by_decision_id
+        "SELECT s.analysis_id,s.input_revision,s.created_at::text,r.suspended_by_decision_id,r.use_decision_id,r.grounds_truncated
          FROM niccolo.situation_analysis_snapshots s
          CROSS JOIN LATERAL jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
-           argument_id uuid,grounding_set_id uuid,suspended_by_decision_id uuid)
+           argument_id uuid,grounding_set_id uuid,suspended_by_decision_id uuid,
+           use_decision_id uuid,grounds_truncated boolean)
          WHERE s.workspace_id=",
     );
     sql.push_bind(workspace)
@@ -119,10 +122,19 @@ pub async fn list(
     let records = rows
         .into_iter()
         .map(
-            |(analysis_id, input_revision, frozen_at, suspension)| HistoryEntry {
+            |(
                 analysis_id,
                 input_revision,
                 frozen_at,
+                suspension,
+                use_decision,
+                grounds_truncated,
+            )| HistoryEntry {
+                analysis_id,
+                input_revision,
+                frozen_at,
+                frozen_decision_event_id: suspension.or(use_decision),
+                grounds_truncated,
                 disposition: if suspension.is_some() {
                     RouteDisposition::Suspend
                 } else {
