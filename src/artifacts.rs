@@ -915,6 +915,7 @@ pub async fn record_storage_reference(
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, false).await?;
+    lock_situation(&mut tx, workspace, situation).await?;
     let attached: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifacts
          WHERE workspace_id=$1 AND situation_id=$2 AND artifact_id=$3)",
