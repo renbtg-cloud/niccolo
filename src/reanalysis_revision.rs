@@ -398,6 +398,21 @@ mod tests {
     }
 
     #[test]
+    fn preserved_legacy_routes_dont_invent_decisions_or_missing_provenance() {
+        let legacy = route_basis(5);
+        let mut subsequent = legacy.clone();
+        subsequent.routes[0].use_decision_id = Some(Uuid::from_u128(10));
+        assert!(route_changes(Some(&legacy), Some(&subsequent)).is_empty());
+
+        subsequent.routes[0].grounds_truncated = true;
+        subsequent.routes[0].grounds.clear();
+        let changes = route_changes(Some(&legacy), Some(&subsequent));
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].ground_representations_changed, None);
+        assert!(changes[0].removed_ground_representations.is_empty());
+    }
+
+    #[test]
     fn compares_origin_keys_and_reports_incomplete_frozen_support() {
         let origin = |source, route| FrozenSharedOrigin {
             conclusion_object_id: Uuid::from_u128(1),
