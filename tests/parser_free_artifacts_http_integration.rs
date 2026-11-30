@@ -4631,6 +4631,32 @@ async fn alder_bend_flags_distinct_copies_of_an_uncited_source_passage() {
         )
         .await;
     assert_eq!(origins["records"], json!([history["records"][0]]));
+    let paged = case
+        .case_request(&format!("{representation_history}?limit=1"), None)
+        .await;
+    assert_eq!(paged["next_before"], json!(revised));
+    assert_eq!(paged["records"], json!([history["records"][0]]));
+    let older = case
+        .case_request(
+            &format!("{representation_history}?limit=1&before={revised}"),
+            None,
+        )
+        .await;
+    assert_eq!(older["records"], json!([history["records"][1]]));
+    assert_eq!(older["next_before"], Value::Null);
+    let wrong = format!(
+        "/v1/workspaces/{}/situations/{}/artifacts/{owen}/representations/{claire_time}/analysis-history",
+        case.workspace, case.situation
+    );
+    assert_eq!(
+        invoke(
+            case.router.clone(),
+            request("GET", &wrong, &case.token, None)
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
     let frozen = &basis.shared_artifact_origins[0];
     assert_eq!(frozen.conclusion_object_id, sighting);
     assert_eq!(frozen.source_artifact_id, claire);
