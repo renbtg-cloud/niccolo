@@ -65,6 +65,14 @@ async fn storage_reference_discovery_pages_the_artifacts_declared_locations() {
     let (first, _) = add_reference(&case, artifact, "AVAILABLE").await;
     let (second, _) = add_reference(&case, artifact, "ACCESS_DENIED").await;
     let path = format!("artifacts/{artifact}/storage-references");
+    let available = case
+        .case_request(&format!("{path}?access_status=AVAILABLE"), None)
+        .await;
+    assert_eq!(available["records"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        available["records"][0]["storage_reference_id"],
+        json!(first)
+    );
     let page = case.case_request(&format!("{path}?limit=1"), None).await;
     let cursor = page["next_after"].as_str().unwrap();
     let final_page = case

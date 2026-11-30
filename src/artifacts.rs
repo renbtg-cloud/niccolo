@@ -481,6 +481,19 @@ fn contains_durable_credential(locator: &str) -> bool {
     })
 }
 
+fn valid_access_status(status: &str) -> bool {
+    matches!(
+        status,
+        "UNKNOWN"
+            | "NONE"
+            | "AVAILABLE"
+            | "TEMPORARILY_UNAVAILABLE"
+            | "ACCESS_DENIED"
+            | "NOT_FOUND"
+            | "UNVERIFIED"
+    )
+}
+
 fn valid_storage_reference(input: &StorageReferenceInput) -> bool {
     one_line(&input.storage_type, 64)
         && one_line(&input.locator, 4096)
@@ -489,16 +502,7 @@ fn valid_storage_reference(input: &StorageReferenceInput) -> bool {
         && valid_optional(input.environment_label.as_deref(), 256, true)
         && valid_optional(input.resolver_profile.as_deref(), 256, true)
         && valid_optional(input.notes.as_deref(), 4096, false)
-        && matches!(
-            input.access_status.as_str(),
-            "UNKNOWN"
-                | "NONE"
-                | "AVAILABLE"
-                | "TEMPORARILY_UNAVAILABLE"
-                | "ACCESS_DENIED"
-                | "NOT_FOUND"
-                | "UNVERIFIED"
-        )
+        && valid_access_status(&input.access_status)
         && valid_optional(input.access_note.as_deref(), 4096, false)
 }
 
@@ -784,6 +788,7 @@ pub async fn situation_view(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StorageReferenceQuery {
+    access_status: Option<String>,
     after: Option<Uuid>,
     limit: Option<u16>,
 }
@@ -802,7 +807,12 @@ pub async fn list_storage_references(
     query: StorageReferenceQuery,
 ) -> Result<StorageReferencePage, ArtifactError> {
     let limit = query.limit.unwrap_or(25);
-    if !(1..=100).contains(&limit) {
+    if !(1..=100).contains(&limit)
+        || query
+            .access_status
+            .as_deref()
+            .is_some_and(|status| !valid_access_status(status))
+    {
         return Err(ArtifactError::Invalid);
     }
     let mut tx = scoped(pool, workspace, true).await?;
@@ -821,6 +831,7 @@ pub async fn list_storage_references(
     let rows: Vec<StorageReferenceRow> = sqlx::query_as(&format!(
         "{STORAGE_REFERENCE_SELECT} AND r.artifact_id=$3
          AND ($4::uuid IS NULL OR r.storage_reference_id>$4)
+         AND ($6::text IS NULL OR COALESCE(access.access_status,'UNKNOWN')=$6)
          ORDER BY r.storage_reference_id LIMIT $5"
     ))
     .bind(workspace)
@@ -828,6 +839,7 @@ pub async fn list_storage_references(
     .bind(artifact)
     .bind(query.after)
     .bind(i64::from(limit) + 1)
+    .bind(query.access_status)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
