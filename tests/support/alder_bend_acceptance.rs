@@ -102,6 +102,20 @@ impl Case {
         self.setup.case_request(path, Some(input)).await
     }
 
+    async fn expect_missing(&self, path: &str) {
+        let (status, result) = invoke(
+            self.setup.router.clone(),
+            request(
+                "GET",
+                &format!("{}/{path}", self.base()),
+                &self.setup.token,
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {result}");
+    }
+
     async fn post(&self, path: &str, input: Value, expected: StatusCode) -> Value {
         let (status, result) = invoke(
             self.setup.router.clone(),
@@ -264,6 +278,13 @@ struct Passage {
 }
 
 impl Passage {
+    fn path(self) -> String {
+        format!(
+            "artifacts/{}/representations/{}",
+            self.artifact, self.representation
+        )
+    }
+
     fn anchor(self) -> Value {
         json!({"object_id":self.object,"representation_id":self.representation})
     }
@@ -442,7 +463,7 @@ async fn open_audit(police: &Case, police_note: Passage) -> Audit {
             "Time | Location | Unit\n20:00 | Pharmacy | 07",
         )
         .await;
-    let mismatch = audit.node("HYPOTHESIS","Unit 07 may have been assigned incompatible locations at 20:00.",
+    let mismatch = audit.node("HYPOTHESIS",AUDIT_CONFLICT,
         "Compare the two separately traceable reasons for thinking the unit may have been at the pharmacy.").await;
     let old_sighting_route = audit
         .support(
@@ -489,6 +510,103 @@ async fn open_audit(police: &Case, police_note: Passage) -> Audit {
         call_route,
         billed_route,
         execution_gap,
+    }
+}
+
+const AUDIT_CONFLICT: &str = "Unit 07 may have been assigned incompatible locations at 20:00.";
+
+fn assert_affected(workbench: &Value, relation: Uuid, route: GroundingRouteRef) {
+    let matching: Vec<_> = workbench["reassessment_impacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|impact| impact["trigger_relation_id"] == json!(relation))
+        .collect();
+    assert_eq!(matching.len(), 1);
+    assert_eq!(matching[0]["argument_id"], json!(route.argument_id));
+    assert_eq!(
+        matching[0]["grounding_set_id"],
+        json!(route.grounding_set_id)
+    );
+}
+
+struct AuditCorrection {
+    declaration: Passage,
+    clock_record: Passage,
+    analysis: Analysis,
+    suspension: Uuid,
+}
+
+async fn correct_the_audit_sighting(audit: &Audit, police: &Case) -> AuditCorrection {
+    let case = &audit.case;
+    let estimate = case
+        .node(
+            "PROPOSITION",
+            "Claire now reports seeing unit 07 at roughly 21:20.",
+            "Claire supplies an approximate time and the location from which she observed.",
+        )
+        .await;
+    let declaration = case.source(estimate,"Claire's corrected declaration","Claire Mercer",
+        "I saw unit 07 from Adam's apartment around 21:20, after hanging up. I did not see who was driving.").await;
+    let call_end = case
+        .node(
+            "PROPOSITION",
+            "Claire's phone log records a call ending at 21:18.",
+            "The call anchors the time estimate. The log concerns the call itself.",
+        )
+        .await;
+    let clock_record = case
+        .source(
+            call_end,
+            "Claire's phone-log excerpt",
+            "Claire Mercer",
+            "Call ended at 21:18.",
+        )
+        .await;
+    let correction = case
+        .supersede(
+            audit.initial_sighting,
+            estimate,
+            "Claire separates her closing time from her later visual observation.",
+        )
+        .await;
+    assert_affected(
+        &case.get("epistemic/workbench").await,
+        correction,
+        audit.old_sighting_route,
+    );
+    police.expect_missing(&declaration.path()).await;
+
+    let suspension = case
+        .decide(
+            audit.old_sighting_route,
+            "SUSPEND",
+            None,
+            &[estimate, call_end],
+            "Set aside the 20:00 sighting route following the revised time estimate.",
+        )
+        .await;
+    let dashboard = case
+        .get(&format!(
+            "analysis-snapshots/{}/bff/dashboard",
+            audit.baseline.id
+        ))
+        .await;
+    assert_eq!(dashboard["reanalysis"]["recommended"], true);
+    assert_eq!(dashboard["reanalysis"]["human_approval_required"], true);
+    assert_eq!(
+        dashboard["reanalysis"]["recommendation_starts_analysis"],
+        false
+    );
+    let analysis = case.analyze(Some(audit.baseline.id)).await;
+    analysis.check_route(audit.old_sighting_route, Some(suspension));
+    analysis.check_route(audit.call_route, None);
+    analysis.check_route(audit.billed_route, None);
+    AuditCorrection {
+        declaration,
+        clock_record,
+        analysis,
+        suspension,
     }
 }
 
@@ -842,6 +960,11 @@ async fn alder_bend_replays_the_four_round_investigation() {
     police_second.check_route(early_route, None);
 
     let audit = open_audit(&police, police_note).await;
+    let correction = correct_the_audit_sighting(&audit, &police).await;
+    assert_ne!(
+        correction.declaration.representation,
+        correction.clock_record.representation
+    );
     let crossing = review_ninas_statement(&police, police_second.id).await;
     assert_ne!(crossing.analysis.id, original.id);
     assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
