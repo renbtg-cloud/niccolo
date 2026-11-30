@@ -64,6 +64,29 @@ pub struct ArchivedRouteCoverage {
     pub current: RouteCoverage,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GroundRepresentation {
+    pub ground_object_id: Uuid,
+    pub representation_id: Uuid,
+}
+
+fn ground_representations(route: &Route) -> Option<BTreeSet<GroundRepresentation>> {
+    if route.suspended_by_decision_id.is_some() || route.provenance_was_limited() {
+        return None;
+    }
+    let mut links = BTreeSet::new();
+    for ground in &route.grounds {
+        let representations = ground["artifact_representation_ids"].as_array()?;
+        for id in representations {
+            links.insert(GroundRepresentation {
+                ground_object_id: ground["object_id"].as_str()?.parse().ok()?,
+                representation_id: id.as_str()?.parse().ok()?,
+            });
+        }
+    }
+    Some(links)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArchivedRouteChange {
     #[serde(flatten)]
@@ -71,6 +94,7 @@ pub struct ArchivedRouteChange {
     pub conclusion_object_id: Uuid,
     pub prior: Option<ArchivedRouteState>,
     pub current: Option<ArchivedRouteState>,
+    pub ground_representations_changed: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +146,12 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
             let current_route = after.get(&route).copied();
             let prior = prior_route.map(ArchivedRouteState::from);
             let current = current_route.map(ArchivedRouteState::from);
+            let representations = prior_route
+                .and_then(ground_representations)
+                .zip(current_route.and_then(ground_representations));
+            let ground_representations_changed = representations
+                .as_ref()
+                .map(|(prior, current)| prior != current);
             let changed = match (&prior, &current) {
                 (Some(prior), Some(current)) => {
                     prior.disposition != current.disposition
@@ -133,7 +163,7 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
                 }
                 _ => true,
             };
-            if !changed {
+            if !changed && ground_representations_changed != Some(true) {
                 return None;
             }
             let conclusion_object_id = prior_route.or(current_route)?.conclusion_object_id;
@@ -142,6 +172,7 @@ fn route_changes(prior: Option<&Basis>, current: Option<&Basis>) -> Vec<Archived
                 conclusion_object_id,
                 prior,
                 current,
+                ground_representations_changed,
             })
         })
         .collect()

@@ -136,7 +136,7 @@ pub(crate) fn route_coverage(basis: Option<&Basis>) -> RouteCoverage {
 }
 
 impl Route {
-    fn provenance_was_limited(&self) -> bool {
+    pub(crate) fn provenance_was_limited(&self) -> bool {
         self.suspended_by_decision_id.is_none()
             && (self.grounds_truncated
                 || self
