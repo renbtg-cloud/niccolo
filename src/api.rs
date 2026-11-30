@@ -450,6 +450,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(record_artifact_dependence_route_use),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/epistemic/artifact-dependence-review/route-use-preview",
+            get(preview_artifact_dependence_route_use),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/artifact-dependence-review/reconsiderable-suspensions",
             get(list_artifact_dependence_reconsiderations),
         )
@@ -5078,6 +5082,17 @@ async fn list_artifact_dependence_reconsiderations(
     let list =
         route_use::reconsiderable_dependence(&state.pool, workspace, situation, query).await?;
     Ok(no_store(list, StatusCode::OK))
+}
+
+async fn preview_artifact_dependence_route_use(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<route_use::DependencePreviewQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let preview = route_use::preview_dependence(&state.pool, workspace, situation, query).await?;
+    Ok(no_store(preview, StatusCode::OK))
 }
 
 async fn record_artifact_dependence_route_use(

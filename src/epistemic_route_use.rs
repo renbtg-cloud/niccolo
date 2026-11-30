@@ -471,6 +471,40 @@ pub async fn reconsiderable_dependence(
     Ok(json!({"records":records,"truncated":truncated}))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DependencePreviewQuery {
+    argument_id: Uuid,
+    grounding_set_id: Uuid,
+    relationship_id: Uuid,
+    via_relationship_id: Option<Uuid>,
+}
+
+pub async fn preview_dependence(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: DependencePreviewQuery,
+) -> Result<Value, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let route = GroundingRouteRef {
+        argument_id: query.argument_id,
+        grounding_set_id: query.grounding_set_id,
+    };
+    let basis = active_dependence_basis(
+        &mut tx,
+        workspace,
+        situation,
+        query.relationship_id,
+        query.via_relationship_id,
+        &route,
+    )
+    .await?
+    .ok_or(WorkbenchError::Invisible)?;
+    tx.commit().await?;
+    Ok(json!({"route": route, "basis": basis}))
+}
+
 async fn active_dependence_basis(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
