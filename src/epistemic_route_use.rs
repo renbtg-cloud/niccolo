@@ -459,10 +459,7 @@ pub async fn reconsiderable_dependence(
     query: DependenceReconsiderationQuery,
 ) -> Result<Value, WorkbenchError> {
     let mut tx = scoped(pool, workspace, true).await?;
-    let mut identity = json!({"relationship_id":query.relationship_id});
-    if let Some(via) = query.via_relationship_id {
-        identity["via_relationship_id"] = json!(via);
-    }
+    let identity = dependence_identity(query.relationship_id, query.via_relationship_id);
     let rows: Vec<(Uuid,Uuid,Uuid)> = sqlx::query_as(
         "SELECT argument_id,grounding_set_id,event_id FROM (
           SELECT DISTINCT ON(argument_id,grounding_set_id) argument_id,grounding_set_id,event_id,disposition,basis
@@ -538,6 +535,14 @@ pub async fn preview_dependence(
         json!({"route": route, "basis": basis, "review_sha256": review_sha256,
                 "expected_route_state": expected_route_state}),
     )
+}
+
+fn dependence_identity(relationship_id: Uuid, via_relationship_id: Option<Uuid>) -> Value {
+    let mut identity = json!({"relationship_id":relationship_id});
+    if let Some(via) = via_relationship_id {
+        identity["via_relationship_id"] = json!(via);
+    }
+    identity
 }
 
 fn basis_digest(basis: &Value) -> Result<String, WorkbenchError> {
@@ -654,13 +659,7 @@ async fn record_choice(
         ReviewBasis::ArtifactDependence {
             relationship_id,
             via_relationship_id,
-        } => {
-            let mut identity = json!({"relationship_id":relationship_id});
-            if let Some(via) = via_relationship_id {
-                identity["via_relationship_id"] = json!(via);
-            }
-            identity
-        }
+        } => dependence_identity(*relationship_id, *via_relationship_id),
     };
     let mut tx = scoped(pool, workspace, false).await?;
     // Check and write under the same route lock, including for legacy callers.
