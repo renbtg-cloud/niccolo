@@ -3,7 +3,9 @@
 use crate::{
     analysis_compare,
     analysis_structure::AnalysisScope,
-    analysis_workbench_support::{self, Basis, FrozenSharedOrigin, Route, RouteDisposition},
+    analysis_workbench_support::{
+        self, Basis, FrozenSharedOrigin, Route, RouteCoverage, RouteDisposition,
+    },
     epistemic_workbench::GroundingRouteRef,
 };
 use serde::{Deserialize, Serialize};
@@ -32,6 +34,8 @@ pub struct RevisionExplanation {
     pub removed_context_count: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_origin_changes: Option<SharedOriginChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workbench_route_coverage: Option<ArchivedRouteCoverage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workbench_route_changes: Vec<ArchivedRouteChange>,
     pub retained: i64,
@@ -52,6 +56,12 @@ pub struct SharedOriginChanges {
     pub removed: Vec<FrozenSharedOrigin>,
     pub changed: Vec<FrozenSharedOrigin>,
     pub comparison_is_partial: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchivedRouteCoverage {
+    pub prior: RouteCoverage,
+    pub current: RouteCoverage,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,6 +238,12 @@ pub async fn explain(
         removed_source_count,
         added_context_count,
         removed_context_count,
+        workbench_route_coverage: (prior_basis.is_some() || current_basis.is_some()).then(|| {
+            ArchivedRouteCoverage {
+                prior: analysis_workbench_support::route_coverage(prior_basis.as_ref()),
+                current: analysis_workbench_support::route_coverage(current_basis.as_ref()),
+            }
+        }),
         workbench_route_changes: route_changes(prior_basis.as_ref(), current_basis.as_ref()),
         shared_origin_changes: origin_changes(prior_basis, current_basis),
         retained,
