@@ -884,6 +884,97 @@ async fn receive_claires_correction(
     }
 }
 
+async fn review_maras_hat(
+    police: &Case,
+    mara: Uuid,
+    interview: Passage,
+    route: GroundingRouteRef,
+) -> Uuid {
+    let frank = police.actor("Frank Vale").await;
+    let described = police
+        .node(
+            "PROPOSITION",
+            "June describes the archive photo as Frank at the wheel wearing a red hat.",
+            "The investigator supplies June's attributed description of the archive photo.",
+        )
+        .await;
+    let photo = Passage {
+        object: described,
+        artifact: Uuid::new_v4(),
+        representation: Uuid::new_v4(),
+    };
+    police
+        .create(
+            &format!("artifacts/{}", photo.artifact),
+            json!({"artifact_type":"IMAGE","label":"Alder Bend newspaper archive photo"}),
+        )
+        .await;
+    police.create(&photo.path(),json!({"representation_type":"HUMAN_DESCRIPTION",
+        "producer_type":"THIRD_PARTY_HUMAN","producer_label":"June Reddick",
+        "scope_locator":"Archived edition caption and picture","content":"The archive picture shows Frank Vale wearing a red hat at the wheel.",
+        "completeness_status":"PARTIAL"})).await;
+    police.attach(described, photo.representation).await;
+
+    let viewing = police.node("PROPOSITION","Mara reports seeing and forwarding the illustrated story.",
+        "June reconstructed the sequence from the supplied group-message and interview records.").await;
+    let viewing = police
+        .source(
+            viewing,
+            "Mara's follow-up about the newspaper",
+            "Mara Ellis",
+            "I saw the red-hat picture and shared the story with my class. I spoke to Owen later.",
+        )
+        .await;
+    let timing = police
+        .node(
+            "PROPOSITION",
+            "June records that the story reached Mara before Mara's first interview.",
+            "The original caption and group forwarding sequence support relative order.",
+        )
+        .await;
+    let timing = police.source(timing,"June's review of the publication sequence","June Reddick",
+        "Mara forwarded the illustrated story before her interview with Owen. The two events have no precise shared clock time.").await;
+    let exposure = Uuid::new_v4();
+    police.create(&format!("epistemic/public-prominence/{exposure}"), json!({
+        "subject_actor_id":frank,"audience_actor_id":mara,"cue":"FACE",
+        "observation":"EXPOSURE_REPORTED","audience_scope":"Mara only","available_on":"2026-11-20",
+        "claim_object_id":viewing.object,"representation_id":viewing.representation,"encountered_source":photo.anchor(),
+    })).await;
+    let order = Uuid::new_v4();
+    police.create(&format!("epistemic/chronology/order-reports/{order}"),json!({
+        "earlier":viewing.anchor(),"later":interview.anchor(),"source":timing.anchor(),"available_on":"2026-11-20"
+    })).await;
+
+    const REVIEW: &str = "epistemic/detail-exposure-review";
+    let mut input = json!({"witness_actor_id":mara,"testimony_detail":interview.anchor(),
+        "candidate_source":photo.anchor(),"exposure_record_id":exposure,
+        "known_through":"2026-11-19","chronology_report_ids":[order]});
+    let before = police.post(REVIEW, input.clone(), StatusCode::OK).await;
+    assert_eq!(before["disposition"], "EXPOSURE_NOT_AVAILABLE_AT_CUTOFF");
+    assert_eq!(before["affected_routes"], json!([]));
+    input["known_through"] = json!("2026-11-20");
+    let eligible = police.post(REVIEW, input.clone(), StatusCode::OK).await;
+    assert_eq!(eligible["disposition"], "REVIEW_CANDIDATE");
+    assert_eq!(eligible["chronology"]["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(eligible["affected_routes"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        eligible["affected_routes"][0]["grounding_set_id"],
+        json!(route.grounding_set_id)
+    );
+    let event = Uuid::new_v4();
+    let recorded = police.create(&format!("{REVIEW}/route-use/{event}"),json!({
+        "argument_id":route.argument_id,"grounding_set_id":route.grounding_set_id,
+        "disposition":"SUSPEND","rationale":"Set aside the hat as an identification basis after reviewing the prior exposure.",
+        "review":input,"expected_review_sha256":eligible["review_sha256"],
+        "expected_route_state":{"state":"NO_DECISION"}
+    })).await;
+    assert_eq!(
+        recorded["decision"]["basis"]["result"]["review_sha256"],
+        eligible["review_sha256"]
+    );
+    event
+}
+
 const WAVE: &str = "Daniel's gesture was directed to the tow truck driver.";
 
 struct CrossingReview {
@@ -1083,7 +1174,7 @@ async fn review_ninas_statement(police: &Case, parent: Uuid) -> CrossingReview {
 #[tokio::test]
 async fn alder_bend_replays_the_four_round_investigation() {
     let police = police_case().await;
-    let mare = police.actor("Mara Ellis").await;
+    let mara = police.actor("Mara Ellis").await;
     let truck = police
         .node(
             "FINDING",
@@ -1257,9 +1348,13 @@ async fn alder_bend_replays_the_four_round_investigation() {
         archive["records"][0]["analysis_id"],
         json!(police_after_receipt.id)
     );
+    let hat_suspension = review_maras_hat(&police, mara, mara_interview, hat_route).await;
+    let police_after_photo = police.analyze(Some(police_after_receipt.id)).await;
+    police_after_photo.check_route(hat_route, Some(hat_suspension));
+    police_after_photo.check_route(mara_truck_route, None);
+    police_after_photo.check_route(mae_route, None);
+    police_after_photo.check_route(leon_route, None);
     assert_ne!(crossing.analysis.id, original.id);
-    assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
-    assert_ne!(mare, Uuid::nil());
     assert_eq!(
         case_row(
             &audit.case.get("epistemic/workbench").await,
