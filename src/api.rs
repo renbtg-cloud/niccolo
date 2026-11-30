@@ -4080,6 +4080,10 @@ impl From<WorkbenchError> for ApiError {
                 StatusCode::CONFLICT,
                 "artifact dependence review changed. Check the basis again before recording a decision",
             ),
+            WorkbenchError::RouteDecisionChanged => Self(
+                StatusCode::CONFLICT,
+                "another decision changed the route. Check its current state before recording a decision",
+            ),
             WorkbenchError::ChronologyComparisonChanged => Self(
                 StatusCode::PRECONDITION_FAILED,
                 "chronology comparison changed before it could be saved",

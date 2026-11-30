@@ -70,6 +70,8 @@ pub enum WorkbenchError {
     ExposureReviewChanged,
     #[error("artifact dependence review changed")]
     ArtifactDependenceReviewChanged,
+    #[error("another decision changed the selected route")]
+    RouteDecisionChanged,
     #[error("chronology comparison changed")]
     ChronologyComparisonChanged,
     #[error("shared exposure comparison changed")]

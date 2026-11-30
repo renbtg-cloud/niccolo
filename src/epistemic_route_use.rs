@@ -25,6 +25,26 @@ impl Disposition {
     }
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    deny_unknown_fields
+)]
+pub enum ExpectedRouteState {
+    NoDecision,
+    Decision { event_id: Uuid },
+}
+
+impl ExpectedRouteState {
+    fn event_id(self) -> Option<Uuid> {
+        match self {
+            Self::NoDecision => None,
+            Self::Decision { event_id } => Some(event_id),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
@@ -34,6 +54,7 @@ pub struct Input {
     pub rationale: String,
     pub review: detail_exposure::Input,
     pub expected_review_sha256: Option<String>,
+    pub expected_route_state: Option<ExpectedRouteState>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +67,7 @@ pub struct ArtifactDependenceInput {
     pub relationship_id: Uuid,
     pub via_relationship_id: Option<Uuid>,
     pub expected_review_sha256: Option<String>,
+    pub expected_route_state: Option<ExpectedRouteState>,
 }
 
 enum ReviewBasis {
@@ -62,6 +84,7 @@ struct Choice {
     rationale: String,
     basis: ReviewBasis,
     expected_review_sha256: Option<String>,
+    expected_route_state: Option<ExpectedRouteState>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -384,6 +407,7 @@ pub async fn record(
             rationale: input.rationale,
             basis: ReviewBasis::Exposure(input.review),
             expected_review_sha256: input.expected_review_sha256,
+            expected_route_state: input.expected_route_state,
         },
     )
     .await
@@ -415,6 +439,7 @@ pub async fn record_artifact_dependence(
                 via_relationship_id: input.via_relationship_id,
             },
             expected_review_sha256: input.expected_review_sha256,
+            expected_route_state: input.expected_route_state,
         },
     )
     .await
@@ -576,6 +601,25 @@ async fn withdrawn_dependence_basis(
     .transpose()
 }
 
+async fn current_event(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    route: &GroundingRouteRef,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT event_id FROM niccolo.epistemic_route_use_decisions
+         WHERE workspace_id=$1 AND situation_id=$2 AND argument_id=$3 AND grounding_set_id=$4
+         ORDER BY event_no DESC LIMIT 1",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(route.argument_id)
+    .bind(route.grounding_set_id)
+    .fetch_optional(&mut **tx)
+    .await
+}
+
 async fn record_choice(
     pool: &PgPool,
     workspace: Uuid,
@@ -612,10 +656,25 @@ async fn record_choice(
         }
     };
     let mut tx = scoped(pool, workspace, false).await?;
+    // Check and write under the same route lock, including for legacy callers.
+    let key = format!(
+        "niccolo:route-use:{workspace}:{situation}:{}:{}",
+        choice.route.argument_id, choice.route.grounding_set_id
+    );
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(key)
+        .execute(&mut *tx)
+        .await?;
     let mut stored = load(&mut tx, workspace, situation, Some(event_id))
         .await?
         .pop();
     let created = if stored.is_none() {
+        if let Some(expected) = choice.expected_route_state
+            && current_event(&mut tx, workspace, situation, &choice.route).await?
+                != expected.event_id()
+        {
+            return Err(WorkbenchError::RouteDecisionChanged);
+        }
         let result = match &choice.basis {
             ReviewBasis::Exposure(input) => {
                 let result =
@@ -673,6 +732,9 @@ async fn record_choice(
         if let Some(expected) = &choice.expected_review_sha256 {
             basis["expected_review_sha256"] = json!(expected);
         }
+        if let Some(expected) = choice.expected_route_state {
+            basis["expected_route_state"] = json!(expected);
+        }
         let created = sqlx::query(
             "INSERT INTO niccolo.epistemic_route_use_decisions
                (workspace_id,situation_id,event_id,argument_id,grounding_set_id,
@@ -713,6 +775,7 @@ async fn record_choice(
         || decision.recorded_by != author
         || decision.basis["input"] != review_input
         || decision.basis["expected_review_sha256"] != json!(choice.expected_review_sha256)
+        || decision.basis["expected_route_state"] != json!(choice.expected_route_state)
     {
         return Err(WorkbenchError::Conflict);
     }
