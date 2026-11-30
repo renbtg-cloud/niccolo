@@ -4906,6 +4906,14 @@ async fn alder_bend_corrects_order_atomically_and_preserves_chronology_at_each_c
     assert_eq!(archived["records"], json!([original_history]));
     let (_, previously_active) = page("2026-11-22", "&state=withdrawn").await;
     assert_eq!(previously_active["records"], json!([]));
+    let (_, after_testimony) = page("2026-11-23", "&direction=EXPOSURE_AFTER_TESTIMONY").await;
+    assert_eq!(after_testimony["records"], json!([replacement_history]));
+    let (_, active_before) = page(
+        "2026-11-23",
+        "&direction=EXPOSURE_BEFORE_TESTIMONY&state=active",
+    )
+    .await;
+    assert_eq!(active_before["records"], json!([]));
     let (status, first_page) = page("2026-11-23", "&limit=1").await;
     assert_eq!(status, StatusCode::OK, "{first_page}");
     let cursor = first_page["next_after"].as_str().unwrap();
