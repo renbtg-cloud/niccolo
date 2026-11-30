@@ -194,6 +194,17 @@ impl Case {
         passage
     }
 
+    async fn transfer(&self, from: &Case, passage: Passage, note: &str) -> Value {
+        let transfer = Uuid::new_v4();
+        self.create(
+            &format!("artifacts/representation-transfers/{transfer}"),
+            json!({"source_situation_id":from.setup.situation,
+                "source_representation_id":passage.representation,"note":note}),
+        )
+        .await["transfer"]
+            .clone()
+    }
+
     async fn analyze(&self, parent: Option<Uuid>) -> Analysis {
         let analysis = Uuid::new_v4();
         let (status, _, result) =
@@ -276,6 +287,160 @@ async fn police_case() -> Case {
     Case {
         setup,
         goal: POLICE_GOAL,
+    }
+}
+
+async fn audit_case(police: &Case) -> Case {
+    let operator = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let setup = Setup {
+        router: police.setup.router.clone(),
+        workspace: police.setup.workspace,
+        situation: Uuid::new_v4(),
+        token: authz::provision_token(
+            &operator,
+            Uuid::new_v4(),
+            police.setup.workspace,
+            true,
+            true,
+            1,
+        )
+        .await
+        .unwrap(),
+        service: police.setup.service.clone(),
+    };
+    let case = Case {
+        setup,
+        goal: AUDIT_GOAL,
+    };
+    let (status, result) = invoke(
+        case.setup.router.clone(),
+        request(
+            "POST",
+            &case.base(),
+            &case.setup.token,
+            Some(json!({"focus":AUDIT_GOAL})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{result}");
+    case
+}
+
+struct Audit {
+    case: Case,
+    baseline: Analysis,
+    initial_sighting: Uuid,
+    initial_reading: Uuid,
+    old_sighting_route: GroundingRouteRef,
+    call_route: GroundingRouteRef,
+    billed_route: GroundingRouteRef,
+    execution_gap: Uuid,
+}
+
+async fn open_audit(police: &Case, police_note: Passage) -> Audit {
+    let audit = audit_case(police).await;
+    let received = audit
+        .transfer(
+            police,
+            police_note,
+            "Ruth received the initial interview note.",
+        )
+        .await;
+    assert_eq!(
+        received["representation_id"],
+        json!(police_note.representation)
+    );
+    let initial_sighting = audit
+        .node(
+            "PROPOSITION",
+            "Owen's note places Claire's pharmacy sighting at 20:00.",
+            "The received note joins the closing time to the sighting.",
+        )
+        .await;
+    audit
+        .attach(initial_sighting, police_note.representation)
+        .await;
+
+    let invoice = audit
+        .node(
+            "PROPOSITION",
+            "The quarry invoice says the removal was completed at 20:00.",
+            "This proposition describes what was billed.",
+        )
+        .await;
+    audit
+        .source(
+            invoice,
+            "Quarry invoice",
+            "Vale Salvage",
+            "20:00 — removal completed — quarry — unit 07.",
+        )
+        .await;
+    let initial_reading = audit
+        .node(
+            "ASSUMPTION",
+            "The dispatch extract might place unit 07 at the pharmacy at 20:00.",
+            "The heading only says Time. The meaning of that field remains open.",
+        )
+        .await;
+    audit
+        .source(
+            initial_reading,
+            "Dispatch call extract",
+            "Dispatch office",
+            "Time | Location | Unit\n20:00 | Pharmacy | 07",
+        )
+        .await;
+    let mismatch = audit.node("HYPOTHESIS","Unit 07 may have been assigned incompatible locations at 20:00.",
+        "Compare the two separately traceable reasons for thinking the unit may have been at the pharmacy.").await;
+    let old_sighting_route = audit
+        .support(
+            mismatch,
+            &[initial_sighting, invoice],
+            "This route relies on the reported sighting time.",
+        )
+        .await;
+    let call_route = audit
+        .support(
+            mismatch,
+            &[initial_reading, invoice],
+            "This route relies on the assumed meaning of the dispatch field.",
+        )
+        .await;
+    let billed = audit
+        .node(
+            "FINDING",
+            "Vale billed a quarry removal for unit 07.",
+            "The invoice establishes the charge.",
+        )
+        .await;
+    let billed_route = audit
+        .support(billed, &[invoice], "This route records the billed claim.")
+        .await;
+    let execution_gap = audit
+        .node(
+            "INFORMATION_GAP",
+            "Was the billed quarry removal actually performed?",
+            "The audit still needs independent evidence of completion.",
+        )
+        .await;
+
+    let baseline = audit.analyze(None).await;
+    for route in [old_sighting_route, call_route, billed_route] {
+        baseline.check_route(route, None);
+    }
+    Audit {
+        case: audit,
+        baseline,
+        initial_sighting,
+        initial_reading,
+        old_sighting_route,
+        call_route,
+        billed_route,
+        execution_gap,
     }
 }
 
@@ -400,8 +565,48 @@ async fn alder_bend_replays_the_four_round_investigation() {
         case_row(&snapshot, "nodes", "object_id", whereabouts)["kind"],
         "INFORMATION_GAP"
     );
-    // The next rounds use this same Situation and the published analysis as their parent.
+    let police_sighting = police
+        .node(
+            "PROPOSITION",
+            "Owen's note places Claire's pharmacy sighting at 20:00.",
+            "The investigator's first reading combines Claire's closing time and her sighting.",
+        )
+        .await;
+    let police_note = police
+        .source(
+            police_sighting,
+            "Owen's initial note",
+            "Owen Pike",
+            "Claire closed the pharmacy at 20:00. I recorded the sighting of truck 07 as 20:00.",
+        )
+        .await;
+    let early_window = police
+        .node(
+            "FINDING",
+            "The first timeline places unit 07 at the pharmacy at 20:00.",
+            "A working timeline attributed to the interview note.",
+        )
+        .await;
+    let early_route = police
+        .support(
+            early_window,
+            &[police_sighting],
+            "This route uses the original time attribution.",
+        )
+        .await;
+    let police_second = police.analyze(Some(original.id)).await;
+    police_second.check_route(early_route, None);
+
+    let audit = open_audit(&police, police_note).await;
     assert_eq!(mara_interview.anchor()["object_id"], json!(hat));
     assert_ne!(mare, Uuid::nil());
-    assert_ne!(police.goal, AUDIT_GOAL);
+    assert_eq!(
+        case_row(
+            &audit.case.get("epistemic/workbench").await,
+            "nodes",
+            "object_id",
+            audit.execution_gap
+        )["kind"],
+        "INFORMATION_GAP"
+    );
 }
