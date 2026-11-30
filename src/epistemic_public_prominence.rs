@@ -697,6 +697,96 @@ pub async fn lookup(
     })
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CatalogQuery {
+    known_through: String,
+    after: Option<Uuid>,
+    limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct CatalogPage {
+    records: Vec<RecordHistory>,
+    next_after: Option<Uuid>,
+}
+
+pub async fn catalog(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: CatalogQuery,
+) -> Result<CatalogPage, WorkbenchError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) || !calendar_date(&query.known_through) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let sql = format!(
+        "SELECT {RECORD_COLUMNS}, withdrawal_on, withdrawal_rationale, withdrawal_author,
+                replacement_record_id, replaces_record_id
+         FROM (
+            SELECT p.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
+                   w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
+                   w.replacement_record_id AS replacement_record_id, prior.record_id AS replaces_record_id
+            FROM niccolo.public_prominence_records p
+            LEFT JOIN niccolo.public_prominence_withdrawals w
+              ON (w.workspace_id,w.situation_id,w.record_id)=(p.workspace_id,p.situation_id,p.record_id)
+             AND w.available_on <= $3::text::date
+            LEFT JOIN niccolo.public_prominence_withdrawals prior
+              ON (prior.workspace_id,prior.situation_id,prior.replacement_record_id)=(p.workspace_id,p.situation_id,p.record_id)
+             AND prior.available_on <= $3::text::date
+            WHERE (p.workspace_id,p.situation_id)=($1,$2) AND p.available_on <= $3::text::date
+              AND ($4::uuid IS NULL OR p.record_id > $4)
+            ORDER BY p.record_id LIMIT $5
+         ) catalog ORDER BY record_id"
+    );
+    let mut records = sqlx::query(&sql)
+        .bind(workspace)
+        .bind(situation)
+        .bind(&query.known_through)
+        .bind(query.after)
+        .bind(i64::from(limit) + 1)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(history_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|entry| entry.record.record_id)
+    } else {
+        None
+    };
+    Ok(CatalogPage {
+        records,
+        next_after,
+    })
+}
+
+fn history_from_row(row: PgRow) -> Result<RecordHistory, WorkbenchError> {
+    let available_on: Option<String> = row.try_get("withdrawal_on")?;
+    let withdrawal = available_on
+        .map(|available_on| {
+            Ok::<_, sqlx::Error>(Withdrawal {
+                available_on,
+                rationale: row.try_get("withdrawal_rationale")?,
+                recorded_by: row.try_get("withdrawal_author")?,
+                replacement_record_id: row.try_get("replacement_record_id")?,
+            })
+        })
+        .transpose()?;
+    Ok(RecordHistory {
+        replaces_record_id: row.try_get("replaces_record_id")?,
+        record: record_from_row(row)?,
+        withdrawal,
+    })
+}
+
 pub async fn encounters(
     pool: &PgPool,
     workspace: Uuid,
