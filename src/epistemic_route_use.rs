@@ -231,12 +231,6 @@ pub async fn list(
             .bind(workspace)
             .bind(situation)
             .bind(before)
-            .bind(query.argument_id)
-            .bind(query.grounding_set_id)
-            .bind(query.disposition.map(Disposition::db_value))
-            .bind(query.recorded_by)
-            .bind(query.basis_kind.map(BasisKind::identity_key))
-            .bind(query.latest_only)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(WorkbenchError::Invisible)?,
@@ -266,6 +260,12 @@ pub async fn list(
     .bind(situation)
     .bind(i64::from(limit) + 1)
     .bind(before)
+    .bind(query.argument_id)
+    .bind(query.grounding_set_id)
+    .bind(query.disposition.map(Disposition::db_value))
+    .bind(query.recorded_by)
+    .bind(query.basis_kind.map(BasisKind::identity_key))
+    .bind(query.latest_only)
     .fetch_all(&mut *tx)
     .await?;
     let mut records = rows
