@@ -269,6 +269,7 @@ async fn representation_discovery_filters_by_declared_producer_and_kind() {
     let mut different = representation_input();
     different["representation_type"] = json!("HUMAN_DESCRIPTION");
     different["producer_type"] = json!("THIRD_PARTY_HUMAN");
+    different["completeness_status"] = json!("UNKNOWN");
     let catalog = format!("artifacts/{artifact}/representations");
     case.case_request(&format!("{catalog}/{second}"), Some(different))
         .await;
@@ -285,4 +286,8 @@ async fn representation_discovery_filters_by_declared_producer_and_kind() {
         .await;
     assert_eq!(other["records"].as_array().unwrap().len(), 1);
     assert_eq!(other["records"][0]["representation_id"], json!(second));
+    let partial = case
+        .case_request(&format!("{catalog}?completeness_status=PARTIAL"), None)
+        .await;
+    assert_eq!(partial["records"], first_page["records"]);
 }

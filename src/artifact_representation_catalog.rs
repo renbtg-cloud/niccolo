@@ -11,6 +11,15 @@ pub struct Query {
     limit: Option<u16>,
     representation_type: Option<String>,
     producer_type: Option<String>,
+    completeness_status: Option<Completeness>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Completeness {
+    Complete,
+    Partial,
+    Unknown,
 }
 
 #[derive(Serialize)]
@@ -68,6 +77,7 @@ pub async fn list(
            AND ($4::uuid IS NULL OR representation_id>$4)
            AND ($6::text IS NULL OR representation_type=$6)
            AND ($7::text IS NULL OR producer_type=$7)
+           AND ($8::text IS NULL OR completeness_status=$8)
          ORDER BY representation_id LIMIT $5",
     )
     .bind(workspace)
@@ -77,6 +87,11 @@ pub async fn list(
     .bind(i64::from(limit) + 1)
     .bind(query.representation_type)
     .bind(query.producer_type)
+    .bind(query.completeness_status.map(|status| match status {
+        Completeness::Complete => "COMPLETE",
+        Completeness::Partial => "PARTIAL",
+        Completeness::Unknown => "UNKNOWN",
+    }))
     .fetch_all(&mut *tx)
     .await?
     .iter()
