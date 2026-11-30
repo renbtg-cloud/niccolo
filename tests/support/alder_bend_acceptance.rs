@@ -1036,6 +1036,78 @@ async fn review_maras_hat(
     event
 }
 
+async fn trace_the_newspaper_report(
+    police: &Case,
+    conclusion: Uuid,
+    mae_statement: Passage,
+) -> (GroundingRouteRef, Uuid) {
+    let report = police
+        .node(
+            "PROPOSITION",
+            "Owen's report records a tow truck near the exit.",
+            "The report summarizes Mae's original interview.",
+        )
+        .await;
+    let report = police
+        .source(
+            report,
+            "Owen's vehicle report",
+            "Owen Pike",
+            "Mae reported seeing a tow truck with the Vale logo near the exit.",
+        )
+        .await;
+    let article = police
+        .node(
+            "PROPOSITION",
+            "The newspaper repeats that a tow truck was near the exit.",
+            "June attributes the vehicle detail to Owen's report.",
+        )
+        .await;
+    let article = police
+        .source(
+            article,
+            "Tuesday disappearance story",
+            "June Reddick",
+            "According to Owen's report, a Vale tow truck was seen near the exit.",
+        )
+        .await;
+    let publication = Uuid::new_v4();
+    let interview = Uuid::new_v4();
+    for (relationship, derived, origin) in [
+        (publication, article, report),
+        (interview, report, mae_statement),
+    ] {
+        police.create(&format!("artifact-relationships/{relationship}"),json!({
+            "subject_artifact_id":derived.artifact,"subject_representation_id":derived.representation,
+            "object_artifact_id":origin.artifact,"object_representation_id":origin.representation,
+            "relationship_type":"DERIVED_FROM","qualification":"The passage attributes its vehicle detail to this source.",
+            "available_on":"2026-11-18",
+        })).await;
+    }
+    let route = police
+        .support(
+            conclusion,
+            &[article.object],
+            "This apparent second account is subject to checking its publication source.",
+        )
+        .await;
+    let review = police.get(&format!(
+        "epistemic/artifact-dependence-review/route-use-preview?argument_id={}&grounding_set_id={}&relationship_id={publication}&via_relationship_id={interview}",
+        route.argument_id,route.grounding_set_id)).await;
+    assert_eq!(
+        review["basis"]["review"]["source_representation_id"],
+        json!(mae_statement.representation)
+    );
+    let event = Uuid::new_v4();
+    police.create(&format!("epistemic/artifact-dependence-review/route-use/{event}"),json!({
+        "argument_id":route.argument_id,"grounding_set_id":route.grounding_set_id,
+        "disposition":"SUSPEND","rationale":"The publication carries Mae's observation through Owen's report.",
+        "relationship_id":publication,"via_relationship_id":interview,
+        "expected_review_sha256":review["review_sha256"],"expected_route_state":review["expected_route_state"]
+    })).await;
+    (route, event)
+}
+
 const WAVE: &str = "Daniel's gesture was directed to the tow truck driver.";
 
 struct CrossingReview {
@@ -1303,7 +1375,7 @@ async fn alder_bend_replays_the_four_round_investigation() {
             "Mae was too far away to identify the driver.",
         )
         .await;
-    police
+    let mae_statement = police
         .source(
             mae_logo,
             "Mae's original interview",
@@ -1382,10 +1454,37 @@ async fn alder_bend_replays_the_four_round_investigation() {
         )
         .await;
 
+    let jules_first = police
+        .node(
+            "PROPOSITION",
+            "Jules first reports seeing a tow truck reverse.",
+            "The initial interview asks about the truck and records that answer.",
+        )
+        .await;
+    let jules_passage = police
+        .source(
+            jules_first,
+            "Jules's initial vehicle interview",
+            "Jules Navarro",
+            "I saw a tow truck reverse in the lot while I waited for my ride.",
+        )
+        .await;
+    let jules_vehicle_route = police
+        .support(
+            truck,
+            &[jules_first],
+            "Jules reports a vehicle independently of Mae's logo identification.",
+        )
+        .await;
+    let (press_route, press_suspension) =
+        trace_the_newspaper_report(&police, truck, mae_statement).await;
     let original = police.analyze(None).await;
     for route in [mae_route, mara_truck_route, hat_route, leon_route] {
         original.check_route(route, None);
     }
+    original.check_route(jules_vehicle_route, None);
+    original.check_route(press_route, Some(press_suspension));
+    assert!(original.received(jules_passage).is_some());
     let snapshot = police.get("epistemic/workbench").await;
     assert_eq!(
         case_row(&snapshot, "nodes", "object_id", whereabouts)["kind"],
@@ -1528,6 +1627,8 @@ async fn alder_bend_replays_the_four_round_investigation() {
     police_final.check_route(mara_truck_route, None);
     police_final.check_route(mae_route, None);
     police_final.check_route(crossing.jules_crossing, None);
+    police_final.check_route(jules_vehicle_route, None);
+    police_final.check_route(press_route, Some(press_suspension));
     police_final.check_route(received.approximate_route, None);
     let final_claims = police
         .get(&format!(
