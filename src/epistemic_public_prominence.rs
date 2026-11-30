@@ -701,6 +701,7 @@ pub async fn lookup(
 #[serde(deny_unknown_fields)]
 pub struct CatalogQuery {
     known_through: String,
+    recorded_by: Option<Uuid>,
     state: Option<CatalogState>,
     claim_object_id: Option<Uuid>,
     representation_id: Option<Uuid>,
@@ -764,6 +765,7 @@ pub async fn catalog(
               AND ($9::text IS NULL OR p.observation=$9)
               AND ($10::uuid IS NULL OR (p.claim_object_id,p.representation_id)=($10,$11))
               AND ($12::boolean IS NULL OR (w.record_id IS NULL)=$12)
+              AND ($13::uuid IS NULL OR p.recorded_by=$13)
             ORDER BY p.record_id LIMIT $5
          ) catalog ORDER BY record_id"
     );
@@ -784,6 +786,7 @@ pub async fn catalog(
                 .state
                 .map(|state| matches!(state, CatalogState::Active)),
         )
+        .bind(query.recorded_by)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
