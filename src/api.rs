@@ -541,6 +541,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
             post(record_artifact_representation),
         )
         .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifacts/representation-transfers",
+            get(list_representation_transfers),
+        )
+        .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifacts/representation-transfers/{transfer}",
             get(get_representation_transfer).post(record_representation_transfer),
         )
@@ -1413,6 +1417,18 @@ async fn correct_artifact_relationship(
         json!({"relationship_id":relationship,"replacement_relationship_id":replacement_id,"replayed":!created}),
         status,
     ))
+}
+
+async fn list_representation_transfers(
+    State(state): State<AppState>,
+    Path((workspace, situation)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<artifacts::representation_transfer::TransferQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let page =
+        artifacts::representation_transfer::list(&state.pool, workspace, situation, query).await?;
+    Ok(no_store(json!(page), StatusCode::OK))
 }
 
 async fn get_representation_transfer(

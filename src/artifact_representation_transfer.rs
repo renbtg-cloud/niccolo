@@ -1,7 +1,7 @@
 //! An attributed, within-workspace handoff of already recorded material.
 use super::{ArtifactError, checkpoint, lock_situation, scoped, valid_text};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -52,6 +52,94 @@ async fn find(
             recorded_at,
         },
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransferQuery {
+    after: Option<String>,
+    limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct TransferPage {
+    records: Vec<Transfer>,
+    next_after: Option<String>,
+}
+
+pub async fn list(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: TransferQuery,
+) -> Result<TransferPage, ArtifactError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(ArtifactError::Invalid);
+    }
+    let (after_target, after_transfer) = if let Some(cursor) = query.after.as_deref() {
+        let (target, transfer) = cursor.split_once('.').ok_or(ArtifactError::Invalid)?;
+        (
+            Some(Uuid::parse_str(target).map_err(|_| ArtifactError::Invalid)?),
+            Some(Uuid::parse_str(transfer).map_err(|_| ArtifactError::Invalid)?),
+        )
+    } else {
+        (None, None)
+    };
+    let mut tx = scoped(pool, workspace, true).await?;
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM niccolo.situations
+         WHERE (workspace_id,situation_id)=($1,$2))",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !visible {
+        return Err(ArtifactError::Invisible);
+    }
+    let mut records = sqlx::query(
+        "SELECT transfer_id,source_situation_id,target_situation_id,representation_id,
+                artifact_id,note,recorded_by,recorded_at::text
+         FROM niccolo.artifact_representation_transfers
+         WHERE (workspace_id,target_situation_id)=($1,$2)
+           AND ($3::uuid IS NULL OR (target_situation_id,transfer_id)>($3,$4))
+         ORDER BY target_situation_id,transfer_id LIMIT $5",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(after_target)
+    .bind(after_transfer)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut *tx)
+    .await?
+    .iter()
+    .map(|row| -> Result<_, sqlx::Error> {
+        Ok(Transfer {
+            transfer_id: row.try_get("transfer_id")?,
+            source_situation_id: row.try_get("source_situation_id")?,
+            target_situation_id: row.try_get("target_situation_id")?,
+            representation_id: row.try_get("representation_id")?,
+            artifact_id: row.try_get("artifact_id")?,
+            note: row.try_get("note")?,
+            recorded_by: row.try_get("recorded_by")?,
+            recorded_at: row.try_get("recorded_at")?,
+        })
+    })
+    .collect::<Result<Vec<_>, _>>()?;
+    tx.commit().await?;
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records
+            .last()
+            .map(|entry| format!("{}.{}", entry.target_situation_id, entry.transfer_id))
+    } else {
+        None
+    };
+    Ok(TransferPage {
+        records,
+        next_after,
+    })
 }
 
 pub async fn get(
