@@ -465,6 +465,7 @@ fn valid_optional(value: Option<&str>, max: usize, one_line_only: bool) -> bool 
     value.is_none_or(|value| {
         !value.trim().is_empty()
             && value.len() <= max
+            && !value.contains('\0')
             && (!one_line_only || !value.chars().any(char::is_control))
     })
 }

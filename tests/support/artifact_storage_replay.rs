@@ -122,6 +122,17 @@ async fn access_updates_record_an_attributed_declaration_without_replacing_locat
             ),
         )
     };
+    let invalid = invoke(
+        case.router.clone(),
+        request(
+            "POST",
+            &path,
+            &case.token,
+            Some(json!({"access_status":"AVAILABLE","note":"archive\0note"})),
+        ),
+    )
+    .await;
+    assert_eq!(invalid.0, StatusCode::BAD_REQUEST);
     assert_eq!(send("ACCESS_DENIED").await.0, StatusCode::CREATED);
     assert_eq!(send("ACCESS_DENIED").await.0, StatusCode::OK);
     assert_eq!(send("AVAILABLE").await.0, StatusCode::CONFLICT);
