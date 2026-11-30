@@ -5,6 +5,7 @@ pub mod analysis_context_usage;
 pub mod analysis_coverage;
 pub mod analysis_delta;
 pub mod analysis_output;
+mod analysis_representation_history;
 pub mod analysis_review;
 mod analysis_route_history;
 pub mod analysis_snapshot;

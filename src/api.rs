@@ -7,6 +7,7 @@ use crate::analysis_context_usage::{self, AnalysisContextUsageError};
 use crate::analysis_coverage::{self, AnalysisCoverageError};
 use crate::analysis_delta::{self, AnalysisDeltaError};
 use crate::analysis_output::{self, AnalysisOutputError};
+use crate::analysis_representation_history;
 use crate::analysis_review::{self, AnalysisReviewError};
 use crate::analysis_route_history;
 use crate::analysis_snapshot::{self, AnalysisSnapshotError};
@@ -580,6 +581,10 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/representations/{representation}",
             get(get_artifact_representation).post(record_artifact_representation),
+        )
+        .route(
+            "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/representations/{representation}/analysis-history",
+            get(get_representation_analysis_history),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/representations/{representation}/transfer-history",
@@ -1357,6 +1362,25 @@ async fn list_artifact_representations(
         artifacts::representation_catalog::list(&state.pool, workspace, situation, artifact, query)
             .await?;
     Ok(no_store(json!(page), StatusCode::OK))
+}
+
+async fn get_representation_analysis_history(
+    State(state): State<AppState>,
+    Path((workspace, situation, artifact, representation)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Query(query): Query<analysis_representation_history::HistoryQuery>,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let history = analysis_representation_history::list(
+        &state.pool,
+        workspace,
+        situation,
+        artifact,
+        representation,
+        query,
+    )
+    .await?;
+    Ok(no_store(json!(history), StatusCode::OK))
 }
 
 async fn get_artifact_representation(
