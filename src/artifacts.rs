@@ -207,6 +207,42 @@ pub struct StorageReferenceView {
     pub locator_was_dereferenced: bool,
 }
 
+impl From<StorageReferenceRow> for StorageReferenceView {
+    fn from(row: StorageReferenceRow) -> Self {
+        let (
+            artifact_id,
+            storage_reference_id,
+            storage_type,
+            locator,
+            provider,
+            environment_label,
+            resolver_profile,
+            notes,
+            access_status,
+            access_status_basis,
+            access_note,
+            recorded_by,
+            recorded_at,
+        ) = row;
+        Self {
+            artifact_id,
+            storage_reference_id,
+            storage_type,
+            locator,
+            provider,
+            environment_label,
+            resolver_profile,
+            notes,
+            access_status,
+            access_status_basis,
+            access_note,
+            recorded_by,
+            recorded_at,
+            locator_was_dereferenced: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepresentationView {
     pub artifact_id: Uuid,
@@ -658,15 +694,8 @@ async fn list_for_situation_in(
         .collect())
 }
 
-pub async fn situation_view(
-    pool: &PgPool,
-    workspace: Uuid,
-    situation: Uuid,
-) -> Result<SituationArtifactView, ArtifactError> {
-    let mut tx = scoped(pool, workspace, true).await?;
-    let artifacts = list_for_situation_in(&mut tx, workspace, situation).await?;
-    let storage_rows: Vec<StorageReferenceRow> = sqlx::query_as(
-        "SELECT r.artifact_id,r.storage_reference_id,r.storage_type,r.locator,r.provider,
+const STORAGE_REFERENCE_SELECT: &str =
+    "SELECT r.artifact_id,r.storage_reference_id,r.storage_type,r.locator,r.provider,
                 r.environment_label,r.resolver_profile,r.notes,
                 COALESCE(access.access_status,'UNKNOWN'),
                 COALESCE(access.status_basis,'HUMAN_DECLARATION'),access.note,
@@ -680,9 +709,19 @@ pub async fn situation_view(
              AND e.storage_reference_id=r.storage_reference_id
            ORDER BY e.event_no DESC LIMIT 1
          ) access ON true
-         WHERE sa.workspace_id=$1 AND sa.situation_id=$2
-         ORDER BY r.recorded_at,r.storage_reference_id LIMIT 1001",
-    )
+         WHERE sa.workspace_id=$1 AND sa.situation_id=$2";
+
+pub async fn situation_view(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+) -> Result<SituationArtifactView, ArtifactError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let artifacts = list_for_situation_in(&mut tx, workspace, situation).await?;
+    let storage_rows: Vec<StorageReferenceRow> = sqlx::query_as(&format!(
+        "{STORAGE_REFERENCE_SELECT}
+         ORDER BY r.recorded_at,r.storage_reference_id LIMIT 1001"
+    ))
     .bind(workspace)
     .bind(situation)
     .fetch_all(&mut *tx)
@@ -726,38 +765,7 @@ pub async fn situation_view(
         artifacts,
         storage_references: storage_rows
             .into_iter()
-            .map(
-                |(
-                    artifact_id,
-                    storage_reference_id,
-                    storage_type,
-                    locator,
-                    provider,
-                    environment_label,
-                    resolver_profile,
-                    notes,
-                    access_status,
-                    access_status_basis,
-                    access_note,
-                    recorded_by,
-                    recorded_at,
-                )| StorageReferenceView {
-                    artifact_id,
-                    storage_reference_id,
-                    storage_type,
-                    locator,
-                    provider,
-                    environment_label,
-                    resolver_profile,
-                    notes,
-                    access_status,
-                    access_status_basis,
-                    access_note,
-                    recorded_by,
-                    recorded_at,
-                    locator_was_dereferenced: false,
-                },
-            )
+            .map(StorageReferenceView::from)
             .collect(),
         representations: representation_rows
             .into_iter()
@@ -771,6 +779,28 @@ pub async fn situation_view(
         source_bytes_accepted: false,
         locators_dereferenced: false,
     })
+}
+
+pub async fn get_storage_reference(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    artifact: Uuid,
+    reference: Uuid,
+) -> Result<StorageReferenceView, ArtifactError> {
+    let mut tx = scoped(pool, workspace, true).await?;
+    let row: StorageReferenceRow = sqlx::query_as(&format!(
+        "{STORAGE_REFERENCE_SELECT} AND (r.artifact_id,r.storage_reference_id)=($3,$4)"
+    ))
+    .bind(workspace)
+    .bind(situation)
+    .bind(artifact)
+    .bind(reference)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ArtifactError::Invisible)?;
+    tx.commit().await?;
+    Ok(row.into())
 }
 
 /// Add a location declaration and its initial human-declared access state.

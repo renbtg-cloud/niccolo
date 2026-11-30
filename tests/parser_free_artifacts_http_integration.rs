@@ -4912,3 +4912,6 @@ mod shared_exposure_replay;
 
 #[path = "support/representation_transfer_replay.rs"]
 mod representation_transfer_replay;
+
+#[path = "support/artifact_storage_replay.rs"]
+mod artifact_storage_replay;

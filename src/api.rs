@@ -534,7 +534,7 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/storage-references/{reference}",
-            post(record_artifact_storage_reference),
+            get(get_artifact_storage_reference).post(record_artifact_storage_reference),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/artifacts/{artifact}/representations",
@@ -1169,6 +1169,18 @@ async fn list_situation_artifacts(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let view = artifacts::situation_view(&state.pool, workspace, situation).await?;
     Ok(no_store(json!(view), StatusCode::OK))
+}
+
+async fn get_artifact_storage_reference(
+    State(state): State<AppState>,
+    Path((workspace, situation, artifact, reference)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    guard(&state, &headers, workspace, Capability::Read).await?;
+    let reference =
+        artifacts::get_storage_reference(&state.pool, workspace, situation, artifact, reference)
+            .await?;
+    Ok(no_store(json!(reference), StatusCode::OK))
 }
 
 async fn record_artifact_storage_reference(
