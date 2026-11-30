@@ -2929,7 +2929,7 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
     const QUALIFICATION: &str = "Owen confirmed that his entry summarizes Claire's statement.";
     case.case_request(&format!("artifact-relationships/{relationship}"), Some(json!({
         "subject_artifact_id":owen_link["artifact_id"], "object_artifact_id":claire_link["artifact_id"],
-        "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM", "qualification":QUALIFICATION
+        "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM", "qualification":QUALIFICATION, "available_on":"2026-11-23"
     }))).await;
 
     let after = case.case_request(path, None).await;
@@ -3399,6 +3399,52 @@ async fn alder_bend_flags_late_source_dependence_for_the_affected_route() {
             .unwrap()
             .len(),
         3
+    );
+
+    let latest_suspension = if first.0 == StatusCode::CREATED {
+        first_id
+    } else {
+        second_id
+    };
+    let while_active = case.case_request(&preview_path, None).await;
+    case.case_request(
+        &format!("artifact-relationships/{relationship}/withdraw"),
+        Some(json!({
+            "available_on":"2026-11-24","rationale":"Owen disputes the preliminary attribution."
+        })),
+    )
+    .await;
+    let candidates = format!(
+        "epistemic/artifact-dependence-review/reconsiderable-suspensions?relationship_id={relationship}&limit=1"
+    );
+    let result = case.case_request(&candidates, None).await;
+    assert_eq!(
+        result["records"],
+        json!([{"argument_id":note_argument,"grounding_set_id":owen_route,"suspension_event_id":latest_suspension}])
+    );
+    assert_eq!(result["next_after"], Value::Null);
+    let beyond = case
+        .case_request(
+            &format!(
+                "{candidates}&after_argument_id={note_argument}&after_grounding_set_id={owen_route}"
+            ),
+            None,
+        )
+        .await;
+    assert_eq!(beyond["records"], json!([]));
+    let withdrawn = case.case_request(&preview_path, None).await;
+    assert_eq!(withdrawn["allowed_dispositions"], json!(["USE"]));
+    assert_eq!(
+        withdrawn["basis"]["prior_suspension_event_id"],
+        json!(latest_suspension)
+    );
+    assert_eq!(
+        withdrawn["basis"]["withdrawn_relationships"][0]["relationship_id"],
+        json!(relationship)
+    );
+    assert_eq!(
+        withdrawn["expected_route_state"],
+        while_active["expected_route_state"]
     );
 }
 
