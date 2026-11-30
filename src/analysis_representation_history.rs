@@ -30,6 +30,7 @@ struct HistoryEntry {
     frozen_at: String,
     ground_routes: Vec<GroundRoute>,
     has_published_output: bool,
+    common_origin_conclusion_ids: Vec<Uuid>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -41,7 +42,7 @@ struct GroundRoute {
     cited_claim_ids: Vec<Uuid>,
 }
 
-type HistoryRow = (Uuid, i64, String, String, bool);
+type HistoryRow = (Uuid, i64, String, String, bool, Vec<Uuid>);
 
 pub async fn list(
     pool: &PgPool,
@@ -73,7 +74,7 @@ pub async fn list(
     }
     let before = archive_cursor(&mut tx, workspace, situation, query.before).await?;
     let mut sql = QueryBuilder::<Postgres>::new(
-        "SELECT s.analysis_id,s.input_revision,s.created_at::text,ground.routes::text,o.analysis_id IS NOT NULL
+        "SELECT s.analysis_id,s.input_revision,s.created_at::text,ground.routes::text,o.analysis_id IS NOT NULL,origin.conclusion_ids
          FROM niccolo.situation_revision_artifact_representations sr
          JOIN niccolo.situation_analysis_snapshots s
            ON (s.workspace_id,s.situation_id,s.input_revision)=(sr.workspace_id,sr.situation_id,sr.revision)
@@ -98,6 +99,13 @@ pub async fn list(
            ) members
            WHERE cardinality(members.object_ids)>0
          ) ground ON true
+         LEFT JOIN LATERAL (
+           SELECT ARRAY(SELECT DISTINCT shared.conclusion_object_id
+             FROM jsonb_to_recordset(s.workbench_support_basis->'shared_artifact_origins') AS shared(
+               conclusion_object_id uuid,source_artifact_id uuid,source_representation_id uuid)
+             WHERE (shared.source_artifact_id,shared.source_representation_id)=(sr.artifact_id,sr.representation_id)
+             ORDER BY shared.conclusion_object_id) AS conclusion_ids
+         ) origin ON true
          WHERE sr.workspace_id=",
     );
     sql.push_bind(workspace)
@@ -130,12 +138,20 @@ pub async fn list(
     let records = rows
         .into_iter()
         .map(
-            |(analysis_id, input_revision, frozen_at, grounds, has_published_output)| {
+            |(
+                analysis_id,
+                input_revision,
+                frozen_at,
+                grounds,
+                has_published_output,
+                common_origin_conclusion_ids,
+            )| {
                 Ok::<_, sqlx::Error>(HistoryEntry {
                     analysis_id,
                     input_revision,
                     frozen_at,
                     has_published_output,
+                    common_origin_conclusion_ids,
                     ground_routes: serde_json::from_str(&grounds)
                         .map_err(|e| sqlx::Error::Decode(e.into()))?,
                 })
