@@ -1565,3 +1565,88 @@ async fn alder_bend_replays_the_four_round_investigation() {
         "INFORMATION_GAP"
     );
 }
+
+#[tokio::test]
+async fn alder_bend_route_review_enforces_scoped_material_and_current_human_authority() {
+    let police = police_case().await;
+    let audit = audit_case(&police).await;
+    let conclusion = police
+        .node(
+            "FINDING",
+            "The investigator is reviewing a reported sighting.",
+            "A fictional claim.",
+        )
+        .await;
+    let statement = police
+        .node(
+            "PROPOSITION",
+            "A witness reported seeing the vehicle.",
+            "The original report.",
+        )
+        .await;
+    let route = police
+        .support(
+            conclusion,
+            &[statement],
+            "This route relies on the reported sighting.",
+        )
+        .await;
+    let foreign = audit
+        .node(
+            "PROPOSITION",
+            "This account was recorded only in a different Situation.",
+            "The disappearance inquiry has received no copy.",
+        )
+        .await;
+    let event = Uuid::new_v4();
+    let path = format!("epistemic/route-use-decisions/{event}");
+    let rationale = "Set aside the route while the account is checked.";
+    let valid = decision_input(route, "SUSPEND", None, &[statement], rationale);
+    let unread = decision_input(route, "SUSPEND", None, &[foreign], rationale);
+    police.post(&path, unread, StatusCode::NOT_FOUND).await;
+    let duplicate = decision_input(route, "SUSPEND", None, &[statement, statement], rationale);
+    police.post(&path, duplicate, StatusCode::BAD_REQUEST).await;
+    police.expect_missing(&path).await;
+
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let reader = authz::provision_token(
+        &admin,
+        Uuid::new_v4(),
+        police.setup.workspace,
+        true,
+        false,
+        1,
+    )
+    .await
+    .unwrap();
+    let (status, _) = invoke(
+        police.setup.router.clone(),
+        request(
+            "POST",
+            &format!("{}/{path}", police.base()),
+            &reader,
+            Some(valid.clone()),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    police.expect_missing(&path).await;
+    let first = police.create(&path, valid.clone()).await;
+
+    let new_event = Uuid::new_v4();
+    let renewal = format!("epistemic/route-use-decisions/{new_event}");
+    let stale = decision_input(route, "USE", None, &[statement], "Review complete.");
+    police.post(&renewal, stale, StatusCode::CONFLICT).await;
+    let current = decision_input(route, "USE", Some(event), &[statement], "Review complete.");
+    police.create(&renewal, current).await;
+    let repeated = police.post(&path, valid, StatusCode::OK).await;
+    assert_eq!(repeated["replayed"], true);
+    assert_eq!(repeated["decision"], first["decision"]);
+    assert_eq!(
+        police.get(&renewal).await["previous_event_id"],
+        json!(event)
+    );
+}
