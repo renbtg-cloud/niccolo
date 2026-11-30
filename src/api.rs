@@ -445,7 +445,7 @@ pub fn router_with_model(pool: PgPool, model: Arc<dyn ReasoningModel>) -> Router
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/route-use-decisions/{event}",
-            get(get_route_use_decision),
+            get(get_route_use_decision).post(record_investigator_route_use),
         )
         .route(
             "/v1/workspaces/{workspace}/situations/{situation}/epistemic/detail-exposure-review/route-use/{event}",
@@ -5123,6 +5123,26 @@ async fn get_route_use_decision(
     guard(&state, &headers, workspace, Capability::Read).await?;
     let record = route_use::get(&state.pool, workspace, situation, event).await?;
     Ok(no_store(json!(record), StatusCode::OK))
+}
+
+async fn record_investigator_route_use(
+    State(state): State<AppState>,
+    Path((workspace, situation, event)): Path<(Uuid, Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<route_use::InvestigatorInput>,
+) -> Result<Response, ApiError> {
+    let author = guard(&state, &headers, workspace, Capability::Write).await?;
+    let (decision, created) =
+        route_use::record_investigator(&state.pool, workspace, situation, event, author, input)
+            .await?;
+    Ok(no_store(
+        json!({"decision": decision, "replayed": !created}),
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+    ))
 }
 
 async fn record_detail_route_use(

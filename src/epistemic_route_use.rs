@@ -1,4 +1,5 @@
 //! Human decisions about whether to use an authored support route.
+use super::object_available_in_situation;
 use super::{
     GroundingRouteRef, WorkbenchError, artifact_dependence, detail_exposure, scoped,
     situation_visible, valid_text,
@@ -70,7 +71,19 @@ pub struct ArtifactDependenceInput {
     pub expected_route_state: Option<ExpectedRouteState>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InvestigatorInput {
+    pub argument_id: Uuid,
+    pub grounding_set_id: Uuid,
+    pub disposition: Disposition,
+    pub rationale: String,
+    pub basis_object_ids: Vec<Uuid>,
+    pub expected_route_state: ExpectedRouteState,
+}
+
 enum ReviewBasis {
+    Investigator(Vec<Uuid>),
     Exposure(detail_exposure::Input),
     ArtifactDependence {
         relationship_id: Uuid,
@@ -200,6 +213,7 @@ pub async fn get(
 pub enum BasisKind {
     DetailExposure,
     ArtifactDependence,
+    Investigator,
 }
 
 impl BasisKind {
@@ -207,6 +221,7 @@ impl BasisKind {
         match self {
             Self::DetailExposure => "exposure_record_id",
             Self::ArtifactDependence => "relationship_id",
+            Self::Investigator => "basis_object_ids",
         }
     }
 }
@@ -293,7 +308,8 @@ pub async fn list(
            AND ($7::text IS NULL OR disposition=$7)
            AND ($8::uuid IS NULL OR recorded_by=$8)
            AND ($9::text IS NULL OR (basis->'input') ? $9)
-           AND ($12::text IS NULL OR (basis->'input'->>$9)=$12)
+           AND ($12::text IS NULL OR (basis->'input'->>$9)=$12
+                OR ($9='basis_object_ids' AND (basis->'input'->$9) ? $12))
          ORDER BY event_no DESC LIMIT $3",
     )
     .bind(workspace)
@@ -429,6 +445,63 @@ pub async fn record(
         },
     )
     .await
+}
+
+pub async fn record_investigator(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    event_id: Uuid,
+    author: Uuid,
+    mut input: InvestigatorInput,
+) -> Result<(Decision, bool), WorkbenchError> {
+    if !(1..=16).contains(&input.basis_object_ids.len()) {
+        return Err(WorkbenchError::Invalid);
+    }
+    input.basis_object_ids.sort_unstable();
+    if input.basis_object_ids[0].is_nil()
+        || input
+            .basis_object_ids
+            .windows(2)
+            .any(|pair| pair[0] == pair[1])
+    {
+        return Err(WorkbenchError::Invalid);
+    }
+    record_choice(
+        pool,
+        workspace,
+        situation,
+        event_id,
+        author,
+        Choice {
+            route: GroundingRouteRef {
+                argument_id: input.argument_id,
+                grounding_set_id: input.grounding_set_id,
+            },
+            disposition: input.disposition,
+            rationale: input.rationale,
+            basis: ReviewBasis::Investigator(input.basis_object_ids),
+            expected_review_sha256: None,
+            expected_route_state: Some(input.expected_route_state),
+        },
+    )
+    .await
+}
+
+async fn investigator_basis(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    objects: &[Uuid],
+) -> Result<Value, WorkbenchError> {
+    let mut materials = Vec::with_capacity(objects.len());
+    for &object in objects {
+        let kind = object_available_in_situation(tx, workspace, situation, object)
+            .await?
+            .ok_or(WorkbenchError::Invisible)?;
+        materials.push(json!({"object_id":object,"kind":kind}));
+    }
+    Ok(json!({"kind":"INVESTIGATOR_REVIEW","materials":materials}))
 }
 
 pub async fn record_artifact_dependence(
@@ -698,6 +771,7 @@ async fn record_choice(
     }
     let rationale = choice.rationale.trim();
     let review_input = match &choice.basis {
+        ReviewBasis::Investigator(objects) => json!({"basis_object_ids":objects}),
         ReviewBasis::Exposure(input) => {
             serde_json::to_value(input).map_err(|_| WorkbenchError::Invalid)?
         }
@@ -725,6 +799,9 @@ async fn record_choice(
             return Err(WorkbenchError::RouteDecisionChanged);
         }
         let result = match &choice.basis {
+            ReviewBasis::Investigator(objects) => {
+                investigator_basis(&mut tx, workspace, situation, objects).await?
+            }
             ReviewBasis::Exposure(input) => {
                 let result =
                     detail_exposure::review_in(&mut tx, workspace, situation, input).await?;
