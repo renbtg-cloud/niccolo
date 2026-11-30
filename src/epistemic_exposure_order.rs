@@ -131,7 +131,16 @@ const REPORT_COLUMNS: &str = "
 const HISTORY_COLUMNS: &str = "
   r.*, to_char(w.available_on,'YYYY-MM-DD') AS withdrawal_on,
   w.rationale AS withdrawal_rationale, w.recorded_by AS withdrawal_author,
-  w.replacement_report_id, older.report_id AS replaces_report_id";
+  CASE WHEN NOT EXISTS (
+    SELECT 1 FROM niccolo.exposure_order_reports next_report
+    JOIN niccolo.public_prominence_records next_exposure
+      ON (next_exposure.workspace_id,next_exposure.situation_id,next_exposure.record_id)
+       =(next_report.workspace_id,next_report.situation_id,next_report.exposure_record_id)
+    WHERE (next_report.workspace_id,next_report.situation_id,next_report.report_id)
+        =(w.workspace_id,w.situation_id,w.replacement_report_id)
+      AND GREATEST(next_report.available_on,next_exposure.available_on)>$4::text::date
+  ) THEN w.replacement_report_id END AS replacement_report_id,
+  older.report_id AS replaces_report_id";
 
 const HISTORY_JOINS: &str = "
   FROM niccolo.exposure_order_reports r

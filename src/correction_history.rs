@@ -77,6 +77,18 @@ pub(crate) async fn paths(
     known_through: Option<&str>,
 ) -> Result<Paths, sqlx::Error> {
     const MAX_DEPTH: i32 = 32;
+    let availability = if matches!(stream, Stream::ExposureOrder) {
+        "AND NOT EXISTS (
+           SELECT 1 FROM niccolo.exposure_order_reports r
+           JOIN niccolo.public_prominence_records e
+             ON (e.workspace_id,e.situation_id,e.record_id)=(r.workspace_id,r.situation_id,r.exposure_record_id)
+           WHERE (r.workspace_id,r.situation_id)=($1,$2)
+             AND r.report_id IN (w.report_id,w.replacement_report_id)
+             AND GREATEST(r.available_on,e.available_on)>$4::text::date
+         )"
+    } else {
+        ""
+    };
     let (table, id, replacement) = stream.columns();
     let sql = format!(
         "WITH RECURSIVE chain(backward,depth,cursor,visited,prior_id,next_id,available_on,rationale,recorded_by) AS (
@@ -92,6 +104,7 @@ pub(crate) async fn paths(
              AND ((c.backward AND w.{replacement}=c.cursor) OR (NOT c.backward AND w.{id}=c.cursor))
            WHERE c.depth<$5 AND w.{replacement} IS NOT NULL
              AND ($4::text IS NULL OR w.available_on <= $4::text::date)
+             {availability}
              AND NOT (CASE WHEN c.backward THEN w.{id} ELSE w.{replacement} END = ANY(c.visited))
          )
          SELECT backward,depth,prior_id,next_id,to_char(available_on,'YYYY-MM-DD'),rationale,recorded_by
