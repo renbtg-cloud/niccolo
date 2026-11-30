@@ -5,6 +5,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -502,7 +503,13 @@ pub async fn preview_dependence(
     .await?
     .ok_or(WorkbenchError::Invisible)?;
     tx.commit().await?;
-    Ok(json!({"route": route, "basis": basis}))
+    let review_sha256 = basis_digest(&basis)?;
+    Ok(json!({"route": route, "basis": basis, "review_sha256": review_sha256}))
+}
+
+fn basis_digest(basis: &Value) -> Result<String, WorkbenchError> {
+    let bytes = serde_json::to_vec(basis).map_err(|_| WorkbenchError::Invalid)?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
 }
 
 async fn active_dependence_basis(
