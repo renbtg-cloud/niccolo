@@ -2,6 +2,14 @@
 
 The endpoints below use the prefix `/v1/workspaces/{workspace}/situations/{situation}` and require workspace read permission. They return records for the selected Situation.
 
+## Record the investigator's route choice
+
+`POST /epistemic/route-use-decisions/{event}` requires workspace write permission. Supply the exact `argument_id` and `grounding_set_id`, a `disposition` of `USE` or `SUSPEND`, a `rationale`, and `basis_object_ids` containing one to sixteen distinct objects from the addressed Situation. The server records the selected object identities and their linked representations at the time of the decision. Each object lists up to sixteen representation IDs and indicates when more links were present.
+
+Send `expected_route_state` as `{"state":"NO_DECISION"}` for an untouched route or `{"state":"DECISION","event_id":"<uuid>"}` for a route with an earlier choice. A stale state returns `409`. An exact retry returns the recorded event. The decision governs availability in subsequent freezes and keeps the earlier material and decisions available for review.
+
+`GET /epistemic/route-use-decisions/{event}` returns the decision and its neighboring events on the same route. In the collection, `basis_kind=INVESTIGATOR` selects investigator reviews. Add `basis_id` to filter by one of the selected objects.
+
 ## Compare an analysis with the current Situation
 
 `GET /analysis-snapshots/{analysis}/delta` reports `workbench_route_use_changes`. Each record identifies the authored conclusion, the exact route, the frozen and current dispositions, the recorded decision identifiers when available, and the published claims that cited the route. A return to the frozen disposition clears that route from the live list. Earlier decisions remain individually available in the [Alder Bend route-use history](../product/ALDER_BEND_SITUATION_BIBLE.md#histórico-e-confirmação-de-decisões-de-rota).
