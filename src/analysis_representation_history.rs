@@ -1,4 +1,5 @@
 //! Trace an attributed artifact passage through immutable analysis inputs.
+use crate::epistemic_workbench::GroundingRouteRef;
 use crate::{
     analysis_route_history::archive_cursor,
     epistemic_workbench::{WorkbenchError, scoped},
@@ -27,9 +28,18 @@ struct HistoryEntry {
     analysis_id: Uuid,
     input_revision: i64,
     frozen_at: String,
+    ground_routes: Vec<GroundRoute>,
 }
 
-type HistoryRow = (Uuid, i64, String);
+#[derive(Deserialize, Serialize)]
+struct GroundRoute {
+    #[serde(flatten)]
+    route: GroundingRouteRef,
+    conclusion_object_id: Uuid,
+    ground_object_ids: Vec<Uuid>,
+}
+
+type HistoryRow = (Uuid, i64, String, String);
 
 pub async fn list(
     pool: &PgPool,
@@ -61,10 +71,25 @@ pub async fn list(
     }
     let before = archive_cursor(&mut tx, workspace, situation, query.before).await?;
     let mut sql = QueryBuilder::<Postgres>::new(
-        "SELECT s.analysis_id,s.input_revision,s.created_at::text
+        "SELECT s.analysis_id,s.input_revision,s.created_at::text,ground.routes::text
          FROM niccolo.situation_revision_artifact_representations sr
          JOIN niccolo.situation_analysis_snapshots s
            ON (s.workspace_id,s.situation_id,s.input_revision)=(sr.workspace_id,sr.situation_id,sr.revision)
+         LEFT JOIN LATERAL (
+           SELECT COALESCE(jsonb_agg(jsonb_build_object(
+             'argument_id',r.argument_id,'grounding_set_id',r.grounding_set_id,
+             'conclusion_object_id',r.conclusion_object_id,'ground_object_ids',members.object_ids
+           ) ORDER BY r.argument_id,r.grounding_set_id),'[]'::jsonb) AS routes
+           FROM jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
+             argument_id uuid,grounding_set_id uuid,conclusion_object_id uuid,grounds jsonb)
+           CROSS JOIN LATERAL (
+             SELECT ARRAY(SELECT DISTINCT g.object_id
+               FROM jsonb_to_recordset(r.grounds) AS g(object_id uuid,artifact_representation_ids jsonb)
+               WHERE g.object_id IS NOT NULL AND g.artifact_representation_ids @> jsonb_build_array(sr.representation_id)
+               ORDER BY g.object_id) AS object_ids
+           ) members
+           WHERE cardinality(members.object_ids)>0
+         ) ground ON true
          WHERE sr.workspace_id=",
     );
     sql.push_bind(workspace)
@@ -96,12 +121,16 @@ pub async fn list(
     tx.commit().await?;
     let records = rows
         .into_iter()
-        .map(|(analysis_id, input_revision, frozen_at)| HistoryEntry {
-            analysis_id,
-            input_revision,
-            frozen_at,
+        .map(|(analysis_id, input_revision, frozen_at, grounds)| {
+            Ok::<_, sqlx::Error>(HistoryEntry {
+                analysis_id,
+                input_revision,
+                frozen_at,
+                ground_routes: serde_json::from_str(&grounds)
+                    .map_err(|e| sqlx::Error::Decode(e.into()))?,
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(HistoryPage {
         artifact_id,
         representation_id,
