@@ -781,6 +781,69 @@ pub async fn situation_view(
     })
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StorageReferenceQuery {
+    after: Option<Uuid>,
+    limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct StorageReferencePage {
+    records: Vec<StorageReferenceView>,
+    next_after: Option<Uuid>,
+}
+
+pub async fn list_storage_references(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    artifact: Uuid,
+    query: StorageReferenceQuery,
+) -> Result<StorageReferencePage, ArtifactError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(ArtifactError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    let attached: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM niccolo.situation_artifacts
+         WHERE (workspace_id,situation_id,artifact_id)=($1,$2,$3))",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(artifact)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !attached {
+        return Err(ArtifactError::Invisible);
+    }
+    let rows: Vec<StorageReferenceRow> = sqlx::query_as(&format!(
+        "{STORAGE_REFERENCE_SELECT} AND r.artifact_id=$3
+         AND ($4::uuid IS NULL OR r.storage_reference_id>$4)
+         ORDER BY r.storage_reference_id LIMIT $5"
+    ))
+    .bind(workspace)
+    .bind(situation)
+    .bind(artifact)
+    .bind(query.after)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let mut records: Vec<_> = rows.into_iter().map(StorageReferenceView::from).collect();
+    let next_after = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|entry| entry.storage_reference_id)
+    } else {
+        None
+    };
+    Ok(StorageReferencePage {
+        records,
+        next_after,
+    })
+}
+
 pub async fn get_storage_reference(
     pool: &PgPool,
     workspace: Uuid,

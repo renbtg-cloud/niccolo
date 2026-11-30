@@ -58,3 +58,24 @@ async fn exact_storage_reference_is_scoped_to_the_artifact_and_never_dereference
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn storage_reference_discovery_pages_the_artifacts_declared_locations() {
+    let (case, artifact) = storage_case().await;
+    let (first, _) = add_reference(&case, artifact, "AVAILABLE").await;
+    let (second, _) = add_reference(&case, artifact, "ACCESS_DENIED").await;
+    let path = format!("artifacts/{artifact}/storage-references");
+    let page = case.case_request(&format!("{path}?limit=1"), None).await;
+    let cursor = page["next_after"].as_str().unwrap();
+    let final_page = case
+        .case_request(&format!("{path}?limit=1&after={cursor}"), None)
+        .await;
+    assert!(final_page["next_after"].is_null());
+    let mut ids = [first, second];
+    ids.sort_unstable();
+    assert_eq!(page["records"][0]["storage_reference_id"], json!(ids[0]));
+    assert_eq!(
+        final_page["records"][0]["storage_reference_id"],
+        json!(ids[1])
+    );
+}
