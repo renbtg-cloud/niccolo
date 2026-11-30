@@ -4403,6 +4403,23 @@ async fn alder_bend_flags_distinct_copies_of_an_uncited_source_passage() {
         json!(["Common origins newly recorded for frozen Workbench support (1)"])
     );
 
+    let origin_delta = case
+        .case_request(&format!("analysis-snapshots/{previous}/delta"), None)
+        .await;
+    assert_eq!(origin_delta["shared_origin_comparison_is_partial"], false);
+    assert_eq!(origin_delta["newly_recorded_shared_origin_count"], 1);
+    let origin = &origin_delta["newly_recorded_shared_origins"][0];
+    assert_eq!(origin["source_artifact_id"], json!(claire));
+    assert_eq!(origin["source_representation_id"], json!(claire_time));
+    let mut expected = [owen_route, ruth_route];
+    expected.sort_unstable();
+    assert_eq!(
+        origin["matching_frozen_routes"],
+        json!([
+            {"argument_id":argument,"grounding_set_id":expected[0]},
+            {"argument_id":argument,"grounding_set_id":expected[1]}
+        ])
+    );
     let revised = cross_case_freeze(&case, Some(previous)).await;
     assert_eq!(
         case.case_request(&format!("analysis-snapshots/{revised}/bff/dashboard"), None)
