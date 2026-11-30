@@ -213,11 +213,10 @@ pub(crate) struct RecordedWorkbenchSupport {
     pub shared_artifact_origins_truncated: bool,
 }
 
-pub(crate) async fn recorded_workbench_support(
-    pool: &PgPool,
+pub(crate) async fn workbench_links_in(
+    tx: &mut Transaction<'_, Postgres>,
     scope: AnalysisScope,
-) -> Result<Option<RecordedWorkbenchSupport>, AnalysisOutputError> {
-    let mut tx = scoped(pool, scope.workspace, true).await?;
+) -> Result<Option<Vec<SupportLink>>, sqlx::Error> {
     let links: Option<String> = sqlx::query_scalar(
         "SELECT workbench_support_links::text FROM niccolo.situation_analysis_outputs
          WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3",
@@ -225,11 +224,23 @@ pub(crate) async fn recorded_workbench_support(
     .bind(scope.workspace)
     .bind(scope.situation)
     .bind(scope.analysis)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await?;
-    let citations: Vec<SupportLink> =
-        serde_json::from_str(&links.ok_or(AnalysisOutputError::Invisible)?)
-            .map_err(|error| sqlx::Error::Decode(error.into()))?;
+    links
+        .map(|links| {
+            serde_json::from_str(&links).map_err(|error| sqlx::Error::Decode(error.into()))
+        })
+        .transpose()
+}
+
+pub(crate) async fn recorded_workbench_support(
+    pool: &PgPool,
+    scope: AnalysisScope,
+) -> Result<Option<RecordedWorkbenchSupport>, AnalysisOutputError> {
+    let mut tx = scoped(pool, scope.workspace, true).await?;
+    let citations = workbench_links_in(&mut tx, scope)
+        .await?
+        .ok_or(AnalysisOutputError::Invisible)?;
     let (shared_artifact_origins, shared_artifact_origins_truncated) =
         analysis_workbench_support::read_in(&mut tx, scope)
             .await?
