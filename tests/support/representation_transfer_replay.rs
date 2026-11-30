@@ -324,3 +324,26 @@ async fn representation_discovery_filters_by_declared_producer_and_kind() {
         .await;
     assert_eq!(partial["records"], first_page["records"]);
 }
+
+#[tokio::test]
+async fn representation_pages_can_be_traversed_without_listing_another_artifact() {
+    let case = setup_with_focus("Find pages of one document.").await;
+    let (artifact, first) = source_representation(&case).await;
+    let (_, foreign) = source_representation(&case).await;
+    let second = Uuid::new_v4();
+    let catalog = format!("artifacts/{artifact}/representations");
+    case.case_request(&format!("{catalog}/{second}"), Some(representation_input()))
+        .await;
+    let left = case.case_request(&format!("{catalog}?limit=1"), None).await;
+    let cursor = left["next_after"].as_str().unwrap();
+    assert_eq!(left["records"][0]["representation_id"], cursor);
+    let right = case
+        .case_request(&format!("{catalog}?limit=1&after={cursor}"), None)
+        .await;
+    assert!(right["next_after"].is_null());
+    let mut expected = [first, second];
+    expected.sort_unstable();
+    assert_eq!(left["records"][0]["representation_id"], json!(expected[0]));
+    assert_eq!(right["records"][0]["representation_id"], json!(expected[1]));
+    assert_ne!(right["records"][0]["representation_id"], json!(foreign));
+}
