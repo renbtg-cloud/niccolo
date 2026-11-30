@@ -157,7 +157,7 @@ pub struct AnalysisDelta {
     pub workbench_route_use_changes: Vec<RouteUseChange>,
     pub workbench_route_coverage: RouteCoverage,
     pub newly_recorded_shared_origin_count: usize,
-    pub newly_recorded_shared_origins: Vec<FrozenSharedOrigin>,
+    pub newly_recorded_shared_origins: Vec<NewlyRecordedOrigin>,
 }
 
 async fn scoped(
@@ -193,12 +193,19 @@ fn source_delta(before: &[Uuid], now: &[Uuid]) -> (Vec<Uuid>, Vec<Uuid>) {
     )
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct NewlyRecordedOrigin {
+    #[serde(flatten)]
+    pub origin: FrozenSharedOrigin,
+    pub matching_frozen_routes: Vec<GroundingRouteRef>,
+}
+
 async fn newly_recorded_origins(
     tx: &mut Transaction<'_, Postgres>,
     scope: AnalysisScope,
     current_revision: i64,
     basis: Option<&Basis>,
-) -> Result<Vec<FrozenSharedOrigin>, sqlx::Error> {
+) -> Result<Vec<NewlyRecordedOrigin>, sqlx::Error> {
     let Some(frozen) = basis else {
         return Ok(Vec::new());
     };
@@ -225,7 +232,7 @@ fn select_new_shared_origins(
     frozen: &Basis,
     current: Option<Basis>,
     cited: &BTreeSet<(Uuid, Uuid)>,
-) -> Vec<FrozenSharedOrigin> {
+) -> Vec<NewlyRecordedOrigin> {
     let known: BTreeSet<_> = frozen
         .shared_artifact_origins
         .iter()
@@ -236,15 +243,19 @@ fn select_new_shared_origins(
         .flat_map(|basis| basis.shared_artifact_origins)
         .filter(|origin| {
             !known.contains(&(origin.conclusion_object_id, origin.source_representation_id))
-                && origin
-                    .derivations
-                    .iter()
-                    .flat_map(|derivation| &derivation.routes)
-                    .map(|route| (route.argument_id, route.grounding_set_id))
-                    .filter(|route| cited.contains(route))
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    >= 2
+        })
+        .filter_map(|origin| {
+            let matching = origin
+                .derivations
+                .iter()
+                .flat_map(|derivation| &derivation.routes)
+                .filter(|route| cited.contains(&(route.argument_id, route.grounding_set_id)))
+                .copied()
+                .collect::<BTreeSet<_>>();
+            (matching.len() >= 2).then(|| NewlyRecordedOrigin {
+                origin,
+                matching_frozen_routes: matching.into_iter().collect(),
+            })
         })
         .collect()
 }
