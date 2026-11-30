@@ -130,6 +130,7 @@ fn read_decision(
 pub struct DecisionRecord {
     pub decision: Decision,
     pub previous_event_id: Option<Uuid>,
+    pub next_event_id: Option<Uuid>,
 }
 
 pub async fn get(
@@ -143,23 +144,29 @@ pub async fn get(
         .await?
         .pop()
         .ok_or(WorkbenchError::Invisible)?;
-    let previous_event_id = sqlx::query_scalar(
-        "SELECT prior.event_id FROM niccolo.epistemic_route_use_decisions prior
-         JOIN niccolo.epistemic_route_use_decisions selected
-           USING (workspace_id,situation_id,argument_id,grounding_set_id)
-         WHERE selected.workspace_id=$1 AND selected.situation_id=$2 AND selected.event_id=$3
-           AND prior.event_no < selected.event_no
-         ORDER BY prior.event_no DESC LIMIT 1",
+    let (previous_event_id, next_event_id) = sqlx::query_as(
+        "SELECT
+           (SELECT previous.event_id FROM niccolo.epistemic_route_use_decisions previous
+            WHERE (previous.workspace_id,previous.situation_id,previous.argument_id,previous.grounding_set_id)
+                  =(selected.workspace_id,selected.situation_id,selected.argument_id,selected.grounding_set_id)
+              AND previous.event_no < selected.event_no ORDER BY previous.event_no DESC LIMIT 1),
+           (SELECT following.event_id FROM niccolo.epistemic_route_use_decisions following
+            WHERE (following.workspace_id,following.situation_id,following.argument_id,following.grounding_set_id)
+                  =(selected.workspace_id,selected.situation_id,selected.argument_id,selected.grounding_set_id)
+              AND following.event_no > selected.event_no ORDER BY following.event_no LIMIT 1)
+         FROM niccolo.epistemic_route_use_decisions selected
+         WHERE selected.workspace_id=$1 AND selected.situation_id=$2 AND selected.event_id=$3",
     )
     .bind(workspace)
     .bind(situation)
     .bind(event_id)
-    .fetch_optional(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(DecisionRecord {
         decision,
         previous_event_id,
+        next_event_id,
     })
 }
 
