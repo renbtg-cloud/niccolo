@@ -112,6 +112,7 @@ pub struct List {
     pub state: Option<ReportState>,
     pub report_kind: Option<ReportKind>,
     pub event_role: Option<EventRole>,
+    pub recorded_by: Option<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -399,6 +400,7 @@ pub async fn list(
            AND ($10::boolean IS NULL OR (w.report_id IS NULL)=$10)
            AND ($11::boolean IS NULL OR (r.same_event_rationale IS NOT NULL)=$11)
            AND ($12::boolean IS NULL OR r.same_event_rationale IS NULL)
+           AND ($13::uuid IS NULL OR r.recorded_by=$13)
          ORDER BY r.report_id LIMIT $9
          ) reports ORDER BY report_id"
     );
@@ -424,6 +426,7 @@ pub async fn list(
             EventRole::Earlier => true,
             EventRole::Later => false,
         }))
+        .bind(filter.recorded_by)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
