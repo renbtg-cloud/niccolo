@@ -76,3 +76,22 @@ follows documented handoffs back from the requested Situation. The newest
 handoff appears first. The result identifies whether additional steps remain
 after the first 32. Continue from the source Situation of the last returned
 handoff to view those steps.
+
+## External storage references
+
+Use `GET /artifacts/{artifact}/storage-references` for paginated location
+declarations, optionally filtered by `storage_type`, `provider`, or latest
+`access_status`. Use `GET /artifacts/{artifact}/storage-references/{reference}`
+for one exact declaration. Locations are workspace metadata visible through
+Situations that contain the artifact.
+
+Append a human access declaration with
+`POST /artifacts/{artifact}/storage-references/{reference}/access-events/{event}`.
+The body contains `access_status` and an optional `note`. The recorder is the
+authenticated writer. An exact replay returns the same event identity and
+does not create another Situation revision.
+
+Use `GET .../access-events` for the history, most recent first, or
+`GET .../access-events/{event}` for one declaration. The collection accepts
+`limit`, `before` from `next_before`, and `access_status`.
+Older analysis inputs retain the access state they originally recorded.
