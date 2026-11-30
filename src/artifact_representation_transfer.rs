@@ -57,8 +57,16 @@ async fn find(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TransferQuery {
+    direction: Option<Direction>,
     after: Option<String>,
     limit: Option<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Direction {
+    Incoming,
+    Outgoing,
 }
 
 #[derive(Serialize)]
@@ -102,7 +110,9 @@ pub async fn list(
         "SELECT transfer_id,source_situation_id,target_situation_id,representation_id,
                 artifact_id,note,recorded_by,recorded_at::text
          FROM niccolo.artifact_representation_transfers
-         WHERE (workspace_id,target_situation_id)=($1,$2)
+         WHERE workspace_id=$1
+           AND (($6::boolean AND target_situation_id=$2)
+             OR (NOT $6::boolean AND source_situation_id=$2))
            AND ($3::uuid IS NULL OR (target_situation_id,transfer_id)>($3,$4))
          ORDER BY target_situation_id,transfer_id LIMIT $5",
     )
@@ -111,6 +121,7 @@ pub async fn list(
     .bind(after_target)
     .bind(after_transfer)
     .bind(i64::from(limit) + 1)
+    .bind(!matches!(query.direction, Some(Direction::Outgoing)))
     .fetch_all(&mut *tx)
     .await?
     .iter()
