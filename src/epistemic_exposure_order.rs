@@ -97,6 +97,14 @@ pub struct ListReports {
     pub known_through: String,
     pub after: Option<Uuid>,
     pub limit: Option<u16>,
+    pub state: Option<ReportState>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReportState {
+    Active,
+    Withdrawn,
 }
 
 #[derive(Serialize)]
@@ -314,6 +322,7 @@ pub async fn list_reports(
            SELECT {HISTORY_COLUMNS} {HISTORY_JOINS}
              AND (r.exposure_record_id,r.testimony_representation_id,r.candidate_representation_id)=($3,$5,$6)
              AND ($7::uuid IS NULL OR r.report_id > $7)
+             AND ($9::boolean IS NULL OR (w.report_id IS NULL)=$9)
            ORDER BY r.report_id LIMIT $8
          ) report ORDER BY report_id"
     );
@@ -326,6 +335,11 @@ pub async fn list_reports(
         .bind(input.candidate_representation_id)
         .bind(input.after)
         .bind(i64::from(limit) + 1)
+        .bind(
+            input
+                .state
+                .map(|state| matches!(state, ReportState::Active)),
+        )
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
