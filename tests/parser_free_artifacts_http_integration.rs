@@ -2004,6 +2004,27 @@ async fn alder_bend_audits_suspension_and_restoration_of_one_support_route() {
         json!([cited_hat["claim_id"]])
     );
     assert_eq!(older["next_before"], Value::Null);
+    let cited = case
+        .case_request(
+            &format!("{history_path}?cited=true&suspended=false&decision_event_id={keep_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(cited["records"], older["records"]);
+    let dormant = case
+        .case_request(
+            &format!("{history_path}?cited=false&suspended=true&decision_event_id={suspend_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(dormant["records"], newest["records"]);
+    let missing_decision = case
+        .case_request(
+            &format!("{history_path}?cited=false&decision_event_id={keep_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(missing_decision["records"], json!([]));
     let (status, invalid_operation, invalid) = alder_analysis(
         &case,
         &base,
