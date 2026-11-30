@@ -13,6 +13,7 @@ use uuid::Uuid;
 pub struct HistoryQuery {
     limit: Option<u16>,
     before: Option<Uuid>,
+    grounded: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -115,6 +116,10 @@ pub async fn list(
         .push_bind(artifact_id)
         .push(" AND sr.representation_id=")
         .push_bind(representation_id);
+    if let Some(grounded) = query.grounded {
+        sql.push(" AND (jsonb_array_length(ground.routes)>0)=")
+            .push_bind(grounded);
+    }
     if let Some((id, time)) = before {
         sql.push(" AND (s.created_at,s.analysis_id)<(")
             .push_bind(time)
