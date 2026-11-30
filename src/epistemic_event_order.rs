@@ -103,6 +103,7 @@ pub struct Lookup {
 #[serde(deny_unknown_fields)]
 pub struct List {
     pub known_through: String,
+    pub available_from: Option<String>,
     pub event_object_id: Option<Uuid>,
     pub event_representation_id: Option<Uuid>,
     pub source_object_id: Option<Uuid>,
@@ -373,6 +374,10 @@ pub async fn list(
         || filter.event_object_id.is_some() != filter.event_representation_id.is_some()
         || (filter.event_role.is_some() && filter.event_object_id.is_none())
         || filter.source_object_id.is_some() != filter.source_representation_id.is_some()
+        || filter
+            .available_from
+            .as_deref()
+            .is_some_and(|from| !calendar_date(from) || from > filter.known_through.as_str())
         || !calendar_date(&filter.known_through)
     {
         return Err(WorkbenchError::Invalid);
@@ -401,6 +406,7 @@ pub async fn list(
            AND ($11::boolean IS NULL OR (r.same_event_rationale IS NOT NULL)=$11)
            AND ($12::boolean IS NULL OR r.same_event_rationale IS NULL)
            AND ($13::uuid IS NULL OR r.recorded_by=$13)
+           AND ($14::text IS NULL OR r.available_on >= $14::text::date)
          ORDER BY r.report_id LIMIT $9
          ) reports ORDER BY report_id"
     );
@@ -427,6 +433,7 @@ pub async fn list(
             EventRole::Later => false,
         }))
         .bind(filter.recorded_by)
+        .bind(&filter.available_from)
         .fetch_all(&mut *tx)
         .await?
         .into_iter()
