@@ -187,7 +187,7 @@ Para ligar duas descrições do mesmo evento, registre no mesmo caminho os pares
 
 O replay retira a ligação quando o livro completo indica duas visitas. O corte anterior ainda apresenta a cadeia que embasou a suspensão da rota do boné. No novo corte, a ordem fica em aberto. O investigador pode reavaliar a suspensão mesmo se remover a ligação retirada da seleção atual.
 
-`GET .../epistemic/chronology/order-reports?known_through=AAAA-MM-DD` lista os relatos disponíveis até o corte. O par opcional `event_object_id` e `event_representation_id` restringe a lista aos relatos que situam aquele evento. Use `source_object_id` e `source_representation_id` para filtrar pelo trecho que relata a ordem. Os dois filtros podem ser combinados. A paginação usa `limit`, de 1 a 100, e `after`, obtido do `next_after` da resposta.
+`GET .../epistemic/chronology/order-reports?known_through=AAAA-MM-DD` lista os relatos disponíveis até o corte. O par opcional `event_object_id` e `event_representation_id` restringe a lista aos relatos que situam aquele evento. Use `source_object_id` e `source_representation_id` para filtrar pelo trecho que relata a ordem. Os dois filtros podem ser combinados com `recorded_by`, que identifica quem registrou o relato. Use `available_from` para limitar a consulta aos relatos disponibilizados entre essa data e `known_through`, inclusive. A paginação usa `limit`, de 1 a 100, e `after`, obtido do `next_after` da resposta.
 
 O autor pode registrar a retirada em `POST .../epistemic/chronology/order-reports/{report}/withdraw` com `available_on` e `rationale`. O relato ainda aparece nas consultas de histórico. A partir da data da retirada, ele deixa de integrar as cadeias de ordem.
 
@@ -200,6 +200,10 @@ A checagem do detalhe aceita os identificadores das mesmas relações em `chrono
 Ao registrar `EXPOSURE_REPORTED`, o investigador pode preencher `encountered_source` com o par do material que a testemunha relata ter visto. O par é distinto da fonte que documenta a exposição. Depois que o relato fica disponível, a checagem do detalhe exige o mesmo material.
 
 `GET .../epistemic/public-prominence/exposures` lista os relatos de exposição ao material identificado por `source_object_id` e `source_representation_id`. A lista aplica `known_through` à chegada dos relatos, inclui exposições com ou sem data de ocorrência e usa `limit`, `after` e `next_after` para paginação.
+
+Para consultar o histórico de reconhecimento e exposição, use `GET .../epistemic/public-prominence/records?known_through=AAAA-MM-DD`. O corte governa a disponibilidade do relato e da retirada. Use `on` para buscar somente as ocorrências cujo intervalo declarado inclui aquele dia. Sem `on`, a lista também inclui relatos de exposição sem data de ocorrência.
+
+Os filtros `subject_actor_id`, `audience_actor_id`, `cue`, `observation`, `recorded_by` e `state=active|withdrawn` podem ser combinados. Use o par `claim_object_id` e `representation_id` para o trecho que atesta o relato, ou o par `encountered_object_id` e `encountered_representation_id` para o material que a testemunha relata ter visto. Uma correção disponível no corte aparece nos dois lados do histórico, em `withdrawal.replacement_record_id` e `replaces_record_id`. A lista usa `limit`, `after` e `next_after`.
 
 Se uma cadeia precisa passar por dois relatos que invertem a ordem de eventos intermediários, a resposta inclui `conflicted_steps` com os elos contestados e as relações que os contradizem. A comparação usa outra cadeia disponível quando ela sustenta a mesma ordem sem depender daqueles elos. Se todas as cadeias para a ordem passam pela contradição, a checagem do detalhe devolve conflito.
 
