@@ -196,6 +196,8 @@ pub struct ListQuery {
     pub disposition: Option<Disposition>,
     pub recorded_by: Option<Uuid>,
     pub basis_kind: Option<BasisKind>,
+    #[serde(default)]
+    pub latest_only: bool,
 }
 
 #[derive(Serialize)]
@@ -234,6 +236,7 @@ pub async fn list(
             .bind(query.disposition.map(Disposition::db_value))
             .bind(query.recorded_by)
             .bind(query.basis_kind.map(BasisKind::identity_key))
+            .bind(query.latest_only)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(WorkbenchError::Invisible)?,
@@ -244,8 +247,14 @@ pub async fn list(
     let rows: Vec<StoredRouteDecisionRow> = sqlx::query_as(
         "SELECT event_id, argument_id, grounding_set_id, disposition, rationale, recorded_by,
                 recorded_at::text, basis::text
-         FROM niccolo.epistemic_route_use_decisions
+         FROM niccolo.epistemic_route_use_decisions selected
          WHERE workspace_id=$1 AND situation_id=$2 AND ($4::bigint IS NULL OR event_no < $4)
+           AND (NOT $10 OR NOT EXISTS (
+             SELECT 1 FROM niccolo.epistemic_route_use_decisions newer
+             WHERE (newer.workspace_id,newer.situation_id,newer.argument_id,newer.grounding_set_id)
+                   =(selected.workspace_id,selected.situation_id,selected.argument_id,selected.grounding_set_id)
+               AND newer.event_no > selected.event_no
+           ))
            AND ($5::uuid IS NULL OR argument_id=$5)
            AND ($6::uuid IS NULL OR grounding_set_id=$6)
            AND ($7::text IS NULL OR disposition=$7)
