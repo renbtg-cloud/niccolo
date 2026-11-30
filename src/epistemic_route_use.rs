@@ -471,6 +471,35 @@ pub async fn reconsiderable_dependence(
     Ok(json!({"records":records,"truncated":truncated}))
 }
 
+async fn active_dependence_basis(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    relationship_id: Uuid,
+    via_relationship_id: Option<Uuid>,
+    route: &GroundingRouteRef,
+) -> Result<Option<Value>, WorkbenchError> {
+    let reviews = artifact_dependence::reviews_in(
+        tx,
+        workspace,
+        situation,
+        Some(relationship_id),
+        via_relationship_id,
+    )
+    .await?;
+    let matching = reviews
+        .reviews
+        .into_iter()
+        .flat_map(|(conclusion, reviews)| {
+            reviews.into_iter().map(move |review| (conclusion, review))
+        })
+        .find(|(_, review)| {
+            review.routes_to_review.contains(route) || review.suspended_routes.contains(route)
+        });
+    Ok(matching
+        .map(|(conclusion, review)| json!({"conclusion_object_id":conclusion, "review":review})))
+}
+
 async fn withdrawn_dependence_basis(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
@@ -568,28 +597,17 @@ async fn record_choice(
                 relationship_id,
                 via_relationship_id,
             } => {
-                let reviews = artifact_dependence::reviews_in(
+                let matching = active_dependence_basis(
                     &mut tx,
                     workspace,
                     situation,
-                    Some(*relationship_id),
+                    *relationship_id,
                     *via_relationship_id,
+                    &choice.route,
                 )
                 .await?;
-                let matching = reviews
-                    .reviews
-                    .into_iter()
-                    .flat_map(|(conclusion, reviews)| {
-                        reviews.into_iter().map(move |review| (conclusion, review))
-                    })
-                    .find(|(_, review)| {
-                        review.routes_to_review.contains(&choice.route)
-                            || review.suspended_routes.contains(&choice.route)
-                    });
                 match matching {
-                    Some((conclusion, review)) => {
-                        json!({"conclusion_object_id":conclusion, "review":review})
-                    }
+                    Some(review) => review,
                     None if choice.disposition == Disposition::Use => withdrawn_dependence_basis(
                         &mut tx,
                         workspace,
