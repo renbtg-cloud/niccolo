@@ -4555,6 +4555,29 @@ async fn alder_bend_flags_distinct_copies_of_an_uncited_source_passage() {
     let basis = reconsidered_input.workbench_support.unwrap();
     assert!(!basis.shared_artifact_origins_truncated);
     assert_eq!(basis.shared_artifact_origins.len(), 1);
+    let representation_history =
+        format!("artifacts/{claire}/representations/{claire_time}/analysis-history");
+    let history = case.case_request(&representation_history, None).await;
+    assert_eq!(history["representation_id"], json!(claire_time));
+    assert_eq!(history["records"].as_array().unwrap().len(), 2);
+    assert_eq!(history["records"][0]["analysis_id"], json!(revised));
+    assert_eq!(
+        history["records"][0]["common_origin_conclusion_ids"],
+        json!([sighting])
+    );
+    assert_eq!(history["records"][0]["ground_routes"], json!([]));
+    assert_eq!(history["records"][1]["analysis_id"], json!(previous));
+    assert_eq!(
+        history["records"][1]["common_origin_conclusion_ids"],
+        json!([])
+    );
+    let origins = case
+        .case_request(
+            &format!("{representation_history}?common_origin=true&grounded=false"),
+            None,
+        )
+        .await;
+    assert_eq!(origins["records"], json!([history["records"][0]]));
     let frozen = &basis.shared_artifact_origins[0];
     assert_eq!(frozen.conclusion_object_id, sighting);
     assert_eq!(frozen.source_artifact_id, claire);
