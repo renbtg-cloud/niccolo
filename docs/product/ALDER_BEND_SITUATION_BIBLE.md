@@ -407,6 +407,31 @@ Com o banco descartável preparado conforme o [guia de execução](../../README.
 cargo test --locked --offline --features pg-integration   --test parser_free_artifacts_http_integration alder_bend
 ```
 
+## Fase 2 — a linha da carona
+
+A retomada parte do fechamento de sexta-feira. Jules sustenta a travessia de Daniel em direção à saída lateral. O que aconteceu depois continua em aberto.
+
+### Primeira rodada — a mensagem de Daniel
+
+Uma semana depois, Owen amplia o apelo público para pedir informações sobre caronas combinadas naquela noite. A pessoa que recebeu uma mensagem de Daniel percebe a relevância e mostra voluntariamente o trecho da conversa no próprio celular. Na noite do desaparecimento, Daniel escreveu «O Caleb disse que podia me dar uma carona. Estou indo para a saída lateral.»
+
+Owen registra quem mostrou a mensagem, qual trecho ele viu, quando Daniel a enviou e quando ela chegou à investigação. A mensagem acrescenta o destino imediato que Daniel anunciou e a oferta que ele atribuiu a Caleb. Owen decide retomar a linha da carona para descobrir se alguém foi buscar Daniel, quem e em qual veículo.
+
+### Segunda rodada planejada — o recorte e a conversa do grupo
+
+Caleb mostra a Owen uma captura de um grupo de caronas. A mensagem visível diz «Não vou conseguir ir.» Mais tarde, outro integrante mostra o trecho mais amplo da mesma conversa. Na linha seguinte, Caleb escreveu «Pedi a outra pessoa para buscar o Daniel.»
+
+Na versão dos autores, Caleb escolheu o recorte deliberadamente. Owen pode confrontar as duas versões e identificar a linha omitida. O motivo do recorte continua sujeito a investigação. A conversa estabelece que Caleb disse ter pedido a outra pessoa que fosse. Owen ainda precisa apurar a quem ele pediu, se essa pessoa aceitou e se chegou a encontrar Daniel.
+
+| Corte | O que o replay verifica |
+| --- | --- |
+| Sexta-feira | A análise congelada inclui o relato de Jules sobre a travessia. A DM ainda está fora do material disponível a Owen. |
+| Recebimento da mensagem | A transcrição parcial tem origem atribuída. O envio e o recebimento posterior ficam distinguíveis. A análise conserva a travessia e inclui a intenção declarada de Daniel e a oferta que ele atribuiu a Caleb. Owen registra a decisão de investigar a carona. A realização da carona, a identidade de quem foi à saída e o veículo continuam em aberto. |
+| Captura apresentada por Caleb (planejado) | A captura entra como recorte atribuído, com o alcance observado. A linha sobre o pedido a outra pessoa só entra na investigação quando o integrante do grupo mostra o contexto. |
+| Trecho mais amplo (planejado) | As duas representações remetem à mesma conversa e preservam suas origens de coleta. A leitura da participação de Caleb ganha um elemento novo. A identidade de quem foi à saída e a realização da carona continuam em aberto. As análises anteriores continuam recuperáveis. |
+
+O replay usa trechos fornecidos pelo investigador. A linha da auditoria avança quando Ruth vê como o pacote de renovação resumiu seu e-mail. Uma eventual controvérsia sobre a obtenção de outra peça depende dos fatos que surgirem.
+
 ## Material para ampliar o cenário
 
 Amplie o dossiê quando um novo registro criar uma condição de teste relevante. As 30 a 40 peças são uma estimativa, sem valor de meta. As primeiras seriam a nota da central, o depoimento original de Mae, a matéria e sua foto de arquivo, as primeiras mensagens da turma, as entrevistas de Leon e Mara, as duas entrevistas de Jules, as duas versões da declaração de Claire, o extrato de cobrança, o histórico da ordem, o depoimento de Eli, a declaração de Frank sobre as chaves, as versões de Nina, o registro da posição do carro de Sam e a decisão de Owen em suas duas versões. O anexo sobre a cheia pode juntar a matéria daquela época, a agenda de Ruth e as lembranças distintas de Mae e Theo.

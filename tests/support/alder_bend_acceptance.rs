@@ -1,4 +1,4 @@
-//! Continuous replay of the four-round Alder Bend case through the authorized HTTP API.
+//! Continuous replay of Alder Bend through the authorized HTTP API.
 use super::*;
 use niccolo_evidence::{
     epistemic_workbench::GroundingRouteRef,
@@ -1342,8 +1342,201 @@ async fn record_friday_review(audit: &Case, analysis: Uuid) {
     assert_eq!(item["selection_means_system_recommendation"], false);
 }
 
+async fn replay_pickup_message(police: &Case, friday: &Analysis, jules: GroundingRouteRef) {
+    const FRIDAY_REVIEW: &str = "2026-11-20";
+    const RECEIPT_DATE: &str = "2026-11-27";
+    const MESSAGE: &str = "Caleb said he could give me a lift. I'm heading to the side exit.";
+    const METHOD: &str = "Owen transcribed the message that its recipient voluntarily showed him on their phone after the appeal about rides.";
+
+    let sent = police
+        .node(
+            "PROPOSITION",
+            "Daniel sent the message on the evening of November 17.",
+            "Owen records the date displayed alongside the message.",
+        )
+        .await;
+    let dm = Passage {
+        object: sent,
+        artifact: Uuid::new_v4(),
+        representation: Uuid::new_v4(),
+    };
+    police
+        .create(
+            &format!("artifacts/{}", dm.artifact),
+            json!({"artifact_type":"CHAT_THREAD","label":"Daniel's direct message to recipient DM-01"}),
+        )
+        .await;
+    police
+        .create(
+            &dm.path(),
+            json!({
+                "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"USER",
+                "producer_label":"Owen Pike","production_method":METHOD,
+                "scope_locator":"Single message attributed to Daniel in the conversation with DM-01",
+                "content":MESSAGE,"completeness_status":"PARTIAL",
+                "limitations":"Owen viewed the displayed excerpt. The rest of the conversation and the device contents were outside the scope of what he received."
+            }),
+        )
+        .await;
+    police.attach(sent, dm.representation).await;
+    let received = police
+        .node(
+            "PROPOSITION",
+            "Recipient DM-01 showed Owen the message on November 27.",
+            "Owen records the voluntary disclosure after his appeal for information on rides.",
+        )
+        .await;
+    let receipt = police
+        .source(
+            received,
+            "Owen's intake note",
+            "Owen Pike",
+            "On November 27, after the appeal about rides, recipient DM-01 voluntarily displayed Daniel's November 17 message on their own phone. I transcribed that excerpt.",
+        )
+        .await;
+
+    let order = Uuid::new_v4();
+    police.create(&format!("epistemic/chronology/order-reports/{order}"), json!({
+        "earlier":dm.anchor(),"later":receipt.anchor(),"source":receipt.anchor(),"available_on":RECEIPT_DATE
+    })).await;
+    let comparison = |cutoff| {
+        json!({
+            "left":dm.anchor(),"right":receipt.anchor(),"report_ids":[order],"known_through":cutoff,
+        })
+    };
+    let compare = "epistemic/chronology/compare";
+    let before = police
+        .post(compare, comparison(FRIDAY_REVIEW), StatusCode::OK)
+        .await;
+    assert_eq!(before["order"], "UNDETERMINED");
+    assert_eq!(before["unavailable_report_ids"], json!([order]));
+    let after = police
+        .post(compare, comparison(RECEIPT_DATE), StatusCode::OK)
+        .await;
+    assert_eq!(after["order"], "LEFT_BEFORE_RIGHT");
+    assert_eq!(after["left_before_right"][0]["source"], receipt.anchor());
+
+    let intended_exit = police
+        .node(
+            "FINDING",
+            "Daniel said he was heading to the side exit.",
+            "This is Daniel's stated destination. Jules supplies the separate observation of his crossing.",
+        )
+        .await;
+    let attributed_offer = police
+        .node(
+            "FINDING",
+            "Daniel attributed an offer of a ride to Caleb.",
+            "Daniel's wording supplies an attribution about the offer.",
+        )
+        .await;
+    let intended_exit_route = police
+        .support(intended_exit, &[sent], "Daniel names the exit in the DM.")
+        .await;
+    let offer_route = police
+        .support(attributed_offer, &[sent], "Daniel names Caleb in the DM.")
+        .await;
+    let gap = police
+        .node(
+            "INFORMATION_GAP",
+            "Whether Daniel was picked up, and who and what vehicle were involved.",
+            "The available observations reach only as far as Daniel's crossing.",
+        )
+        .await;
+    let question = police
+        .node(
+            "QUESTION",
+            "Did anyone pick Daniel up at the side exit, and if so, who and in what vehicle?",
+            "The stated plan supplies a specific place to ask about.",
+        )
+        .await;
+    police
+        .create(
+            &format!("epistemic/relations/{}", Uuid::new_v4()),
+            json!({
+                "family":"CONTEXTUAL","kind":"ADDRESSES_GAP","left_object_id":question,
+                "right_object_id":gap,"rationale":"Establish what happened after the crossing."
+            }),
+        )
+        .await;
+
+    let analysis = police.analyze(Some(friday.id)).await;
+    for route in [jules, intended_exit_route, offer_route] {
+        analysis.check_route(route, None);
+    }
+    let excerpt = analysis.received(dm).unwrap();
+    assert_eq!(excerpt["content"], MESSAGE);
+    for (route, finding) in [
+        (intended_exit_route, intended_exit),
+        (offer_route, attributed_offer),
+    ] {
+        let row = case_row(
+            &analysis.support,
+            "routes",
+            "grounding_set_id",
+            route.grounding_set_id,
+        );
+        assert_eq!(row["conclusion_object_id"], json!(finding));
+        assert_eq!(row["grounds"].as_array().unwrap().len(), 1);
+        assert_eq!(row["grounds"][0]["object_id"], json!(sent));
+    }
+    assert_eq!(
+        analysis.support["routes"].as_array().unwrap().len(),
+        friday.support["routes"].as_array().unwrap().len() + 2
+    );
+    assert!(friday.received(dm).is_none());
+    friday.check_route(jules, None);
+    friday.check_archive(police).await;
+    let history = police.get(&format!("{}/analysis-history", dm.path())).await;
+    assert_eq!(history["records"].as_array().unwrap().len(), 1);
+    assert_eq!(history["records"][0]["analysis_id"], json!(analysis.id));
+
+    let before_selection = police.get("epistemic/workbench").await;
+    assert_eq!(before_selection["question_decisions"], json!([]));
+    let assessment = Uuid::new_v4();
+    let relevance = police.create(&format!("epistemic/assessments/{assessment}"), json!({
+        "target":{"kind":"OBJECT","object_id":question},
+        "dimension":"RELEVANCE","result":"RELEVANT","confidence":"HIGH",
+        "criterion":"Potential to clarify what happened after the crossing",
+        "context":"Owen's disappearance inquiry after the new intake",
+        "rationale":"The message identifies a specific departure point and a possible arrangement to check.",
+        "grounds":[{"kind":"OBJECT","object_id":sent}],
+    })).await;
+    let decision = Uuid::new_v4();
+    let selected = police
+        .create(
+            &format!("epistemic/question-decisions/{decision}"),
+            json!({
+                "question_id":question,"considered_question_ids":[question],
+                "assessment_event_ids":[assessment],"disposition":"PURSUE_NEXT",
+                "rationale":"Owen will seek accounts or records of what happened at the side exit."
+            }),
+        )
+        .await["decision"]
+        .clone();
+    assert_eq!(selected["decision_id"], json!(decision));
+    assert_eq!(selected["input"]["disposition"], "PURSUE_NEXT");
+    let workbench = police.get("epistemic/workbench").await;
+    let saved = case_row(&workbench, "question_decisions", "decision_id", decision);
+    assert_eq!(saved["input"]["assessment_event_ids"], json!([assessment]));
+    assert_eq!(saved["recorded_by"], selected["recorded_by"]);
+    assert_eq!(saved["recorded_by"], relevance["assessment"]["recorded_by"]);
+    let inquiry = case_row(
+        &workbench,
+        "question_inquiries",
+        "question_object_id",
+        question,
+    );
+    assert_eq!(inquiry["addressed_gaps"][0]["target_object_id"], json!(gap));
+    assert_eq!(
+        case_row(&workbench, "nodes", "object_id", gap)["kind"],
+        "INFORMATION_GAP"
+    );
+    assert_eq!(workbench["arguments"], before_selection["arguments"]);
+}
+
 #[tokio::test]
-async fn alder_bend_replays_the_four_round_investigation() {
+async fn alder_bend_replays_through_the_first_pickup_lead() {
     let police = police_case().await;
     let mara = police.actor("Mara Ellis").await;
     let truck = police
@@ -1704,6 +1897,7 @@ async fn alder_bend_replays_the_four_round_investigation() {
         )["kind"],
         "INFORMATION_GAP"
     );
+    replay_pickup_message(&police, &police_final, crossing.jules_crossing).await;
 }
 
 #[tokio::test]
