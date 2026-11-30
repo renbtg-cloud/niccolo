@@ -2701,6 +2701,7 @@ async fn analysis_delta(
             "workbench_route_use_changes":delta.workbench_route_use_changes,
             "workbench_route_coverage":delta.workbench_route_coverage,
             "newly_recorded_shared_origin_count":delta.newly_recorded_shared_origin_count,
+            "newly_recorded_shared_origins":delta.newly_recorded_shared_origins,
             "added_contributions":delta.added_contributions.iter().map(|c|json!({
                 "contribution_id":c.id,"author_principal_id":c.author,"kind":c.kind,
                 "text":c.text,"scope":c.scope,"related_evidence_id":c.related_evidence_id,

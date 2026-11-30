@@ -3,7 +3,7 @@
 use crate::epistemic_workbench::GroundingRouteRef;
 use crate::{
     analysis_structure::AnalysisScope,
-    analysis_workbench_support::{self, Basis},
+    analysis_workbench_support::{self, Basis, FrozenSharedOrigin},
     situation_store,
 };
 use serde::Serialize;
@@ -157,6 +157,7 @@ pub struct AnalysisDelta {
     pub workbench_route_use_changes: Vec<RouteUseChange>,
     pub workbench_route_coverage: RouteCoverage,
     pub newly_recorded_shared_origin_count: usize,
+    pub newly_recorded_shared_origins: Vec<FrozenSharedOrigin>,
 }
 
 async fn scoped(
@@ -197,9 +198,9 @@ async fn newly_recorded_origins(
     scope: AnalysisScope,
     current_revision: i64,
     basis: Option<&Basis>,
-) -> Result<usize, sqlx::Error> {
+) -> Result<Vec<FrozenSharedOrigin>, sqlx::Error> {
     let Some(frozen) = basis else {
-        return Ok(0);
+        return Ok(Vec::new());
     };
     let cited: BTreeSet<_> = frozen
         .routes
@@ -208,7 +209,7 @@ async fn newly_recorded_origins(
         .map(|route| (route.argument_id, route.grounding_set_id))
         .collect();
     if cited.len() < 2 {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let current = analysis_workbench_support::capture_basis(
         tx,
@@ -217,14 +218,14 @@ async fn newly_recorded_origins(
         current_revision,
     )
     .await?;
-    Ok(new_shared_origin_count(frozen, current, &cited))
+    Ok(select_new_shared_origins(frozen, current, &cited))
 }
 
-fn new_shared_origin_count(
+fn select_new_shared_origins(
     frozen: &Basis,
     current: Option<Basis>,
     cited: &BTreeSet<(Uuid, Uuid)>,
-) -> usize {
+) -> Vec<FrozenSharedOrigin> {
     let known: BTreeSet<_> = frozen
         .shared_artifact_origins
         .iter()
@@ -245,7 +246,7 @@ fn new_shared_origin_count(
                     .len()
                     >= 2
         })
-        .count()
+        .collect()
 }
 
 pub async fn get(
@@ -360,7 +361,7 @@ pub async fn get(
         }
         Some(_) => RouteCoverage::Complete,
     };
-    let newly_recorded_shared_origin_count = newly_recorded_origins(
+    let newly_recorded_shared_origins = newly_recorded_origins(
         &mut tx,
         AnalysisScope {
             workspace,
@@ -388,6 +389,7 @@ pub async fn get(
         changed_workbench_route_use_count,
         workbench_route_use_changes,
         workbench_route_coverage,
-        newly_recorded_shared_origin_count,
+        newly_recorded_shared_origin_count: newly_recorded_shared_origins.len(),
+        newly_recorded_shared_origins,
     })
 }
