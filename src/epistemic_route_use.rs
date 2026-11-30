@@ -1,6 +1,7 @@
 //! Human decisions about whether to use an authored support route.
 use super::{
-    GroundingRouteRef, WorkbenchError, artifact_dependence, detail_exposure, scoped, valid_text,
+    GroundingRouteRef, WorkbenchError, artifact_dependence, detail_exposure, scoped,
+    situation_visible, valid_text,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -138,6 +139,61 @@ pub async fn get(
         .ok_or(WorkbenchError::Invisible)?;
     tx.commit().await?;
     Ok(decision)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListQuery {
+    pub limit: Option<u16>,
+}
+
+#[derive(Serialize)]
+pub struct DecisionPage {
+    records: Vec<Decision>,
+    next_before: Option<Uuid>,
+}
+
+pub async fn list(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    query: ListQuery,
+) -> Result<DecisionPage, WorkbenchError> {
+    let limit = query.limit.unwrap_or(25);
+    if !(1..=100).contains(&limit) {
+        return Err(WorkbenchError::Invalid);
+    }
+    let mut tx = scoped(pool, workspace, true).await?;
+    if !situation_visible(&mut tx, workspace, situation).await? {
+        return Err(WorkbenchError::Invisible);
+    }
+    let rows: Vec<StoredRouteDecisionRow> = sqlx::query_as(
+        "SELECT event_id, argument_id, grounding_set_id, disposition, rationale, recorded_by,
+                recorded_at::text, basis::text
+         FROM niccolo.epistemic_route_use_decisions
+         WHERE workspace_id=$1 AND situation_id=$2
+         ORDER BY event_no DESC LIMIT $3",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(i64::from(limit) + 1)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut records = rows
+        .into_iter()
+        .map(read_decision)
+        .collect::<Result<Vec<_>, _>>()?;
+    let next_before = if records.len() > usize::from(limit) {
+        records.pop();
+        records.last().map(|decision| decision.event_id)
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok(DecisionPage {
+        records,
+        next_before,
+    })
 }
 
 pub(super) async fn history(
