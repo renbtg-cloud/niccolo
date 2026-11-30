@@ -29,6 +29,7 @@ struct HistoryEntry {
     input_revision: i64,
     frozen_at: String,
     ground_routes: Vec<GroundRoute>,
+    has_published_output: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -37,9 +38,10 @@ struct GroundRoute {
     route: GroundingRouteRef,
     conclusion_object_id: Uuid,
     ground_object_ids: Vec<Uuid>,
+    cited_claim_ids: Vec<Uuid>,
 }
 
-type HistoryRow = (Uuid, i64, String, String);
+type HistoryRow = (Uuid, i64, String, String, bool);
 
 pub async fn list(
     pool: &PgPool,
@@ -71,14 +73,20 @@ pub async fn list(
     }
     let before = archive_cursor(&mut tx, workspace, situation, query.before).await?;
     let mut sql = QueryBuilder::<Postgres>::new(
-        "SELECT s.analysis_id,s.input_revision,s.created_at::text,ground.routes::text
+        "SELECT s.analysis_id,s.input_revision,s.created_at::text,ground.routes::text,o.analysis_id IS NOT NULL
          FROM niccolo.situation_revision_artifact_representations sr
          JOIN niccolo.situation_analysis_snapshots s
            ON (s.workspace_id,s.situation_id,s.input_revision)=(sr.workspace_id,sr.situation_id,sr.revision)
+         LEFT JOIN niccolo.situation_analysis_outputs o
+           ON (o.workspace_id,o.situation_id,o.analysis_id)=(s.workspace_id,s.situation_id,s.analysis_id)
          LEFT JOIN LATERAL (
            SELECT COALESCE(jsonb_agg(jsonb_build_object(
              'argument_id',r.argument_id,'grounding_set_id',r.grounding_set_id,
-             'conclusion_object_id',r.conclusion_object_id,'ground_object_ids',members.object_ids
+             'conclusion_object_id',r.conclusion_object_id,'ground_object_ids',members.object_ids,
+             'cited_claim_ids',ARRAY(SELECT DISTINCT link.claim_id
+               FROM jsonb_to_recordset(o.workbench_support_links) AS link(claim_id uuid,argument_id uuid,grounding_set_id uuid)
+               WHERE (link.argument_id,link.grounding_set_id)=(r.argument_id,r.grounding_set_id)
+               ORDER BY link.claim_id)
            ) ORDER BY r.argument_id,r.grounding_set_id),'[]'::jsonb) AS routes
            FROM jsonb_to_recordset(s.workbench_support_basis->'routes') AS r(
              argument_id uuid,grounding_set_id uuid,conclusion_object_id uuid,grounds jsonb)
@@ -121,15 +129,18 @@ pub async fn list(
     tx.commit().await?;
     let records = rows
         .into_iter()
-        .map(|(analysis_id, input_revision, frozen_at, grounds)| {
-            Ok::<_, sqlx::Error>(HistoryEntry {
-                analysis_id,
-                input_revision,
-                frozen_at,
-                ground_routes: serde_json::from_str(&grounds)
-                    .map_err(|e| sqlx::Error::Decode(e.into()))?,
-            })
-        })
+        .map(
+            |(analysis_id, input_revision, frozen_at, grounds, has_published_output)| {
+                Ok::<_, sqlx::Error>(HistoryEntry {
+                    analysis_id,
+                    input_revision,
+                    frozen_at,
+                    has_published_output,
+                    ground_routes: serde_json::from_str(&grounds)
+                        .map_err(|e| sqlx::Error::Decode(e.into()))?,
+                })
+            },
+        )
         .collect::<Result<Vec<_>, _>>()?;
     Ok(HistoryPage {
         artifact_id,
