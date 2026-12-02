@@ -484,6 +484,7 @@ async fn audit_case(police: &Case) -> Case {
 struct Audit {
     case: Case,
     baseline: Analysis,
+    invoice: Uuid,
     initial_sighting: Uuid,
     initial_reading: Uuid,
     old_sighting_route: GroundingRouteRef,
@@ -623,6 +624,7 @@ async fn open_audit(police: &Case, police_note: Passage) -> Audit {
     Audit {
         case: audit,
         baseline,
+        invoice,
         initial_sighting,
         initial_reading,
         old_sighting_route,
@@ -2365,10 +2367,12 @@ async fn alder_bend_replays_the_disappearance_and_renewal_review() {
     let group = replay_pickup_group(&police, &dm_analysis, pickup_gap).await;
     let exchange = replay_pickup_request(&police, &group, pickup_gap).await;
     let pickup_review = close_pickup_review(&police, &exchange, pickup_gap).await;
-    later::replay_renewal_summary(&audit, &audited_keys, &police, &pickup_review).await;
+    let renewal =
+        later::replay_renewal_summary(&audit, &audited_keys, &police, &pickup_review).await;
     let camera_review = later::replay_parking_camera(&police, &pickup_review).await;
     let eligible = later::replay_excluded_tip(&police, &camera_review).await;
-    later::replay_driver_and_welfare_check(&police, &eligible).await;
+    let welfare = later::replay_driver_and_welfare_check(&police, &eligible).await;
+    later::replay_quarry_completion(&audit, &renewal, &police, &welfare).await;
 }
 
 #[tokio::test]

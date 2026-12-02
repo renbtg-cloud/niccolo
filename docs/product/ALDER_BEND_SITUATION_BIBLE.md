@@ -481,6 +481,16 @@ Owen encontra Daniel pessoalmente e confirma sua identidade e seu bem-estar naqu
 
 O replay verifica o apoio separado para os dois relatos do embarque, a declaração de Daniel sobre sua saída e a verificação presencial de Owen. O corte anterior mantém apenas o relato de Marta e os respectivos limites.
 
+## Fase 8 — a entrada na pedreira
+
+O arquivo da pedreira entrega a Ruth a linha de 17 de novembro em que o porteiro registrou a chegada do guincho 07, às 20h24, para a ordem Q-41. A ordem pedia a remoção de um carrinho de bomba avariado. A nova análise pode citar o que o livro registra sobre a chegada. Para sustentar a entrega do carrinho, Ruth ainda busca o registro de quem o recebeu.
+
+## Fase 9 — o aceite de quem recebeu
+
+O registro de ordens do condado vincula a linha da fatura da Vale à Q-41. A via assinada e guardada no pátio de destino registra o recebimento do carrinho da pedreira às 20h52. Juntas, as duas peças sustentam que a remoção cobrada foi realizada.
+
+A fatura imprime 20h00 na linha de conclusão. O aceite é um registro distinto e a interpretação dessa divergência continua em aberto. A identidade do motorista do guincho, seu uso efetivo por Caleb e a exclusividade das chaves tampouco são determinados pelo aceite. O replay preserva as suspensões anteriores sobre a aparente incompatibilidade das 20h00 e a alegada exclusividade.
+
 ## Material para ampliar o cenário
 
 Amplie o dossiê quando um novo registro criar uma condição de teste relevante. As 30 a 40 peças são uma estimativa, sem valor de meta. As primeiras seriam a nota da central, o depoimento original de Mae, a matéria e sua foto de arquivo, as primeiras mensagens da turma, as entrevistas de Leon e Mara, as duas entrevistas de Jules, as duas versões da declaração de Claire, o extrato de cobrança, o histórico da ordem, o depoimento de Eli, a declaração de Frank sobre as chaves, as versões de Nina, o registro da posição do carro de Sam e a decisão de Owen em suas duas versões. O anexo sobre a cheia pode juntar a matéria daquela época, a agenda de Ruth e as lembranças distintas de Mae e Theo.

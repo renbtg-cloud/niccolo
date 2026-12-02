@@ -314,3 +314,91 @@ pub(super) async fn replay_driver_and_welfare_check(police: &Case, prior: &Analy
     driver_review.check_archive(police).await;
     analysis
 }
+
+pub(super) async fn replay_quarry_completion(
+    audit: &Audit,
+    renewal: &Analysis,
+    police: &Case,
+    welfare: &Analysis,
+) -> Analysis {
+    let case = &audit.case;
+    let arrival = case
+        .node(
+            "PROPOSITION",
+            "The quarry gate book logs unit 07 arriving for work order Q-41.",
+            "Ruth receives the dated entry from the quarry records office.",
+        )
+        .await;
+    case.source(arrival, "Quarry gate book, November 17", "Quarry records office",
+        "November 17, 20:24. Vale unit 07 signed in. Job Q-41, collect disabled pump cart from the quarry.").await;
+    let recorded_arrival = case
+        .node(
+            "FINDING",
+            "The gate book records an arrival for the quarry removal.",
+            "The scope of the book entry is sign-in.",
+        )
+        .await;
+    let arrival_route = case
+        .support(
+            recorded_arrival,
+            &[arrival],
+            "Cite the arrival entry as a gate record.",
+        )
+        .await;
+    let gate_review = case.analyze(Some(renewal.id)).await;
+    gate_review.check_added_routes(renewal, &[arrival_route]);
+
+    let mapping = case
+        .node(
+            "PROPOSITION",
+            "The county order register links the quarry invoice line to work order Q-41.",
+            "Ruth matches the contractor, date, site and line in the register.",
+        )
+        .await;
+    case.source(mapping, "County work order register", "County contract office",
+        "Q-41 is the Vale removal of the disabled pump cart at the quarry on November 17. This order corresponds to the Vale invoice line marked quarry, unit 07.").await;
+    let accepted = case.node("PROPOSITION", "The separate receiving yard signed for the disabled pump cart from the quarry under Q-41.",
+        "The custodian supplied the receiving copy kept at the yard, separate from the contractor's paperwork.").await;
+    let receipt = case.source(accepted, "Signed copy retained at the receiving yard", "Receiving yard custodian",
+        "November 17, 20:52. Received the disabled pump cart from the quarry, Q-41. Cart placed in service cage. Signed by the yard receiver.").await;
+    let completed = case.node("FINDING", "The removal corresponding to the billed quarry work order was performed.",
+        "The county order identifies the billed service and the receiving record documents delivery for that order.").await;
+    let delivery = case
+        .support(
+            completed,
+            &[mapping, accepted],
+            "Reconcile the work order with the yard's own receiving record.",
+        )
+        .await;
+    let discrepancy = case.node("FINDING", "The yard acceptance is recorded at a different time from the invoice line.",
+        "The invoice says 20:00 and the receiving record says 20:52. The relationship between the clock fields requires review.").await;
+    let timing = case
+        .support(
+            discrepancy,
+            &[audit.invoice, accepted],
+            "Preserve the two recorded times and the context of each field.",
+        )
+        .await;
+    let analysis = case.analyze(Some(gate_review.id)).await;
+    analysis.check_added_routes(&gate_review, &[delivery, timing]);
+    analysis.check_route(audit.billed_route, None);
+    for route in [
+        audit.old_sighting_route,
+        audit.call_route,
+        audit.exclusive_route,
+    ] {
+        let row = case_row(
+            &analysis.support,
+            "routes",
+            "grounding_set_id",
+            route.grounding_set_id,
+        );
+        assert!(row["suspended_by_decision_id"].is_string());
+    }
+    assert!(gate_review.received(receipt).is_none());
+    assert!(analysis.received(receipt).is_some());
+    gate_review.check_archive(case).await;
+    police.expect_missing(&receipt.path()).await;
+    welfare.check_archive(police).await;
+    analysis
+}
