@@ -491,6 +491,17 @@ O registro de ordens do condado vincula a linha da fatura da Vale à Q-41. A via
 
 A fatura imprime 20h00 na linha de conclusão. O aceite é um registro distinto e a interpretação dessa divergência continua em aberto. A identidade do motorista do guincho, seu uso efetivo por Caleb e a exclusividade das chaves tampouco são determinados pelo aceite. O replay preserva as suspensões anteriores sobre a aparente incompatibilidade das 20h00 e a alegada exclusividade.
 
+## Fase 10 — decisões de encerramento
+
+A secretaria de contratos circula uma correção. O pacote passa a distinguir a posição de Ruth no e-mail original da evidência de entrega que chegou depois. A versão anterior permanece disponível no corte em que foi recebida.
+
+| Responsável | Decisão registrada | O que faria rever a decisão |
+| --- | --- | --- |
+| Owen | Encerra a busca pelo paradeiro de Daniel após o contato presencial. Limita eventual comunicado ao fato de que Daniel foi localizado e estava bem naquele momento. | Informação nova e confiável que contradiga a verificação ou indique coação ou perigo. |
+| Ruth | Encerra a questão da realização da remoção Q-41. Encaminha separadamente a divergência de horário e as dúvidas sobre motorista e equipamento. | Correção autenticada da ordem vinculada à cobrança ou do registro de recebimento. |
+
+O [replay de aceitação](../../tests/support/alder_bend_acceptance.rs) percorre as dez fases pela API com PostgreSQL e um modelo de teste determinístico. Verifica o que entrou em cada análise congelada, o apoio das conclusões e a escolha separada de cada responsável. O voto de renovação e a autoria da alteração no primeiro resumo ficam fora do desfecho do caso.
+
 ## Material para ampliar o cenário
 
 Amplie o dossiê quando um novo registro criar uma condição de teste relevante. As 30 a 40 peças são uma estimativa, sem valor de meta. As primeiras seriam a nota da central, o depoimento original de Mae, a matéria e sua foto de arquivo, as primeiras mensagens da turma, as entrevistas de Leon e Mara, as duas entrevistas de Jules, as duas versões da declaração de Claire, o extrato de cobrança, o histórico da ordem, o depoimento de Eli, a declaração de Frank sobre as chaves, as versões de Nina, o registro da posição do carro de Sam e a decisão de Owen em suas duas versões. O anexo sobre a cheia pode juntar a matéria daquela época, a agenda de Ruth e as lembranças distintas de Mae e Theo.
@@ -510,7 +521,7 @@ O Niccolò pode mostrar de onde saiu cada alegação, quais conclusões dependem
 ### Separação para autoria e investigação
 
 - **O que aconteceu na versão dos autores:** Claire viu o guincho mais tarde e omitiu de onde olhava. Leon não viu o motorista. Nina mentiu sobre sua posição. Frank mentiu sobre o acesso às chaves. Jules observou a travessia.
-- **O que a história mantém em aberto:** a intenção de Mara, a identidade do motorista, o que aconteceu com Daniel, se Caleb usou o guincho e se a remoção faturada ocorreu.
+- **O que permanece em aberto ao fim das dez fases:** a intenção de Mara, o motivo do recorte apresentado por Caleb, a autoria da alteração no pacote original, a divergência de horário na fatura, a identidade do motorista do guincho e se Caleb usou esse veículo.
 - **O que pode virar teste:** rastrear uma identificação repetida até sua origem, mudar o peso de uma fonte inteira e depois restabelecer apenas uma alegação, preservar a travessia pelo relato independente de Jules e observar como a mesma correção altera os dois casos em momentos distintos. Os materiais entregues ao investigador ou ao modelo carregam apenas o que cada rodada revelou.
 
 ### Revisão das ligações entre materiais

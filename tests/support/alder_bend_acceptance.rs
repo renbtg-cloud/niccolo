@@ -2372,7 +2372,8 @@ async fn alder_bend_replays_the_disappearance_and_renewal_review() {
     let camera_review = later::replay_parking_camera(&police, &pickup_review).await;
     let eligible = later::replay_excluded_tip(&police, &camera_review).await;
     let welfare = later::replay_driver_and_welfare_check(&police, &eligible).await;
-    later::replay_quarry_completion(&audit, &renewal, &police, &welfare).await;
+    let quarry = later::replay_quarry_completion(&audit, &renewal, &police, &welfare).await;
+    later::replay_final_decisions(&police, &welfare, &audit.case, &quarry).await;
 }
 
 #[tokio::test]

@@ -402,3 +402,106 @@ pub(super) async fn replay_quarry_completion(
     welfare.check_archive(police).await;
     analysis
 }
+
+pub(super) async fn replay_final_decisions(
+    police: &Case,
+    welfare: &Analysis,
+    audit: &Case,
+    quarry: &Analysis,
+) {
+    let correction = audit.node("PROPOSITION", "The contract office circulated a correction to the renewal summary.",
+        "The signed correction distinguishes Ruth's original position from the later Q-41 findings.").await;
+    let notice = audit.source(correction, "Circulated correction to the renewal packet", "County contract office",
+        "Ruth asked that the renewal stay on the agenda and withheld a recommendation at the time. Q-41 was later matched to a receiving record. Refer the invoice time field for clarification.").await;
+    let updated = audit.node("FINDING", "The contract office corrected the account of Ruth's recommendation.",
+        "The correction records what the office told members and the separate later evidence of delivery.").await;
+    let corrected = audit
+        .support(
+            updated,
+            &[correction],
+            "Cite the correction as a later institutional action.",
+        )
+        .await;
+    let corrected_packet = audit.analyze(Some(quarry.id)).await;
+    corrected_packet.check_added_routes(quarry, &[corrected]);
+    assert!(quarry.received(notice).is_none());
+    assert!(corrected_packet.received(notice).is_some());
+    police.expect_missing(&notice.path()).await;
+
+    record_closure(police, welfare, Closure {
+        subject: "Daniel's whereabouts review",
+        question: "Can Owen close the missing-person review after direct contact?",
+        selection: "Close the whereabouts review and limit any status update to located and safe as of contact.",
+        basis: "Owen verified Daniel's identity and welfare in person. Daniel consented to a limited status update.",
+        unknowns: "Daniel's unrelated private circumstances and the identity of the tow truck driver.",
+        reopen: "Credible new information contradicting the welfare check or indicating coercion or danger.",
+    }).await;
+    record_closure(audit, &corrected_packet, Closure {
+        subject: "Whether the Q-41 removal occurred",
+        question: "Can Ruth close the review of whether the billed service occurred?",
+        selection: "Close the occurrence question and keep the invoice time and equipment use on separate follow-up.",
+        basis: "The county work order matches the charge to the signed yard acceptance. Members also received the correction.",
+        unknowns: "The reason for the time discrepancy, the actual driver and the equipment used for each part of the job.",
+        reopen: "An authenticated correction to the matched work order or the receiving record.",
+    }).await;
+    welfare.check_archive(police).await;
+    quarry.check_archive(audit).await;
+    corrected_packet.check_archive(audit).await;
+}
+
+struct Closure {
+    subject: &'static str,
+    question: &'static str,
+    selection: &'static str,
+    basis: &'static str,
+    unknowns: &'static str,
+    reopen: &'static str,
+}
+
+async fn record_closure(case: &Case, analysis: &Analysis, closure: Closure) {
+    let decision = Uuid::new_v4();
+    let option = Uuid::new_v4();
+    let root = format!("analysis-snapshots/{}/decision-points", analysis.id);
+    let path = format!("{root}/{decision}");
+    case.create(
+        &path,
+        json!({"question":closure.question,"context_note":closure.basis}),
+    )
+    .await;
+    case.create(
+        &format!("{path}/options/{option}"),
+        json!({"ordinal":1,"text":closure.selection}),
+    )
+    .await;
+    let readiness = case.create(&format!("{path}/readiness/{}", Uuid::new_v4()), json!({
+        "subject_label":closure.subject,"readiness":"READY","rationale":closure.basis,
+        "unresolved_unknowns":closure.unknowns,
+        "reversal_conditions":[{"condition_id":Uuid::new_v4(),"condition_text":closure.reopen,"impact":"MAY_REVERSE"}]
+    })).await;
+    assert_eq!(readiness["readiness"], "READY");
+    assert_eq!(readiness["human_owns_decision"], true);
+    assert_eq!(
+        readiness["reversal_conditions"][0]["condition_text"],
+        closure.reopen
+    );
+    let before = case.get(&root).await;
+    let before = case_row(&before, "decisions", "decision_id", decision);
+    assert_eq!(before["current_state"], "OPEN");
+    assert!(before["selected_option_id"].is_null());
+    let event = Uuid::new_v4();
+    let saved = case
+        .create(
+            &format!("{path}/selections/{event}"),
+            json!({
+                "kind":"SELECTED","option_id":option,"note":closure.basis
+            }),
+        )
+        .await;
+    assert_eq!(saved["event_id"], json!(event));
+    assert_eq!(saved["selection_means_executed"], false);
+    let package = case.get(&root).await;
+    let selected = case_row(&package, "decisions", "decision_id", decision);
+    assert_eq!(selected["selected_option_id"], json!(option));
+    assert_eq!(selected["current_state"], "SELECTED");
+    assert_eq!(package["package_executes_actions"], false);
+}
