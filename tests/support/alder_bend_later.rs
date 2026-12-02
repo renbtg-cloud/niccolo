@@ -237,3 +237,80 @@ pub(super) async fn replay_excluded_tip(police: &Case, camera: &Analysis) -> Ana
     triage.check_archive(police).await;
     analysis
 }
+
+pub(super) async fn replay_driver_and_welfare_check(police: &Case, prior: &Analysis) -> Analysis {
+    let driver = police.node("PROPOSITION", "Marta says she drove Daniel away from the outer gate in her own dark station wagon.",
+        "Marta responds directly to a request for witnesses who stopped by the outer gate. Owen interviews her separately.").await;
+    police.source(driver, "Marta's voluntary interview", "Marta Solis",
+        "I stopped in my own dark station wagon after the desk shut. Daniel asked me for a lift and got into the back. He asked for time to make contact himself.").await;
+    let account = police
+        .node(
+            "FINDING",
+            "Marta reported picking Daniel up in her station wagon.",
+            "Her account gives a named witness to a possible explanation of the observed boarding.",
+        )
+        .await;
+    let driver_route = police
+        .support(account, &[driver], "Attribute the pickup account to Marta.")
+        .await;
+    let driver_review = police.analyze(Some(prior.id)).await;
+    driver_review.check_added_routes(prior, &[driver_route]);
+
+    let statement = police.node("PROPOSITION", "Daniel tells Owen he asked Marta for a lift and left voluntarily in her car.",
+        "Daniel describes the departure during a separate conversation, without hearing Marta's statement first.").await;
+    let daniel = police.source(statement, "Daniel's limited interview about the departure", "Daniel Price",
+        "I asked Marta for the ride at the outer gate and took the back seat in her wagon. I left by choice. You may tell them I have been located and am safe.").await;
+    let check = police.node("PROPOSITION", "Owen met Daniel in person and confirmed his identity and welfare at the time of the meeting.",
+        "The retained record is limited to the fact of contact and the welfare check.").await;
+    let welfare = police.source(check, "Owen's limited welfare check record", "Owen Pike",
+        "Met Daniel and confirmed his identity. He is safe as of this contact. He permitted a status update. Location and unrelated details are outside the retained account.").await;
+    let ride = police
+        .node(
+            "FINDING",
+            "Marta and Daniel both describe her picking him up at the outer gate.",
+            "Separate accounts by both participants agree on the driver, vehicle and boarding.",
+        )
+        .await;
+    let current = police
+        .node(
+            "FINDING",
+            "Owen confirmed contact with Daniel and his welfare at the meeting.",
+            "This finding is limited to the in-person contact.",
+        )
+        .await;
+    let choice = police
+        .node(
+            "FINDING",
+            "Daniel said that he left by choice.",
+            "Daniel states his own decision to leave in the limited interview.",
+        )
+        .await;
+    let corroboration = police
+        .support(
+            ride,
+            &[driver, statement],
+            "Use the two participant accounts collected individually.",
+        )
+        .await;
+    let verified_contact = police
+        .support(current, &[check], "Use Owen's first-hand welfare check.")
+        .await;
+    let stated_choice = police
+        .support(
+            choice,
+            &[statement],
+            "Use Daniel's account of his own decision.",
+        )
+        .await;
+    let analysis = police.analyze(Some(driver_review.id)).await;
+    analysis.check_added_routes(
+        &driver_review,
+        &[corroboration, verified_contact, stated_choice],
+    );
+    assert!(driver_review.received(daniel).is_none());
+    assert!(driver_review.received(welfare).is_none());
+    assert!(analysis.received(daniel).is_some());
+    assert!(analysis.received(welfare).is_some());
+    driver_review.check_archive(police).await;
+    analysis
+}

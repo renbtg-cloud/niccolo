@@ -36,6 +36,7 @@ As idades são aproximadas e se referem ao presente da história. Situação con
 | **Eli Boone** | 24 | Estudante de enfermagem e auxiliar de balcão da Vale | Faz trilhas nos fins de semana. Abre o balcão nas manhãs de quarta. | Solteiro, vive com a companheira. A relação fica fora dos dois casos neste rascunho. |
 | **Caleb Ward** | 34 | Mecânico agrícola e ex-funcionário da Vale | Corre em provas de arrancada amadora e às vezes pede um guincho emprestado. | Casado. Manteve uma relação cordial com Frank depois de sair da empresa. |
 | **Inez Vidal** | 46 | Encarregada do estacionamento da faculdade | Fecha o balcão e confere o livro de ocorrências no fim do turno. Reconhece alguns frequentadores habituais. | Divorciada. Conhece Sam das noites de ensaio. |
+| **Marta Solis** | 41 | Contadora | Acompanha o coral comunitário ao piano e vai aos ensaios na própria perua. | Casada. Conhece Daniel do coral. |
 
 ## Rodada 1 — o desaparecimento
 
@@ -467,6 +468,18 @@ A sequência dentro do trecho basta para colocar o embarque depois do fechamento
 Um comunicado sem assinatura diz que uma exportação do cadastro de veículos vincula a perua à frota da Vale. Owen registra a existência da pista para triagem. O arquivo do cadastro fica fora do material do caso. O responsável pela revisão confirma que a exportação excedia o escopo da entrega da faculdade e decide retirar da base de investigação a identificação derivada dela.
 
 O replay preserva a triagem anterior, a avaliação atribuída sobre a autorização e a suspensão registrada por Owen. A análise seguinte conserva a descrição da câmera e cessa o uso da pista de identificação. A decisão se refere ao uso desse material neste inquérito ficcional.
+
+## Fase 6 — o relato da motorista
+
+Owen pede que se apresentem pessoas que pararam junto ao portão. Marta Solis responde diretamente ao apelo e diz que estava na própria perua escura. Segundo ela, Daniel pediu carona no portão e entrou no banco traseiro depois que o balcão fechou. Ele pediu tempo para entrar em contato por conta própria.
+
+O relato situa uma possível motorista e um possível passageiro para o embarque observado. No corte dessa entrevista, a câmera conserva seu alcance e o depoimento de Marta é a fonte da identificação que ela oferece.
+
+## Fase 7 — o contato com Daniel
+
+Owen encontra Daniel pessoalmente e confirma sua identidade e seu bem-estar naquele momento. Sem ouvir antes a versão de Marta, Daniel relata que pediu a carona no portão, entrou no banco traseiro da perua dela e saiu por escolha própria. Ele autoriza informar que foi localizado e está bem. O local do encontro e assuntos alheios ficam fora do registro usado no replay.
+
+O replay verifica o apoio separado para os dois relatos do embarque, a declaração de Daniel sobre sua saída e a verificação presencial de Owen. O corte anterior mantém apenas o relato de Marta e os respectivos limites.
 
 ## Material para ampliar o cenário
 
