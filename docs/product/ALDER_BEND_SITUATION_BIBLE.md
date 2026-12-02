@@ -417,9 +417,9 @@ Uma semana depois, Owen amplia o apelo público para pedir informações sobre c
 
 Owen registra quem mostrou a mensagem, qual trecho ele viu, quando Daniel a enviou e quando ela chegou à investigação. A mensagem acrescenta o destino imediato que Daniel anunciou e a oferta que ele atribuiu a Caleb. Owen decide retomar a linha da carona para descobrir se alguém foi buscar Daniel, quem e em qual veículo.
 
-### Segunda rodada planejada — o recorte e a conversa do grupo
+### Segunda rodada — o recorte e a conversa do grupo
 
-Caleb mostra a Owen uma captura de um grupo de caronas. A mensagem visível diz «Não vou conseguir ir.» Mais tarde, outro integrante mostra o trecho mais amplo da mesma conversa. Na linha seguinte, Caleb escreveu «Pedi a outra pessoa para buscar o Daniel.»
+Caleb mostra voluntariamente a Owen uma captura de um grupo de caronas. A mensagem visível diz «Não vou conseguir ir.» Mais tarde, outro integrante mostra voluntariamente, no próprio celular, o trecho mais amplo da mesma conversa. Na linha seguinte, Caleb escreveu «Pedi a outra pessoa para buscar o Daniel.» Owen transcreve o que cada pessoa lhe mostrou e registra a origem e o alcance de cada trecho.
 
 Na versão dos autores, Caleb escolheu o recorte deliberadamente. Owen pode confrontar as duas versões e identificar a linha omitida. O motivo do recorte continua sujeito a investigação. A conversa estabelece que Caleb disse ter pedido a outra pessoa que fosse. Owen ainda precisa apurar a quem ele pediu, se essa pessoa aceitou e se chegou a encontrar Daniel.
 
@@ -427,8 +427,10 @@ Na versão dos autores, Caleb escolheu o recorte deliberadamente. Owen pode conf
 | --- | --- |
 | Sexta-feira | A análise congelada inclui o relato de Jules sobre a travessia. A DM ainda está fora do material disponível a Owen. |
 | Recebimento da mensagem | A transcrição parcial tem origem atribuída. O envio e o recebimento posterior ficam distinguíveis. A análise conserva a travessia e inclui a intenção declarada de Daniel e a oferta que ele atribuiu a Caleb. Owen registra a decisão de investigar a carona. A realização da carona, a identidade de quem foi à saída e o veículo continuam em aberto. |
-| Captura apresentada por Caleb (planejado) | A captura entra como recorte atribuído, com o alcance observado. A linha sobre o pedido a outra pessoa só entra na investigação quando o integrante do grupo mostra o contexto. |
-| Trecho mais amplo (planejado) | As duas representações remetem à mesma conversa e preservam suas origens de coleta. A leitura da participação de Caleb ganha um elemento novo. A identidade de quem foi à saída e a realização da carona continuam em aberto. As análises anteriores continuam recuperáveis. |
+| Captura apresentada por Caleb | A transcrição parcial sustenta que Caleb escreveu que não podia ir. A análise congelada inclui somente a linha visível da conversa do grupo. |
+| Trecho mais amplo | Owen atribui as duas versões à mesma conversa. O Workbench sinaliza que os dois trechos repetem a mesma fala sobre Caleb não poder ir. A segunda linha sustenta que Caleb disse ter pedido a outra pessoa e permite a Owen registrar a omissão no recorte. O motivo do recorte, a realização da carona, quem teria ido buscar Daniel e o veículo continuam em aberto. |
+
+O replay contínuo recupera as análises anteriores e verifica que a segunda linha e o vínculo entre as duas transcrições entram apenas na análise do trecho mais amplo.
 
 O replay usa trechos fornecidos pelo investigador. A linha da auditoria avança quando Ruth vê como o pacote de renovação resumiu seu e-mail. Uma eventual controvérsia sobre a obtenção de outra peça depende dos fatos que surgirem.
 

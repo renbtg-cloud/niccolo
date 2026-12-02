@@ -196,21 +196,10 @@ impl Case {
         attributed_to: &str,
         excerpt: &str,
     ) -> Passage {
-        let passage = Passage {
+        self.record_passage(
             object,
-            artifact: Uuid::new_v4(),
-            representation: Uuid::new_v4(),
-        };
-        self.create(
-            &format!("artifacts/{}", passage.artifact),
-            json!({"artifact_type":"MANUAL_RECORD","label":label}),
-        )
-        .await;
-        self.create(
-            &format!(
-                "artifacts/{}/representations/{}",
-                passage.artifact, passage.representation
-            ),
+            "MANUAL_RECORD",
+            label,
             json!({
                 "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"THIRD_PARTY_HUMAN",
                 "producer_label":attributed_to,"scope_locator":"Supplied passage","content":excerpt,
@@ -218,7 +207,27 @@ impl Case {
                 "epistemic_qualification":"Attributed material supplied by the investigator"
             }),
         )
+        .await
+    }
+
+    async fn record_passage(
+        &self,
+        object: Uuid,
+        artifact_type: &str,
+        label: &str,
+        representation: Value,
+    ) -> Passage {
+        let passage = Passage {
+            object,
+            artifact: Uuid::new_v4(),
+            representation: Uuid::new_v4(),
+        };
+        self.create(
+            &format!("artifacts/{}", passage.artifact),
+            json!({"artifact_type":artifact_type,"label":label}),
+        )
         .await;
+        self.create(&passage.path(), representation).await;
         self.attach(object, passage.representation).await;
         passage
     }
@@ -1342,7 +1351,11 @@ async fn record_friday_review(audit: &Case, analysis: Uuid) {
     assert_eq!(item["selection_means_system_recommendation"], false);
 }
 
-async fn replay_pickup_message(police: &Case, friday: &Analysis, jules: GroundingRouteRef) {
+async fn replay_pickup_message(
+    police: &Case,
+    friday: &Analysis,
+    jules: GroundingRouteRef,
+) -> (Analysis, Uuid) {
     const FRIDAY_REVIEW: &str = "2026-11-20";
     const RECEIPT_DATE: &str = "2026-11-27";
     const MESSAGE: &str = "Caleb said he could give me a lift. I'm heading to the side exit.";
@@ -1355,20 +1368,11 @@ async fn replay_pickup_message(police: &Case, friday: &Analysis, jules: Groundin
             "Owen records the date displayed alongside the message.",
         )
         .await;
-    let dm = Passage {
-        object: sent,
-        artifact: Uuid::new_v4(),
-        representation: Uuid::new_v4(),
-    };
-    police
-        .create(
-            &format!("artifacts/{}", dm.artifact),
-            json!({"artifact_type":"CHAT_THREAD","label":"Daniel's direct message to recipient DM-01"}),
-        )
-        .await;
-    police
-        .create(
-            &dm.path(),
+    let dm = police
+        .record_passage(
+            sent,
+            "CHAT_THREAD",
+            "Daniel's direct message to recipient DM-01",
             json!({
                 "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"USER",
                 "producer_label":"Owen Pike","production_method":METHOD,
@@ -1378,7 +1382,6 @@ async fn replay_pickup_message(police: &Case, friday: &Analysis, jules: Groundin
             }),
         )
         .await;
-    police.attach(sent, dm.representation).await;
     let received = police
         .node(
             "PROPOSITION",
@@ -1533,10 +1536,252 @@ async fn replay_pickup_message(police: &Case, friday: &Analysis, jules: Groundin
         "INFORMATION_GAP"
     );
     assert_eq!(workbench["arguments"], before_selection["arguments"]);
+    (analysis, gap)
+}
+
+async fn replay_pickup_group(police: &Case, dm_analysis: &Analysis, pickup_gap: Uuid) {
+    const CROP_DATE: &str = "2026-11-30";
+    const DISCLOSURE_DATE: &str = "2026-12-01";
+    const DECLINE: &str = "Caleb: I can't make it.";
+    const REQUEST: &str = "Caleb: I asked someone else to pick Daniel up.";
+    let expanded_text = format!("{DECLINE}\n{REQUEST}");
+    let caleb = police.actor("Caleb").await;
+    let owen = police.actor("Owen Pike").await;
+
+    let crop_report = police
+        .node(
+            "PROPOSITION",
+            "Caleb showed Owen a cropped screenshot from the rides group.",
+            "The screenshot displays one line attributed to Caleb.",
+        )
+        .await;
+    let crop = police
+        .record_passage(
+            crop_report,
+            "SCREENSHOT",
+            "Rides group screenshot shown by Caleb",
+            json!({
+                "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"USER",
+                "producer_label":"Owen Pike","content":DECLINE,"completeness_status":"PARTIAL",
+                "production_method":"Owen transcribed the cropped screenshot Caleb voluntarily showed him.",
+                "scope_locator":"One visible line by Caleb in the rides group",
+                "limitations":"The adjacent messages were outside the displayed crop."
+            }),
+        )
+        .await;
+    let decline = police
+        .node(
+            "FINDING",
+            "In the rides group, Caleb wrote that he could not make it.",
+            "The excerpt supports the attributed statement about his own availability.",
+        )
+        .await;
+    let cropped_decline = police
+        .support(
+            decline,
+            &[crop_report],
+            "Owen transcribed the visible line.",
+        )
+        .await;
+    let crop_analysis = police.analyze(Some(dm_analysis.id)).await;
+    assert!(dm_analysis.received(crop).is_none());
+    assert_eq!(crop_analysis.received(crop).unwrap()["content"], DECLINE);
+    crop_analysis.check_route(cropped_decline, None);
+    assert_eq!(
+        crop_analysis.support["routes"].as_array().unwrap().len(),
+        dm_analysis.support["routes"].as_array().unwrap().len() + 1
+    );
+
+    let group_report = police
+        .node(
+            "PROPOSITION",
+            "A rides group member showed Owen two adjacent lines by Caleb in the group.",
+            "Member RG-01 showed the passage from their own copy of the conversation.",
+        )
+        .await;
+    let expanded = police
+        .record_passage(
+            group_report,
+            "CHAT_THREAD",
+            "Rides group passage shown by member RG-01",
+            json!({
+                "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"USER",
+                "producer_label":"Owen Pike","content":expanded_text,"completeness_status":"PARTIAL",
+                "production_method":"Owen transcribed the lines member RG-01 voluntarily showed from their own phone.",
+                "scope_locator":"The matching line by Caleb and his immediately following line in the rides group",
+                "limitations":"The member showed only this portion of the thread."
+            }),
+        )
+        .await;
+    let relation_id = Uuid::new_v4();
+    let relation_path = format!("artifact-relationships/{relation_id}");
+    let relationship = police
+        .create(
+            &relation_path,
+            json!({
+                "subject_artifact_id":crop.artifact,"subject_representation_id":crop.representation,
+                "object_artifact_id":expanded.artifact,"object_representation_id":expanded.representation,
+                "relationship_type":"CLAIMED_TO_BE_DERIVED_FROM","available_on":DISCLOSURE_DATE,
+                "qualification":"Owen matched the group, author and visible line. The two acquisitions show the same original group statement."
+            }),
+        )
+        .await;
+    assert_eq!(relationship["relationship_is_verified"], false);
+    police
+        .expect_missing(&format!("{relation_path}?known_through={CROP_DATE}"))
+        .await;
+
+    let expanded_decline = police
+        .support(
+            decline,
+            &[group_report],
+            "The wider passage repeats Caleb's first line.",
+        )
+        .await;
+    let attributed_request = police
+        .node(
+            "FINDING",
+            "Caleb wrote that he asked someone else to pick Daniel up.",
+            "This is Caleb's account of a request.",
+        )
+        .await;
+    let request_route = police
+        .support(
+            attributed_request,
+            &[group_report],
+            "The next line attributes the request to Caleb.",
+        )
+        .await;
+    let omission = police
+        .node(
+            "FINDING",
+            "The crop leaves out Caleb's next line about asking someone else.",
+            "Owen compared the matching first line and the next line shown by RG-01.",
+        )
+        .await;
+    let omission_route = police
+        .support(
+            omission,
+            &[crop_report, group_report],
+            "Compare the scope and text of the two passages.",
+        )
+        .await;
+    let omission_event = Uuid::new_v4();
+    police
+        .create(
+            &format!("epistemic/actor-states/{omission_event}"),
+            json!({
+                "subject_actor_id":caleb,"counterparty_actor_id":owen,"target_object_id":omission,
+                "dimension":"NARRATIVE_OMISSION","judgment":"INDICATED",
+                "context":"Caleb's disclosure of the cropped rides group screenshot to Owen",
+                "temporal_scope":"Between the screenshot disclosure and the comparison with the wider passage",
+                "rationale":"The visible line matches. The line about Caleb's reported request is outside the crop."
+            }),
+        )
+        .await;
+
+    let workbench = police.get("epistemic/workbench").await;
+    let diagnostic = case_row(
+        &workbench,
+        "reasoning_diagnostics",
+        "conclusion_object_id",
+        decline,
+    );
+    let dependence = case_row(
+        diagnostic,
+        "artifact_dependence_reviews",
+        "relationship_id",
+        relation_id,
+    );
+    assert_eq!(dependence["routes_to_review"], json!([cropped_decline]));
+    assert_eq!(dependence["source_routes"], json!([expanded_decline]));
+    let caleb_states: Vec<_> = workbench["actor_epistemic_states"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|state| state["input"]["subject_actor_id"] == json!(caleb))
+        .collect();
+    assert_eq!(caleb_states.len(), 1);
+    assert_eq!(caleb_states[0]["event_id"], json!(omission_event));
+    assert_eq!(caleb_states[0]["input"]["dimension"], "NARRATIVE_OMISSION");
+    assert_eq!(
+        case_row(&workbench, "nodes", "object_id", pickup_gap)["kind"],
+        "INFORMATION_GAP"
+    );
+
+    let analysis = police.analyze(Some(crop_analysis.id)).await;
+    for (route, passages) in [
+        (cropped_decline, &[crop][..]),
+        (expanded_decline, &[expanded][..]),
+        (request_route, &[expanded][..]),
+        (omission_route, &[crop, expanded][..]),
+    ] {
+        analysis.check_route(route, None);
+        let row = case_row(
+            &analysis.support,
+            "routes",
+            "grounding_set_id",
+            route.grounding_set_id,
+        );
+        assert_eq!(row["grounds"].as_array().unwrap().len(), passages.len());
+        for passage in passages {
+            let ground = case_row(row, "grounds", "object_id", passage.object);
+            assert_eq!(
+                ground["artifact_representation_ids"],
+                json!([passage.representation])
+            );
+        }
+    }
+    let routes = analysis.support["routes"].as_array().unwrap();
+    let previous_routes = crop_analysis.support["routes"].as_array().unwrap();
+    assert_eq!(routes.len(), previous_routes.len() + 3);
+    assert!(previous_routes.iter().all(|route| routes.contains(route)));
+    assert_eq!(
+        analysis.received(crop).unwrap(),
+        crop_analysis.received(crop).unwrap()
+    );
+    assert_eq!(
+        analysis.received(expanded).unwrap()["content"],
+        expanded_text
+    );
+    assert!(crop_analysis.received(expanded).is_none());
+    assert!(dm_analysis.received(expanded).is_none());
+
+    for prior in [dm_analysis, &crop_analysis] {
+        prior.check_archive(police).await;
+        let frozen = cross_case_packet(&police.setup, prior.id)
+            .await
+            .frozen_input;
+        assert!(
+            frozen
+                .artifact_relationships
+                .iter()
+                .all(|row| row.relationship_id != relation_id)
+        );
+    }
+    let frozen = cross_case_packet(&police.setup, analysis.id)
+        .await
+        .frozen_input;
+    let origin = frozen
+        .artifact_relationships
+        .iter()
+        .find(|row| row.relationship_id == relation_id)
+        .unwrap();
+    assert_eq!(origin.subject_representation_id, Some(crop.representation));
+    assert_eq!(
+        origin.object_representation_id,
+        Some(expanded.representation)
+    );
+    assert!(!origin.relationship_is_verified);
+    let history = police
+        .get(&format!("{}/analysis-history", expanded.path()))
+        .await;
+    assert_eq!(history["records"].as_array().unwrap().len(), 1);
+    assert_eq!(history["records"][0]["analysis_id"], json!(analysis.id));
 }
 
 #[tokio::test]
-async fn alder_bend_replays_through_the_first_pickup_lead() {
+async fn alder_bend_replays_through_the_group_chat_disclosure() {
     let police = police_case().await;
     let mara = police.actor("Mara Ellis").await;
     let truck = police
@@ -1897,7 +2142,9 @@ async fn alder_bend_replays_through_the_first_pickup_lead() {
         )["kind"],
         "INFORMATION_GAP"
     );
-    replay_pickup_message(&police, &police_final, crossing.jules_crossing).await;
+    let (dm_analysis, pickup_gap) =
+        replay_pickup_message(&police, &police_final, crossing.jules_crossing).await;
+    replay_pickup_group(&police, &dm_analysis, pickup_gap).await;
 }
 
 #[tokio::test]
