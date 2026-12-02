@@ -1999,7 +1999,7 @@ async fn close_pickup_review(police: &Case, exchange: &Analysis, gap: Uuid) -> A
 }
 
 #[tokio::test]
-async fn alder_bend_replays_through_the_close_of_the_pickup_review() {
+async fn alder_bend_replays_the_renewal_summary_and_parking_camera() {
     let police = police_case().await;
     let mara = police.actor("Mara Ellis").await;
     let truck = police
@@ -2366,6 +2366,7 @@ async fn alder_bend_replays_through_the_close_of_the_pickup_review() {
     let exchange = replay_pickup_request(&police, &group, pickup_gap).await;
     let pickup_review = close_pickup_review(&police, &exchange, pickup_gap).await;
     later::replay_renewal_summary(&audit, &audited_keys, &police, &pickup_review).await;
+    later::replay_parking_camera(&police, &pickup_review).await;
 }
 
 #[tokio::test]

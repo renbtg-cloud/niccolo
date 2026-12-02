@@ -456,6 +456,12 @@ A comparação sustenta a omissão dessa condição e a diferença entre manter 
 
 O replay congela o pacote antes de anexar o trecho do e-mail enviado. Depois da comparação, as duas fontes entram com papéis distintos na auditoria. A investigação de Owen continua com sua própria base, sem receber o e-mail por associação.
 
+## Fase 4 — a câmera do portão
+
+O encarregado da câmera da faculdade revê um intervalo retido e oferece uma descrição a Owen. No trecho, Inez baixa a persiana do balcão. Depois, alguém entra no banco traseiro de uma perua escura junto ao portão externo. O encarregado não consegue ver o rosto nem ler a placa. A câmera não cobre a travessia de Daniel ou a partida do carro de Sam. O relógio sobreposto ainda não foi conferido.
+
+A sequência dentro do trecho basta para colocar o embarque depois do fechamento do balcão. O replay registra quando essa comparação chegou a Owen, cita a descrição humana para a ordem observada e preserva o fechamento da Fase 2. Vincular a pessoa do vídeo a Daniel exige outra fonte.
+
 ## Material para ampliar o cenário
 
 Amplie o dossiê quando um novo registro criar uma condição de teste relevante. As 30 a 40 peças são uma estimativa, sem valor de meta. As primeiras seriam a nota da central, o depoimento original de Mae, a matéria e sua foto de arquivo, as primeiras mensagens da turma, as entrevistas de Leon e Mara, as duas entrevistas de Jules, as duas versões da declaração de Claire, o extrato de cobrança, o histórico da ordem, o depoimento de Eli, a declaração de Frank sobre as chaves, as versões de Nina, o registro da posição do carro de Sam e a decisão de Owen em suas duas versões. O anexo sobre a cheia pode juntar a matéria daquela época, a agenda de Ruth e as lembranças distintas de Mae e Theo.

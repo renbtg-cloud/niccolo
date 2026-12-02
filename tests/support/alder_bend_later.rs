@@ -113,3 +113,66 @@ pub(super) async fn replay_renewal_summary(
     );
     reviewed
 }
+
+pub(super) async fn replay_parking_camera(police: &Case, pickup: &Analysis) -> Analysis {
+    const AVAILABLE: &str = "2026-12-07";
+    let desk = police
+        .node(
+            "PROPOSITION",
+            "The parking desk shutter drops in the clip.",
+            "The observer locates the end of the closing round in the camera view.",
+        )
+        .await;
+    let boarding = police
+        .node(
+            "PROPOSITION",
+            "A person enters the rear of a dark station wagon in the clip.",
+            "The observer describes the visible boarding at the outer gate.",
+        )
+        .await;
+    let clip = police.record_passage(boarding, "VIDEO", "Retained parking camera interval",
+        json!({
+            "representation_type":"HUMAN_DESCRIPTION","producer_type":"THIRD_PARTY_HUMAN",
+            "producer_label":"College camera custodian",
+            "production_method":"The custodian viewed the retained interval and volunteered this description to Owen.",
+            "scope_locator":"Outer gate and parking desk, from shutter closure through boarding",
+            "content":"First Inez lowers the shutter. Later a person enters the back of a dark station wagon beside the gate. I could not see the person's face or read a plate.",
+            "completeness_status":"PARTIAL",
+            "limitations":"The crossing, face, plate and the departure of Sam's car are outside the observed scope. The clock overlay has not been checked."
+        })).await;
+    police.attach(desk, clip.representation).await;
+    let time_source = Passage {
+        object: desk,
+        ..clip
+    };
+    let order = Uuid::new_v4();
+    police.create(&format!("epistemic/chronology/order-reports/{order}"), json!({
+        "earlier":time_source.anchor(),"later":clip.anchor(),"source":clip.anchor(),"available_on":AVAILABLE
+    })).await;
+    for (cutoff, expected) in [
+        ("2026-12-06", "UNDETERMINED"),
+        (AVAILABLE, "LEFT_BEFORE_RIGHT"),
+    ] {
+        let comparison = police.post("epistemic/chronology/compare", json!({
+            "left":time_source.anchor(),"right":clip.anchor(),"report_ids":[order],"known_through":cutoff
+        }), StatusCode::OK).await;
+        assert_eq!(comparison["order"], expected);
+    }
+    let event = police.node("FINDING", "The custodian saw someone enter a station wagon after the parking desk closed.",
+        "The visible order is within one excerpt. The passenger, driver and plate remain unidentified.").await;
+    let observed = police
+        .support(
+            event,
+            &[desk, boarding],
+            "Use the observed sequence within the one clip.",
+        )
+        .await;
+    let analysis = police.analyze(Some(pickup.id)).await;
+    analysis.check_added_routes(pickup, &[observed]);
+    let supplied = analysis.received(clip).unwrap();
+    assert_eq!(supplied["producer_label"], "College camera custodian");
+    assert_eq!(supplied["artifact_was_parsed"], false);
+    assert!(pickup.received(clip).is_none());
+    pickup.check_archive(police).await;
+    analysis
+}
