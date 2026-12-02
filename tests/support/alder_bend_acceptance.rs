@@ -2366,7 +2366,8 @@ async fn alder_bend_replays_the_renewal_summary_and_parking_camera() {
     let exchange = replay_pickup_request(&police, &group, pickup_gap).await;
     let pickup_review = close_pickup_review(&police, &exchange, pickup_gap).await;
     later::replay_renewal_summary(&audit, &audited_keys, &police, &pickup_review).await;
-    later::replay_parking_camera(&police, &pickup_review).await;
+    let camera_review = later::replay_parking_camera(&police, &pickup_review).await;
+    later::replay_excluded_tip(&police, &camera_review).await;
 }
 
 #[tokio::test]

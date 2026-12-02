@@ -462,6 +462,12 @@ O encarregado da câmera da faculdade revê um intervalo retido e oferece uma de
 
 A sequência dentro do trecho basta para colocar o embarque depois do fechamento do balcão. O replay registra quando essa comparação chegou a Owen, cita a descrição humana para a ordem observada e preserva o fechamento da Fase 2. Vincular a pessoa do vídeo a Daniel exige outra fonte.
 
+## Fase 5 — a pista fora do escopo da entrega
+
+Um comunicado sem assinatura diz que uma exportação do cadastro de veículos vincula a perua à frota da Vale. Owen registra a existência da pista para triagem. O arquivo do cadastro fica fora do material do caso. O responsável pela revisão confirma que a exportação excedia o escopo da entrega da faculdade e decide retirar da base de investigação a identificação derivada dela.
+
+O replay preserva a triagem anterior, a avaliação atribuída sobre a autorização e a suspensão registrada por Owen. A análise seguinte conserva a descrição da câmera e cessa o uso da pista de identificação. A decisão se refere ao uso desse material neste inquérito ficcional.
+
 ## Material para ampliar o cenário
 
 Amplie o dossiê quando um novo registro criar uma condição de teste relevante. As 30 a 40 peças são uma estimativa, sem valor de meta. As primeiras seriam a nota da central, o depoimento original de Mae, a matéria e sua foto de arquivo, as primeiras mensagens da turma, as entrevistas de Leon e Mara, as duas entrevistas de Jules, as duas versões da declaração de Claire, o extrato de cobrança, o histórico da ordem, o depoimento de Eli, a declaração de Frank sobre as chaves, as versões de Nina, o registro da posição do carro de Sam e a decisão de Owen em suas duas versões. O anexo sobre a cheia pode juntar a matéria daquela época, a agenda de Ruth e as lembranças distintas de Mae e Theo.

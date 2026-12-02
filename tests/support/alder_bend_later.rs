@@ -176,3 +176,64 @@ pub(super) async fn replay_parking_camera(police: &Case, pickup: &Analysis) -> A
     pickup.check_archive(police).await;
     analysis
 }
+
+pub(super) async fn replay_excluded_tip(police: &Case, camera: &Analysis) -> Analysis {
+    let tip = police.node("PROPOSITION", "An unsigned cover note attributes the wagon to the Vale fleet.",
+        "Owen received a cover note referring to a fleet roster export. Only the cover note's lead is entered.").await;
+    police.source(tip, "Intake note about the unverified fleet tip", "Owen Pike",
+        "The sender claims that a roster export identifies the vehicle as part of Vale's fleet. The export is held out of the case material.").await;
+    let attribution = police
+        .node(
+            "HYPOTHESIS",
+            "The wagon seen by the gate might belong to the Vale fleet.",
+            "A provisional lead drawn from an unsigned tip about an externally held export.",
+        )
+        .await;
+    let tip_route = police
+        .support(
+            attribution,
+            &[tip],
+            "Record the proposed lead while awaiting the scope review.",
+        )
+        .await;
+    let triage = police.analyze(Some(camera.id)).await;
+    triage.check_added_routes(camera, &[tip_route]);
+
+    let rule = police.node("PROPOSITION", "The college release covers the selected camera interval and excludes the fleet roster.",
+        "Review the signed scope of the campus disclosure.").await;
+    police.source(rule, "Campus disclosure scope", "College records office",
+        "The release covers the selected parking camera interval. No fleet roster or roster-derived vehicle identification was released to the inquiry.").await;
+    let ruling = police.node("PROPOSITION", "The disclosure supervisor excludes the unapproved export and its attribution from use in linking the wagon to Vale.",
+        "The supervisor confirmed that the attachment came from an internal roster export outside the approved release.").await;
+    police.source(ruling, "Supervisor's case-file scope decision", "Disclosure supervisor",
+        "Keep the intake and decision history. Exclude the roster export and the identification derived from it from the investigative basis. The released camera excerpt may still be used.").await;
+    let owen = police.actor("Owen Pike").await;
+    let supervisor = police.actor("Disclosure supervisor").await;
+    let authorization = Uuid::new_v4();
+    let recorded = police.create(&format!("epistemic/normative-assessments/{authorization}"), json!({
+        "subject_actor_id":owen,"issuer_actor_id":supervisor,
+        "action_object_id":tip,"norm_object_id":rule,"dimension":"AUTHORIZATION",
+        "judgment":"NOT_INDICATED","context":"Review of the fleet-roster tip for the disappearance inquiry",
+        "temporal_scope":"The college disclosure and the supervisor's review",
+        "rationale":"The roster attribution was outside the selected release. The supervisor excluded it from this inquiry."
+    })).await;
+    assert_eq!(recorded["assessment"]["event_id"], json!(authorization));
+    let suspended = police.decide(tip_route, "SUSPEND", None, &[rule, ruling],
+        "Follow the supervisor's scoped decision. Keep the authorized camera observation available.").await;
+    let analysis = police.analyze(Some(triage.id)).await;
+    analysis.check_route(tip_route, Some(suspended));
+    let routes = analysis.support["routes"].as_array().unwrap();
+    assert_eq!(
+        routes.len(),
+        camera.support["routes"].as_array().unwrap().len() + 1
+    );
+    assert!(
+        camera.support["routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|route| routes.contains(route))
+    );
+    triage.check_archive(police).await;
+    analysis
+}
