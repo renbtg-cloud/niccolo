@@ -387,6 +387,16 @@ impl Analysis {
             });
         assert_eq!(cited, suspended_by.is_none());
     }
+
+    fn check_added_routes(&self, prior: &Analysis, added: &[GroundingRouteRef]) {
+        let current = self.support["routes"].as_array().unwrap();
+        let previous = prior.support["routes"].as_array().unwrap();
+        assert_eq!(current.len(), previous.len() + added.len());
+        assert!(previous.iter().all(|route| current.contains(route)));
+        for &route in added {
+            self.check_route(route, None);
+        }
+    }
 }
 
 fn decision_input(
@@ -1539,7 +1549,7 @@ async fn replay_pickup_message(
     (analysis, gap)
 }
 
-async fn replay_pickup_group(police: &Case, dm_analysis: &Analysis, pickup_gap: Uuid) {
+async fn replay_pickup_group(police: &Case, dm_analysis: &Analysis, pickup_gap: Uuid) -> Analysis {
     const CROP_DATE: &str = "2026-11-30";
     const DISCLOSURE_DATE: &str = "2026-12-01";
     const DECLINE: &str = "Caleb: I can't make it.";
@@ -1778,10 +1788,125 @@ async fn replay_pickup_group(police: &Case, dm_analysis: &Analysis, pickup_gap: 
         .await;
     assert_eq!(history["records"].as_array().unwrap().len(), 1);
     assert_eq!(history["records"][0]["analysis_id"], json!(analysis.id));
+    analysis
+}
+
+async fn replay_pickup_request(police: &Case, group: &Analysis, pickup_gap: Uuid) -> Analysis {
+    const REQUEST: &str = "Caleb: Can you pick Daniel up at the side exit tonight?";
+    const REPLY: &str = "Sam: I can try.";
+    let named = police
+        .node(
+            "PROPOSITION",
+            "Caleb told Owen that he asked Sam Holt by direct message on the night Daniel disappeared.",
+            "Caleb identifies the person and channel when Owen follows up about the group message.",
+        )
+        .await;
+    police.source(named, "Caleb's follow-up interview", "Caleb Ward",
+        "I sent Sam Holt a direct message that evening and asked him to pick Daniel up at the side exit.").await;
+    let named_finding = police
+        .node(
+            "FINDING",
+            "Caleb identified Sam Holt as the person he says he asked.",
+            "The identification is Caleb's account in his follow-up interview.",
+        )
+        .await;
+    let named_route = police
+        .support(
+            named_finding,
+            &[named],
+            "Attribute the identification to Caleb.",
+        )
+        .await;
+    let interview = police.analyze(Some(group.id)).await;
+    interview.check_added_routes(group, &[named_route]);
+
+    let request = police
+        .node("PROPOSITION", "The message shown by Sam contains Caleb's request that Sam pick up Daniel.",
+            "Owen separately interviewed Sam and transcribed the two lines Sam offered to show him.")
+        .await;
+    let reply = police
+        .node(
+            "PROPOSITION",
+            "In the displayed exchange, Sam replied that he could try.",
+            "The reply is scoped to the same displayed exchange.",
+        )
+        .await;
+    let exchange = format!("{REQUEST}\n{REPLY}");
+    let dm = police.record_passage(
+        request,
+        "CHAT_THREAD",
+        "Caleb and Sam's direct messages shown by Sam",
+        json!({
+            "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"USER",
+            "producer_label":"Owen Pike","content":exchange,"completeness_status":"PARTIAL",
+            "production_method":"Owen transcribed two lines that Sam voluntarily displayed on his own phone during a separate interview.",
+            "scope_locator":"The request and its immediate reply in the direct conversation between Caleb and Sam, displayed as November 17",
+            "limitations":"Only these two messages were displayed."
+        }),
+    ).await;
+    police.attach(reply, dm.representation).await;
+
+    let requested = police
+        .node(
+            "FINDING",
+            "Caleb asked Sam to pick Daniel up at the side exit.",
+            "The request is present in the exchange shown by its recipient.",
+        )
+        .await;
+    let tentative = police
+        .node(
+            "FINDING",
+            "Sam replied that he could try to pick Daniel up.",
+            "The wording leaves a definite commitment and actual pickup unestablished.",
+        )
+        .await;
+    let request_route = police
+        .support(
+            requested,
+            &[request],
+            "Read the request as displayed by Sam.",
+        )
+        .await;
+    let reply_route = police
+        .support(
+            tentative,
+            &[reply],
+            "Preserve the qualified wording of Sam's reply.",
+        )
+        .await;
+    let workbench = police.get("epistemic/workbench").await;
+    assert_eq!(
+        case_row(&workbench, "nodes", "object_id", pickup_gap)["kind"],
+        "INFORMATION_GAP"
+    );
+    let analysis = police.analyze(Some(interview.id)).await;
+    analysis.check_added_routes(&interview, &[request_route, reply_route]);
+    assert_eq!(analysis.received(dm).unwrap()["content"], exchange);
+    for (route, object) in [(request_route, request), (reply_route, reply)] {
+        let row = case_row(
+            &analysis.support,
+            "routes",
+            "grounding_set_id",
+            route.grounding_set_id,
+        );
+        let ground = case_row(row, "grounds", "object_id", object);
+        assert_eq!(
+            ground["artifact_representation_ids"],
+            json!([dm.representation])
+        );
+    }
+    for prior in [group, &interview] {
+        assert!(prior.received(dm).is_none());
+        prior.check_archive(police).await;
+    }
+    let history = police.get(&format!("{}/analysis-history", dm.path())).await;
+    assert_eq!(history["records"].as_array().unwrap().len(), 1);
+    assert_eq!(history["records"][0]["analysis_id"], json!(analysis.id));
+    analysis
 }
 
 #[tokio::test]
-async fn alder_bend_replays_through_the_group_chat_disclosure() {
+async fn alder_bend_replays_through_sams_tentative_reply() {
     let police = police_case().await;
     let mara = police.actor("Mara Ellis").await;
     let truck = police
@@ -2144,7 +2269,8 @@ async fn alder_bend_replays_through_the_group_chat_disclosure() {
     );
     let (dm_analysis, pickup_gap) =
         replay_pickup_message(&police, &police_final, crossing.jules_crossing).await;
-    replay_pickup_group(&police, &dm_analysis, pickup_gap).await;
+    let group = replay_pickup_group(&police, &dm_analysis, pickup_gap).await;
+    replay_pickup_request(&police, &group, pickup_gap).await;
 }
 
 #[tokio::test]

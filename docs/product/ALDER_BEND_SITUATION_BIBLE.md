@@ -423,12 +423,18 @@ Caleb mostra voluntariamente a Owen uma captura de um grupo de caronas. A mensag
 
 Na versão dos autores, Caleb escolheu o recorte deliberadamente. Owen pode confrontar as duas versões e identificar a linha omitida. O motivo do recorte continua sujeito a investigação. A conversa estabelece que Caleb disse ter pedido a outra pessoa que fosse. Owen ainda precisa apurar a quem ele pediu, se essa pessoa aceitou e se chegou a encontrar Daniel.
 
+### Terceira rodada — o pedido e a resposta
+
+Owen pergunta a Caleb a quem ele pediu a carona, quando e por qual canal. Caleb diz que escreveu diretamente para Sam Holt naquela terça à noite. Em entrevista separada, Sam mostra voluntariamente duas mensagens no próprio telefone. Caleb escreveu «Você consegue buscar o Daniel na saída lateral hoje à noite?». Sam respondeu «Posso tentar.» Owen transcreve apenas as duas linhas. O trecho dá apoio ao pedido e à resposta, que deixa em aberto um compromisso firme e o que ocorreu na saída.
+
 | Corte | O que o replay verifica |
 | --- | --- |
 | Sexta-feira | A análise congelada inclui o relato de Jules sobre a travessia. A DM ainda está fora do material disponível a Owen. |
 | Recebimento da mensagem | A transcrição parcial tem origem atribuída. O envio e o recebimento posterior ficam distinguíveis. A análise conserva a travessia e inclui a intenção declarada de Daniel e a oferta que ele atribuiu a Caleb. Owen registra a decisão de investigar a carona. A realização da carona, a identidade de quem foi à saída e o veículo continuam em aberto. |
 | Captura apresentada por Caleb | A transcrição parcial sustenta que Caleb escreveu que não podia ir. A análise congelada inclui somente a linha visível da conversa do grupo. |
 | Trecho mais amplo | Owen atribui as duas versões à mesma conversa. O Workbench sinaliza que os dois trechos repetem a mesma fala sobre Caleb não poder ir. A segunda linha sustenta que Caleb disse ter pedido a outra pessoa e permite a Owen registrar a omissão no recorte. O motivo do recorte, a realização da carona, quem teria ido buscar Daniel e o veículo continuam em aberto. |
+| Entrevista de Caleb | A análise registra quem Caleb diz ter procurado. A DM entre Caleb e Sam ainda está fora desse corte. |
+| Trecho mostrado por Sam | A análise cita a mesma transcrição para duas conclusões distintas, o pedido feito a Sam e a resposta «Posso tentar». A lacuna sobre o que aconteceu na saída continua aberta e os dois cortes anteriores continuam recuperáveis. |
 
 O replay contínuo recupera as análises anteriores e verifica que a segunda linha e o vínculo entre as duas transcrições entram apenas na análise do trecho mais amplo.
 
