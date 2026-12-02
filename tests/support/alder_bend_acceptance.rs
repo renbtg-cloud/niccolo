@@ -9,6 +9,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[path = "alder_bend_later.rs"]
+mod later;
+
 const POLICE_GOAL: &str = "What can the disappearance inquiry support at this point?";
 const AUDIT_GOAL: &str =
     "What can the audit establish about the quarry invoice and access to unit 07?";
@@ -2361,7 +2364,8 @@ async fn alder_bend_replays_through_the_close_of_the_pickup_review() {
         replay_pickup_message(&police, &police_final, crossing.jules_crossing).await;
     let group = replay_pickup_group(&police, &dm_analysis, pickup_gap).await;
     let exchange = replay_pickup_request(&police, &group, pickup_gap).await;
-    close_pickup_review(&police, &exchange, pickup_gap).await;
+    let pickup_review = close_pickup_review(&police, &exchange, pickup_gap).await;
+    later::replay_renewal_summary(&audit, &audited_keys, &police, &pickup_review).await;
 }
 
 #[tokio::test]

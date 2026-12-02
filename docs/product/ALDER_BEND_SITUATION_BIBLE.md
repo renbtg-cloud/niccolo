@@ -446,7 +446,15 @@ Owen encerra a revisão da carona com a pergunta sobre o encontro em aberto. Um 
 
 O replay contínuo recupera as análises anteriores e verifica que a segunda linha e o vínculo entre as duas transcrições entram apenas na análise do trecho mais amplo.
 
-O replay usa trechos fornecidos pelo investigador. A linha da auditoria avança quando Ruth vê como o pacote de renovação resumiu seu e-mail. Uma eventual controvérsia sobre a obtenção de outra peça depende dos fatos que surgirem.
+O replay usa trechos fornecidos pelo investigador.
+
+## Fase 3 — o resumo da renovação
+
+Ruth recebe o pacote que a secretaria de contratos circulou para os membros. O resumo diz que a auditoria recomenda renovar o contrato da Vale e cita o e-mail dela. No parágrafo original, Ruth pede que a renovação permaneça na pauta e que sua recomendação fique pendente até aparecer um registro de conclusão da remoção na pedreira.
+
+A comparação sustenta a omissão dessa condição e a diferença entre manter um item na pauta e recomendar a renovação. Ruth suspende a rota que usava apenas o resumo para inferir sua posição. A análise ainda pode citar o que o pacote circulado dizia e o que a fatura declarava. A autoria da alteração, o motivo e a execução do serviço continuam em aberto.
+
+O replay congela o pacote antes de anexar o trecho do e-mail enviado. Depois da comparação, as duas fontes entram com papéis distintos na auditoria. A investigação de Owen continua com sua própria base, sem receber o e-mail por associação.
 
 ## Material para ampliar o cenário
 
