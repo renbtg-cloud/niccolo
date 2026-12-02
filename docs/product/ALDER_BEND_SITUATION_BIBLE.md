@@ -35,6 +35,7 @@ As idades são aproximadas e se referem ao presente da história. Situação con
 | **Sam Holt** | 23 | Aprendiz de eletricista | Ajuda com o som nos ensaios do coral. Estacionou perto de um pilar naquela noite. | Solteiro. Está saindo com Nina. A relação ainda não é conhecida pelo investigador na primeira entrevista. |
 | **Eli Boone** | 24 | Estudante de enfermagem e auxiliar de balcão da Vale | Faz trilhas nos fins de semana. Abre o balcão nas manhãs de quarta. | Solteiro, vive com a companheira. A relação fica fora dos dois casos neste rascunho. |
 | **Caleb Ward** | 34 | Mecânico agrícola e ex-funcionário da Vale | Corre em provas de arrancada amadora e às vezes pede um guincho emprestado. | Casado. Manteve uma relação cordial com Frank depois de sair da empresa. |
+| **Inez Vidal** | 46 | Encarregada do estacionamento da faculdade | Fecha o balcão e confere o livro de ocorrências no fim do turno. Reconhece alguns frequentadores habituais. | Divorciada. Conhece Sam das noites de ensaio. |
 
 ## Rodada 1 — o desaparecimento
 
@@ -427,6 +428,12 @@ Na versão dos autores, Caleb escolheu o recorte deliberadamente. Owen pode conf
 
 Owen pergunta a Caleb a quem ele pediu a carona, quando e por qual canal. Caleb diz que escreveu diretamente para Sam Holt naquela terça à noite. Em entrevista separada, Sam mostra voluntariamente duas mensagens no próprio telefone. Caleb escreveu «Você consegue buscar o Daniel na saída lateral hoje à noite?». Sam respondeu «Posso tentar.» Owen transcreve apenas as duas linhas. O trecho dá apoio ao pedido e à resposta, que deixa em aberto um compromisso firme e o que ocorreu na saída.
 
+### Quarta rodada — a espera e o limite do depoimento
+
+Sam diz que esperou na saída lateral e foi embora sozinho, sem ter encontrado Daniel. Inez viu Sam ao lado do próprio carro durante a ronda de fechamento. Ela o reconheceu das noites de ensaio e entrou para terminar o livro. Seu relato cobre a presença de Sam naquele momento. A saída do carro e o que aconteceu fora da janela de observação de Inez permanecem em aberto.
+
+Owen encerra a revisão da carona com a pergunta sobre o encontro em aberto. Um relato independente ou registro contemporâneo da saída do carro ou do encontro com Daniel serviria para reabrir essa linha.
+
 | Corte | O que o replay verifica |
 | --- | --- |
 | Sexta-feira | A análise congelada inclui o relato de Jules sobre a travessia. A DM ainda está fora do material disponível a Owen. |
@@ -435,6 +442,7 @@ Owen pergunta a Caleb a quem ele pediu a carona, quando e por qual canal. Caleb 
 | Trecho mais amplo | Owen atribui as duas versões à mesma conversa. O Workbench sinaliza que os dois trechos repetem a mesma fala sobre Caleb não poder ir. A segunda linha sustenta que Caleb disse ter pedido a outra pessoa e permite a Owen registrar a omissão no recorte. O motivo do recorte, a realização da carona, quem teria ido buscar Daniel e o veículo continuam em aberto. |
 | Entrevista de Caleb | A análise registra quem Caleb diz ter procurado. A DM entre Caleb e Sam ainda está fora desse corte. |
 | Trecho mostrado por Sam | A análise cita a mesma transcrição para duas conclusões distintas, o pedido feito a Sam e a resposta «Posso tentar». A lacuna sobre o que aconteceu na saída continua aberta e os dois cortes anteriores continuam recuperáveis. |
+| Observação de Inez e revisão da carona | As rotas distinguem a presença observada e o relato de Sam sobre sua partida. Owen registra o encerramento desta revisão, a lacuna e a condição para reconsiderá-la. |
 
 O replay contínuo recupera as análises anteriores e verifica que a segunda linha e o vínculo entre as duas transcrições entram apenas na análise do trecho mais amplo.
 

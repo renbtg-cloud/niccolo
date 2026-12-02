@@ -1905,8 +1905,98 @@ async fn replay_pickup_request(police: &Case, group: &Analysis, pickup_gap: Uuid
     analysis
 }
 
+async fn close_pickup_review(police: &Case, exchange: &Analysis, gap: Uuid) -> Analysis {
+    let sam = police
+        .node(
+            "PROPOSITION",
+            "Sam says he waited by the side exit and left alone.",
+            "His follow-up account describes what he did after replying to Caleb.",
+        )
+        .await;
+    police.source(sam, "Sam's follow-up about the side exit", "Sam Holt",
+        "I went over to the side exit and waited. Daniel never came up to me. I left by myself.").await;
+    let attendant = police
+        .node(
+            "PROPOSITION",
+            "Inez saw Sam by his car near the side exit during her closing round.",
+            "Her own observation covers the brief time she passed the car.",
+        )
+        .await;
+    police.source(attendant, "Parking attendant's observation", "Inez Vidal",
+        "I recognized Sam beside his car when I went to close the parking desk. I went inside to finish the log. I didn't see his car leave.").await;
+    let presence = police
+        .node(
+            "FINDING",
+            "Inez independently placed Sam by his car near the side exit.",
+            "Her observation supplies presence during her round.",
+        )
+        .await;
+    let account = police
+        .node(
+            "FINDING",
+            "Sam reported waiting at the exit and leaving alone.",
+            "What happened when he departed is supplied by Sam's account.",
+        )
+        .await;
+    let presence_route = police
+        .support(
+            presence,
+            &[attendant],
+            "Limit Inez's account to her observation window.",
+        )
+        .await;
+    let account_route = police
+        .support(account, &[sam], "Attribute the departure account to Sam.")
+        .await;
+    let analysis = police.analyze(Some(exchange.id)).await;
+    analysis.check_added_routes(exchange, &[presence_route, account_route]);
+    exchange.check_archive(police).await;
+
+    let workbench = police.get("epistemic/workbench").await;
+    assert_eq!(
+        case_row(&workbench, "nodes", "object_id", gap)["kind"],
+        "INFORMATION_GAP"
+    );
+    let decision = Uuid::new_v4();
+    let path = format!(
+        "analysis-snapshots/{}/decision-points/{decision}",
+        analysis.id
+    );
+    police.create(&path, json!({
+        "question":"What can Owen conclude at the end of the rides follow-up?",
+        "context_note":"The request and Sam's presence have evidence. The observation window does not cover his departure."
+    })).await;
+    let hold = Uuid::new_v4();
+    police.create(&format!("{path}/options/{hold}"), json!({
+        "ordinal":1,"text":"Close this review and keep the pickup question open for fresh evidence.",
+        "tradeoff_note":"The current material locates Sam and leaves any encounter with Daniel unresolved."
+    })).await;
+    let readiness = police.create(&format!("{path}/readiness/{}", Uuid::new_v4()), json!({
+        "subject_label":"Pickup at the side exit","readiness":"NOT_READY",
+        "rationale":"Inez observed Sam for only part of the time he says he was near the exit.",
+        "unresolved_unknowns":"What happened after Daniel crossed and whether anyone picked him up.",
+        "reversal_conditions":[{"condition_id":Uuid::new_v4(),"condition_text":"An independent account or contemporaneous record covering the departure or an encounter with Daniel.",
+            "impact":"MAY_REVERSE"}]
+    })).await;
+    assert_eq!(readiness["readiness"], "NOT_READY");
+    assert_eq!(readiness["human_owns_decision"], true);
+    let selection = police.create(&format!("{path}/selections/{}", Uuid::new_v4()), json!({
+        "kind":"SELECTED","option_id":hold,"note":"Owen closes the current follow-up with the event and the disappearance still open."
+    })).await;
+    assert_eq!(selection["selection_means_executed"], false);
+    let package = police
+        .get(&format!(
+            "analysis-snapshots/{}/decision-points",
+            analysis.id
+        ))
+        .await;
+    let review = case_row(&package, "decisions", "decision_id", decision);
+    assert_eq!(review["selected_option_id"], json!(hold));
+    analysis
+}
+
 #[tokio::test]
-async fn alder_bend_replays_through_sams_tentative_reply() {
+async fn alder_bend_replays_through_the_close_of_the_pickup_review() {
     let police = police_case().await;
     let mara = police.actor("Mara Ellis").await;
     let truck = police
@@ -2270,7 +2360,8 @@ async fn alder_bend_replays_through_sams_tentative_reply() {
     let (dm_analysis, pickup_gap) =
         replay_pickup_message(&police, &police_final, crossing.jules_crossing).await;
     let group = replay_pickup_group(&police, &dm_analysis, pickup_gap).await;
-    replay_pickup_request(&police, &group, pickup_gap).await;
+    let exchange = replay_pickup_request(&police, &group, pickup_gap).await;
+    close_pickup_review(&police, &exchange, pickup_gap).await;
 }
 
 #[tokio::test]
