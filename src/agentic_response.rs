@@ -154,33 +154,20 @@ fn scoped_id(scope: Uuid, key: &str) -> Uuid {
     uuid::Builder::from_custom_bytes(bytes[..16].try_into().unwrap()).into_uuid()
 }
 
-fn resolve_id(row: &mut Value, field: &str, prefix: &str, scope: Uuid) {
-    if let Some(id) = row[field]
+fn resolve_claim_id(row: &mut Value, scope: Uuid) {
+    if let Some(id) = row["claim_id"]
         .as_str()
-        .and_then(|label| local_id(label, prefix, scope))
+        .and_then(|label| local_id(label, "claim_", scope))
     {
-        row[field] = json!(id);
+        row["claim_id"] = json!(id);
     }
 }
 
-fn assign_proposal_id(
-    row: &mut Value,
-    field: &str,
-    prefix: &str,
-    scope: Uuid,
-    index: usize,
-) -> Option<Uuid> {
+fn assign_proposal_id(row: &mut Value, field: &str, scope: Uuid, index: usize) -> Option<Uuid> {
     let object = row.as_object_mut()?;
-    let id = match object.get(field) {
-        None | Some(Value::Null) => scoped_id(scope, &format!("{field}:position:{index}")),
-        // These entries propose new records. A copied UUID is a response-local
-        // label here, even if it identifies a record in the model's input.
-        Some(Value::String(label)) => match Uuid::parse_str(label) {
-            Ok(uuid) => scoped_id(scope, &format!("{field}:uuid:{uuid}")),
-            Err(_) => local_id(label, prefix, scope)?,
-        },
-        _ => return None,
-    };
+    // No other field in this response points to these new proposals. The
+    // position identifies the entry without trusting an ID from the model.
+    let id = scoped_id(scope, &format!("{field}:position:{index}"));
     object.insert(field.into(), json!(id));
     Some(id)
 }
@@ -193,17 +180,17 @@ fn rows<'a>(value: &'a mut Value, field: &str) -> impl Iterator<Item = &'a mut V
         .flatten()
 }
 
-fn assign_proposal_ids(document: &mut Value, invocation: Uuid) {
-    for (index, gap) in rows(document, "evidence_gaps").enumerate() {
-        assign_proposal_id(gap, "gap_id", "gap_", invocation, index);
+fn assign_row_ids(document: &mut Value, collection: &str, field: &str, scope: Uuid) {
+    for (index, row) in rows(document, collection).enumerate() {
+        assign_proposal_id(row, field, scope, index);
     }
+}
+
+fn assign_proposal_ids(document: &mut Value, invocation: Uuid) {
+    assign_row_ids(document, "evidence_gaps", "gap_id", invocation);
     for (index, question) in rows(document, "clarifications").enumerate() {
-        if let Some(scope) =
-            assign_proposal_id(question, "question_id", "question_", invocation, index)
-        {
-            for (index, outcome) in rows(question, "possible_outcomes").enumerate() {
-                assign_proposal_id(outcome, "outcome_id", "outcome_", scope, index);
-            }
+        if let Some(scope) = assign_proposal_id(question, "question_id", invocation, index) {
+            assign_row_ids(question, "possible_outcomes", "outcome_id", scope);
         }
     }
 }
@@ -222,7 +209,7 @@ pub(crate) fn resolve_local_ids(step: &str, response: &Value, invocation: Uuid) 
             "evidence_gaps",
         ] {
             for row in rows(artifact, collection) {
-                resolve_id(row, "claim_id", "claim_", invocation);
+                resolve_claim_id(row, invocation);
             }
         }
         assign_proposal_ids(artifact, invocation);
@@ -231,15 +218,11 @@ pub(crate) fn resolve_local_ids(step: &str, response: &Value, invocation: Uuid) 
             return resolved;
         };
         assign_proposal_ids(update, invocation);
-        for query in rows(update, "source_queries") {
-            resolve_id(query, "query_id", "query_", invocation);
-        }
+        assign_row_ids(update, "source_queries", "query_id", invocation);
     } else if step == "CHALLENGE_SYNTHESIS"
         && let Some(challenge) = resolved.get_mut("niccolo_challenge")
     {
-        for row in rows(challenge, "challenges") {
-            resolve_id(row, "challenge_id", "challenge_", invocation);
-        }
+        assign_row_ids(challenge, "challenges", "challenge_id", invocation);
     }
     resolved
 }
@@ -297,14 +280,17 @@ mod tests {
         let prior_id = Uuid::new_v4();
         let invocation = Uuid::new_v4();
         let response = json!({"niccolo_update":{
-            "evidence_gaps":[{"gap_id":prior_id,"description":"Missing source."},{"description":"Missing date."}],
+            "evidence_gaps":[{"gap_id":prior_id,"description":"Missing source."},
+                {"description":"Missing date."},{"gap_id":"assumption_gap_1","description":"Missing record."},
+                {"gap_id":"assumption_gap_1","description":"Missing independent observation."}],
             "clarifications":[
                 {"question_id":prior_id,"text":"First question?","reason":"First reason.",
                     "possible_outcomes":[{"label":"Yes","effect_note":"Supports the account."},
                         {"outcome_id":null,"label":"No","effect_note":"Weakens the account."}]},
                 {"question_id":"question_departure","text":"Second question?","reason":"Second reason.",
                     "possible_outcomes":[{"outcome_id":prior_id,"label":"No","effect_note":"Weakens the account."}]},
-                {"text":"Third question?","reason":"Third reason."}
+                {"text":"Third question?","reason":"Third reason."},
+                {"question_id":"assumption_q_1","text":"Fourth question?","reason":"Fourth reason."}
             ]
         }});
         let resolved = resolve_local_ids("ASSESS_CONTEXT", &response, invocation);
@@ -321,6 +307,14 @@ mod tests {
         assert_ne!(
             update.evidence_gaps[0].gap_id,
             update.evidence_gaps[1].gap_id
+        );
+        assert_ne!(
+            update.evidence_gaps[1].gap_id,
+            update.evidence_gaps[2].gap_id
+        );
+        assert_ne!(
+            update.evidence_gaps[2].gap_id,
+            update.evidence_gaps[3].gap_id
         );
         assert_ne!(
             update.evidence_gaps[0].gap_id,
@@ -345,16 +339,16 @@ mod tests {
         );
 
         let mut invalid = response;
-        invalid["niccolo_update"]["evidence_gaps"][1]["gap_id"] = json!("question_1");
+        invalid["niccolo_update"]["evidence_gaps"][1] = json!({"gap_id":"gap_1"});
         let invalid = resolve_local_ids("ASSESS_CONTEXT", &invalid, invocation);
         assert!(reasoning_updates::parse(&invalid).is_err());
     }
 
     #[test]
-    fn challenge_accepts_local_ids_and_rejects_foreign_labels() {
+    fn challenge_id_is_assigned_without_relaxing_the_challenge_schema() {
         let invocation = Uuid::new_v4();
         let mut response = json!({"niccolo_challenge":{"challenges":[{
-            "challenge_id":"challenge_1","kind":"COVERAGE_GAP","text":"Only one source is available.","materiality":60
+            "kind":"COVERAGE_GAP","text":"Only one source is available.","materiality":60
         }]}});
         let parse = |response: &Value| {
             adversarial_challenge::parse(&resolve_local_ids(
@@ -363,8 +357,13 @@ mod tests {
                 invocation,
             ))
         };
-        assert_eq!(parse(&response).unwrap().unwrap().challenges.len(), 1);
-        response["niccolo_challenge"]["challenges"][0]["challenge_id"] = json!("claim_1");
+        let assigned = parse(&response).unwrap().unwrap().challenges[0].challenge_id;
+        response["niccolo_challenge"]["challenges"][0]["challenge_id"] = json!(Uuid::new_v4());
+        assert_eq!(
+            parse(&response).unwrap().unwrap().challenges[0].challenge_id,
+            assigned
+        );
+        response["niccolo_challenge"]["challenges"][0]["kind"] = json!("UNRECOGNIZED");
         assert!(parse(&response).is_err());
     }
 }
