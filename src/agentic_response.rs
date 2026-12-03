@@ -44,7 +44,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
         }
         json!({
             "response_example":{
-                "purpose":step, "status":"ok", "niccolo_artifact":{
+                "niccolo_artifact":{
                     "answer_text":"Answer the inquiry goal with named sources and qualifications.",
                     "coverage_note":"State what the available sources cover and the material gaps.",
                     "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"An attributed finding."}]
@@ -57,7 +57,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "clarifications":[{"question_id":"question_1","text":"What evidence could answer the gap?","reason":"Why it would matter"}]
             },
             "instructions":[
-                "Return the response instance only. Use a few material claims with consecutive ordinals and distinct local IDs like claim_1 and claim_2.",
+                "Return an object with niccolo_artifact at the top level, using only the shown artifact fields. Use a few material claims with consecutive ordinals and distinct local IDs like claim_1 and claim_2.",
                 "Attribute a claim in a summary or transcript to that piece. A source it mentions is a lead until that source is itself available in the packet.",
                 "When original and derived material are both present, explain material differences and how they change support. Keep unsupported outcomes open.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
@@ -74,12 +74,12 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
         update_contract(step)
     } else if step == "CHALLENGE_SYNTHESIS" {
         json!({
-            "response_example":{"purpose":step,"status":"ok","niccolo_challenge":{
+            "response_example":{"niccolo_challenge":{
                 "challenges":[{"challenge_id":"challenge_1","kind":"COVERAGE_GAP","text":"A material limitation grounded in the supplied material.","materiality":60}]
             }},
             "challenge_kinds":["COUNTEREVIDENCE","ALTERNATIVE","ASSUMPTION_RISK","COVERAGE_GAP","OTHER"],
             "instructions":[
-                "Return the response instance only. Use distinct local IDs like challenge_1 and integer materiality from 0 to 100.",
+                "Return an object with niccolo_challenge at the top level. Inside niccolo_challenge, use only the challenges field. Use distinct local IDs like challenge_1 and integer materiality from 0 to 100.",
                 "Challenge unsupported attribution, counterevidence and coverage. Keep human-authored hypotheses as the only interpretations in scope.",
                 "Return challenges: [] when no material challenge is warranted. Do not execute actions."
             ]
@@ -107,11 +107,11 @@ fn update_contract(step: &str) -> Value {
         }]);
     }
     json!({
-        "response_example":{"purpose":step,"status":"ok","niccolo_update":{}},
+        "response_example":{"niccolo_update":{}},
         "optional_update_fields":fields,
         "instructions":[
-            "Return actual case data in the response shape. Return an empty niccolo_update if this step has no applicable update.",
-            "Use only the listed optional fields with their exact item keys. Omit unused fields. Use distinct local IDs for new entries.",
+            "Return an object with niccolo_update at the top level, containing actual case data. Return an empty niccolo_update if this step has no applicable update.",
+            "Use only the listed optional fields with their exact item keys. Omit unused fields and updates already recorded. Use distinct local IDs for new entries, with the prefixes shown.",
             "One material gap or discriminating question is usually sufficient. Seek any missing original when a summary alone attributes a statement to it.",
             "Human context is not evidence. Do not create hypotheses or assumptions. Preserve attribution, temporality, source scope and human authority.",
             "Source queries are allowed only in CHECK_ALTERNATIVES. They search frozen material and do not establish facts. Scores are scheduling heuristics, not truth probabilities.",
@@ -125,10 +125,15 @@ fn resolve_id(row: &mut Value, field: &str, prefix: &str, scope: Uuid) {
     let Some(label) = row[field].as_str() else {
         return;
     };
-    let Some(number) = label.strip_prefix(prefix) else {
+    let Some(suffix) = label.strip_prefix(prefix) else {
         return;
     };
-    if number.is_empty() || number.len() > 9 || !number.bytes().all(|c| c.is_ascii_digit()) {
+    if suffix.is_empty()
+        || suffix.len() > 64
+        || !suffix
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    {
         return;
     }
     // Retries of the same recorded response resolve to the same backend IDs.
@@ -260,7 +265,7 @@ mod tests {
             "clarifications":[
                 {"question_id":"question_1","text":"First question?","reason":"First reason.",
                     "possible_outcomes":[{"outcome_id":"outcome_1","label":"Yes","effect_note":"Supports the account."}]},
-                {"question_id":"question_2","text":"Second question?","reason":"Second reason.",
+                {"question_id":"question_departure","text":"Second question?","reason":"Second reason.",
                     "possible_outcomes":[{"outcome_id":"outcome_1","label":"No","effect_note":"Weakens the account."}]}
             ]
         }});
@@ -283,7 +288,7 @@ mod tests {
         let mut response = json!({"niccolo_challenge":{"challenges":[{
             "challenge_id":"challenge_1","kind":"COVERAGE_GAP","text":"Only one source is available.","materiality":60
         }]}});
-        let parse = |response| {
+        let parse = |response: &Value| {
             adversarial_challenge::parse(&resolve_local_ids(
                 "CHALLENGE_SYNTHESIS",
                 response,
