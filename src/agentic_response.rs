@@ -52,16 +52,19 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                     "clarifications":[{"question_id":"question_1","text":"What evidence could answer the gap?","reason":"Why it would matter"}]
                 }
             },
+            "required_artifact_fields":["answer_text","coverage_note","claims"],
             "claim_kinds":["OBSERVATION","INFERENCE","RECOMMENDATION","UNCERTAINTY"],
             "optional_link_fields":links,
             "instructions":[
                 "Return an object with niccolo_artifact at the top level, using only the shown artifact fields. Use a few material claims with consecutive ordinals and distinct local IDs like claim_1 and claim_2.",
+                "Always include answer_text, coverage_note and claims inside niccolo_artifact. Write coverage_note as a separate string describing the available material and what it leaves unknown.",
                 "Each claim contains exactly claim_id, ordinal, kind and text. Put attribution, qualifications and source names in text. Never add fields such as links, sources, attribution, or certainty to a claim.",
                 "Put any links and gaps beside claims inside niccolo_artifact, using claim_id to refer to a claim. Omit unused optional fields. For new entries use the shown local labels, never copy existing IDs into them.",
                 "When a summary or transcript cites an unavailable original, attribute the reported statement to the available piece in every claim and in the answer. Mark the original position unverified and name the original as the next source to obtain. Do not promote the reported statement to an inference about what the original actually says.",
                 "For example, if a briefing reports that an inspection passed and cites a missing inspection report, write that the briefing reports a pass and cites the report. Leave the inspection result open and request the original report.",
+                "Identify each piece by its own label and issuer or author where supplied. A cited author does not become the author of the summary. Keep those roles distinct in answer_text, coverage_note and the claims.",
                 "Request the cited document itself to check an attribution. Another copy of a summary cannot verify what the cited document says. If a direct account is already supplied, seek independent evidence of the narrated event when the goal asks whether it occurred.",
-                "When original and derived material are both present, explain material differences and how they change support. Keep unsupported outcomes open.",
+                "When an excerpt from the cited source is supplied, use it as evidence for the words it contains. Compare it with any derived material and explain any omitted condition or qualification. Leave wider context and unsupported outcomes open.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
                 "Use only link types listed in optional_link_fields and copy their external UUIDs exactly from the input. Omit unused optional fields. Never invent a link or an external UUID.",
                 "Keep observations, source statements and inferences distinct. Hypotheses and what-if assumptions require human authorship. Do not execute actions."
