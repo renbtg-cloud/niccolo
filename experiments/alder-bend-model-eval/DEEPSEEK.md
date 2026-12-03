@@ -113,3 +113,17 @@ The representation endpoint accepts optional `source_attribution` lists for `wri
 The rerun added these roles and one synthesis instruction about their interpretation. The source passages, labels, neutral goals, available sources per cut, and provider settings stayed fixed. The operator reviewed published prose and claims together. For the Ruth packet, a clean attribution identifies the available material as the packet's summary, treats Ruth's email as a citation within it, and avoids unsupported statements about authorship, audit affiliation, or the email's recipient. A sentence that blurs these layers counts as a problem even when a later sentence clarifies them.
 
 With separated roles at `76a22a4`, all twelve analyses reached human review. Only one of three packet-only syntheses met the attribution criterion, matching the previous three-round baseline. The first described the opening quote as an excerpt attributed to the email, although its claims distinguished the office summary and the citation. The third placed the office statement in the email in the prose while distinguishing the two pieces in the claims. These cross-section discrepancies motivated binding the represented source's label directly to the role metadata and giving the model an explicit reporting-versus-citation example.
+
+The final run at `fe30b35` included `source_attribution.source_label` and repeated all four cuts in three fresh rounds. The recorded model requests confirm the document label and all declared roles in all 12 cuts.
+
+| Cut | Ready before | Ready with roles only | Ready with the source label and citation guidance |
+| --- | --- | --- | --- |
+| Caleb's interview about Sam | 2/3 | 3/3 | 3/3 |
+| Sam's displayed messages | 3/3 | 3/3 | 2/3 |
+| Ruth's renewal packet | 3/3 | 3/3 | 3/3 |
+| Ruth's email paragraph | 2/3 | 3/3 | 3/3 |
+| **Total** | **10/12** | **12/12** | **11/12** |
+
+All three final packet-only syntheses identified the packet as the available piece and explained that it cites Ruth's email. The first kept that distinction throughout. The second said that the information “came from her email,” a phrase that treats the stated source less cautiously than the rest of the synthesis. The third incorrectly said that the citation appeared in the metadata and was absent from the excerpt's text. On the stricter reading of the whole response, **one of three** syntheses kept the distinction clear throughout, the same count as the earlier baseline. In the cut with Ruth's email paragraph, the final syntheses quoted the paragraph separately from the audit recommendation reported by the packet.
+
+The final run accepted nine drafts, passed 12 source isolation checks, and recorded 80 successful provider HTTP responses using 190,299 reported tokens. A Sam-messages analysis failed context assessment because the model added unsupported keys to a gap. These results evaluate publication and source attribution on the existing synthetic cases.
