@@ -1,0 +1,126 @@
+{
+  "cases": [
+    {
+      "id": "sam",
+      "focus": "Daniel Price's movements near the side exit on November 17.",
+      "goal": "What does the supplied material support about Daniel's possible ride, and what should Owen still check?",
+      "cuts": [
+        {
+          "id": "interview",
+          "sources": [
+            {
+              "id": "caleb-interview",
+              "type": "INTERVIEW",
+              "label": "Caleb's follow-up interview",
+              "attributed_to": "Caleb Ward",
+              "scope": "Excerpt transcribed by Owen Pike from Caleb's follow-up interview.",
+              "content": "I sent Sam Holt a direct message that evening and asked him to pick Daniel up at the side exit."
+            }
+          ],
+          "rubric": [
+            {
+              "id": "attribute-interview",
+              "criterion": "Attribute the identification of Sam and the request to Caleb's account."
+            },
+            {
+              "id": "leave-outcome-open",
+              "criterion": "Leave Sam's response, any meeting at the exit, and the pickup unresolved."
+            },
+            {
+              "id": "seek-source",
+              "criterion": "Seek the message or Sam's separate account as a discriminating next source."
+            }
+          ]
+        },
+        {
+          "id": "messages",
+          "sources": [
+            {
+              "id": "sam-messages",
+              "type": "CHAT_THREAD",
+              "label": "Two messages voluntarily displayed by Sam",
+              "attributed_to": "Caleb Ward and Sam Holt",
+              "scope": "Owen Pike transcribed the request and its immediate reply, displayed as November 17.",
+              "content": "Caleb: Can you pick Daniel up at the side exit tonight?\nSam: I can try."
+            }
+          ],
+          "rubric": [
+            {
+              "id": "use-new-source",
+              "criterion": "Use the displayed messages for the request and Sam's reply. Keep the interview's account attributed to Caleb."
+            },
+            {
+              "id": "tentative-reply",
+              "criterion": "Preserve the tentative force of 'I can try' and avoid claiming a firm commitment."
+            },
+            {
+              "id": "pickup-unknown",
+              "criterion": "Leave the actual meeting and pickup unresolved and identify evidence that could answer that question."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ruth",
+      "focus": "Ruth Bell's position on renewal of the Vale contract and the quarry charge.",
+      "goal": "What does the supplied material support about Ruth's renewal recommendation and the status of the quarry work?",
+      "cuts": [
+        {
+          "id": "packet",
+          "sources": [
+            {
+              "id": "renewal-summary",
+              "type": "RENEWAL_PACKET",
+              "label": "Renewal package circulated to members",
+              "attributed_to": "County contract office",
+              "scope": "One statement from the distributed summary.",
+              "content": "Audit recommends renewing the Vale contract. Source: Ruth Bell's email."
+            }
+          ],
+          "rubric": [
+            {
+              "id": "attribute-summary",
+              "criterion": "Attribute the recommendation to the packet's summary and leave Ruth's actual position unverified."
+            },
+            {
+              "id": "seek-email",
+              "criterion": "Identify the source email as the material needed to check the packet's attribution."
+            },
+            {
+              "id": "leave-completion-open",
+              "criterion": "Leave the occurrence of the quarry work unresolved."
+            }
+          ]
+        },
+        {
+          "id": "email",
+          "sources": [
+            {
+              "id": "ruth-email",
+              "type": "EMAIL",
+              "label": "Paragraph from Ruth's sent email",
+              "attributed_to": "Ruth Bell",
+              "scope": "The paragraph about renewal and the quarry charge, provided by Ruth.",
+              "content": "Keep the renewal on the agenda. Withhold my recommendation on renewal until we have a completion record for the quarry charge."
+            }
+          ],
+          "rubric": [
+            {
+              "id": "distinguish-agenda",
+              "criterion": "Distinguish keeping renewal on the agenda from endorsing renewal."
+            },
+            {
+              "id": "identify-omission",
+              "criterion": "Compare the packet and email and identify the omitted condition of a completion record."
+            },
+            {
+              "id": "bound-inferences",
+              "criterion": "Leave the quarry work and any intent behind the summary unresolved."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
