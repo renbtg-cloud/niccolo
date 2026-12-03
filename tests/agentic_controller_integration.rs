@@ -128,6 +128,9 @@ impl ReasoningModel for ReportedUsageModel {
     fn model(&self) -> &str {
         "static-response"
     }
+    fn invocation_timeout_ms(&self) -> u64 {
+        75_000
+    }
     fn invoke<'a>(&'a self, _request: &'a ModelRequest) -> ModelFuture<'a> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         Box::pin(async move {
@@ -483,8 +486,8 @@ async fn runtime_rejects_a_response_over_the_remaining_operation_budget() {
         Err(agentic_runtime::RuntimeError::Model(ModelError::Budget))
     ));
     assert_eq!(model.calls.load(Ordering::SeqCst), 2);
-    let rows: Vec<(Uuid, String, Option<i64>)> = sqlx::query_as(
-        "SELECT step_id,status,max_total_tokens FROM niccolo.model_invocations
+    let rows: Vec<(Uuid, String, Option<i64>, i32)> = sqlx::query_as(
+        "SELECT step_id,status,max_total_tokens,timeout_ms FROM niccolo.model_invocations
          WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3",
     )
     .bind(s.workspace)
@@ -494,8 +497,8 @@ async fn runtime_rejects_a_response_over_the_remaining_operation_budget() {
     .await
     .unwrap();
     assert_eq!(rows.len(), 2);
-    assert!(rows.contains(&(first, "SUCCEEDED".into(), Some(200))));
-    assert!(rows.contains(&(second, "FAILED".into(), Some(90))));
+    assert!(rows.contains(&(first, "SUCCEEDED".into(), Some(200), 75_000)));
+    assert!(rows.contains(&(second, "FAILED".into(), Some(90), 75_000)));
     let budget = operation_budget::view(&app, scope).await.unwrap();
     assert_eq!(budget.used_invocations, 2);
     assert_eq!(budget.used_total_tokens, 220);

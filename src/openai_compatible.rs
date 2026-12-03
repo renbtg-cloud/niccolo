@@ -223,6 +223,10 @@ impl ReasoningModel for CurlOpenAiCompatibleModel {
         &self.config.model
     }
 
+    fn invocation_timeout_ms(&self) -> u64 {
+        self.config.max_time_secs * 1000
+    }
+
     fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
         Box::pin(async move {
             let body = serde_json::to_vec(&self.request_body(request))?;

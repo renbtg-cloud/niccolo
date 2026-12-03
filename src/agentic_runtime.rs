@@ -199,6 +199,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
         };
         let budget = operation_budget::require_available(pool, scope).await?;
         let mut policy = InvocationPolicy {
+            timeout_ms: model.invocation_timeout_ms(),
             max_total_tokens: Some(budget.remaining_total_tokens),
             ..InvocationPolicy::default()
         };
