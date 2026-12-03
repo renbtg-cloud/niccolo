@@ -36,7 +36,7 @@ An example of a useful result is the Sam-messages synthesis. The Ruth-packet syn
 
 ## Contracts in the runtime
 
-Niccolò now sends stage-specific response examples. A model can label a new entry with an identifier such as `claim_1` or `gap_original_report`. The runtime derives a UUID from the invocation and label before validation and persistence. References within the response use the same label, so a source link and its claim resolve together. Existing source and human context identifiers still come from the input and remain subject to the existing validation. The recorded provider response retains the model's original labels.
+Milestone 1.975 added stage-specific response examples and let the model label new entries with identifiers such as `claim_1` or `gap_original_report`. Niccolò derived UUIDs from the invocation and the label before validation and persistence. References within the response use the same label, so a source link and its claim resolve together. Existing source and human context identifiers still come from the input and remain subject to the existing validation. The recorded provider response retains the model's original labels.
 
 The four-cut check used the same provider settings and isolation checks. The forwarder relayed the responses and recorded usage. The examples and attribution guidance in this run came from Niccolò itself.
 
@@ -83,3 +83,25 @@ Operator review considered the published prose and its structured claims togethe
 - The published email synthesis identified the condition omitted by the packet. It quoted Ruth's directions to keep the renewal on the agenda and withhold her recommendation pending a completion record.
 
 The variation across rounds is observable with a fixed runtime contract. The blocked responses expose operational reliability issues. Unsupported provenance details also appeared in published responses, so publication alone leaves source attribution for human review. These repetitions cover the four existing synthetic cuts.
+
+### Backend-generated proposal identifiers
+
+The runtime assigns IDs to new gaps, questions, question outcomes, source searches, and challenges before the existing typed validation. The ID comes from the recorded invocation and the entry's position within its collection. Outcomes use their parent question as the scope. The same recorded response resolves to the same IDs on replay. A copied ID in a proposal cannot select or replace a stored entry. Claim references and references to stored evidence or context still follow their existing validation. The recorded provider response remains available with its original identifiers.
+
+The model prompts and evaluation fixture stayed fixed. A regression through PostgreSQL supplied a previously recorded analysis-level gap UUID in a new claim-linked proposal and omitted both outcome IDs from a clarification. The original gap retained its identity and scope. The new gap was linked to the claim and both outcomes were recorded under the new question.
+
+An intermediate implementation handled copied and missing IDs while still requiring supplied labels to have recognized prefixes or UUID syntax. It reached review in 11 of 12 cuts. The remaining cut failed during context reasoning when the model used labels such as `assumption_gap_1`. The final implementation makes proposal identity independent of every provider-supplied label.
+
+The final implementation at `e10c7cc` was exercised in three fresh rounds using the same runner, fixture, and direct DeepSeek settings.
+
+| Cut | Round 1 | Round 2 | Round 3 | Before | After |
+| --- | --- | --- | --- | --- | --- |
+| Caleb's interview about Sam | Synthesis blocked | Ready | Ready | 2/3 | 2/3 |
+| Sam's displayed messages | Ready | Ready | Ready | 2/3 | 3/3 |
+| Ruth's renewal packet | Ready | Ready | Ready | 3/3 | 3/3 |
+| Ruth's email paragraph | Ready | Alternatives check blocked | Ready | 1/3 | 2/3 |
+| **Published and ready for review** | **3/4** | **3/4** | **4/4** | **8/12** | **10/12** |
+
+Blocks caused by IDs for **new proposals** went from three to zero. In two published syntheses, the invocation ledger shows that DeepSeek copied an existing gap UUID from its input and tried to attach the proposed gap to a claim. Both writes succeeded with fresh IDs. The regression also covers missing outcome IDs. One remaining analysis contained an unsupported `links` field. The other copied instructional placeholders into its output, including the string `existing human contribution UUID` where a real human context reference would be required.
+
+The API accepted 10 of 12 drafts and the source isolation checks passed in all 12 cuts. All 81 provider calls returned HTTP 200 and used 186,567 reported tokens. The comparison measures readiness on the repeated synthetic fixture. It leaves attribution quality outside this change.
