@@ -59,3 +59,27 @@ The following run published both Sam syntheses. Only the messages cut reached hu
 - **Ruth's email.** The published synthesis separated keeping renewal on the agenda from withholding a recommendation until a completion record exists. It left completion unresolved. The comparison would be clearer if it explicitly said that the packet cites Ruth's email and omits the condition expressed in the supplied paragraph. The separate draft failed because it proposed `PRESUPPOSES` relations starting from propositions.
 
 The confirmation used 26 provider calls and 62,876 reported tokens. Two syntheses were published and reached human review, compared with zero under the original contract. Draft acceptance and readiness for human review measure separate parts of the API. The semantic judgments come from the same held-out rubric and operator review as the preceding runs. Publication and attribution varied across runs.
+
+### Three repetitions on the same runtime contract
+
+Three new rounds used commit `83efdb3`, an unchanged API binary, the same fixture and runner, and the same direct DeepSeek configuration. Each round used a fresh workspace. Each case added its second source only after analyzing its first cut. The relay applied the same settings as the confirmation (thinking disabled, 4096 generated tokens per call, 90-second timeout in Niccolò) and left the runtime's prompt intact. The tested model name was `deepseek-v4-pro`. Fresh workspace and analysis identifiers vary across rounds.
+
+| Cut | Round 1 | Round 2 | Round 3 | Published and ready for review |
+| --- | --- | --- | --- | --- |
+| Caleb's interview about Sam | Ready | Ready | Synthesis blocked | 2/3 |
+| Sam's displayed messages | Ready | Synthesis blocked | Ready | 2/3 |
+| Ruth's renewal packet | Ready | Ready | Ready | 3/3 |
+| Ruth's email paragraph | Ready | Context assessment blocked | Synthesis blocked | 1/3 |
+| **Total** | **4/4** | **2/4** | **2/4** | **8/12** |
+
+The API accepted 11 of 12 investigator-text drafts. The source isolation check passed in all 12 cuts. All 77 provider calls returned HTTP 200 and used 175,628 reported tokens in total. Publication and readiness matched in all 12 cuts.
+
+The step ledger and provider responses show four validation or application failures. In round 2, the model omitted the IDs of two possible clarification outcomes for Ruth's email, and the Sam-messages synthesis added an unsupported `uncertainties` field. The latter reply still interpreted “I can try” as tentative and left the pickup unconfirmed. In round 3, both blocked syntheses reused the UUID of an analysis-level gap and attempted to attach it to a claim. The database confirmed both gaps were already recorded without a claim association.
+
+Operator review considered the published prose and its structured claims together:
+
+- Both published interview syntheses attributed the request to Caleb and left the pickup open. Both published messages syntheses preserved the tentative reply and called for independent confirmation of whether the pickup occurred.
+- All three packet-only syntheses attributed the recommendation to the summary, sought Ruth's email and left the quarry work unresolved. The first kept the source roles straight. The second called the investigator the author of the excerpt, conflating the producer of the transcription with authorship of the underlying text. The third described the contract office as the email recipient, a detail the supplied packet does not establish.
+- The published email synthesis identified the condition omitted by the packet. It quoted Ruth's directions to keep the renewal on the agenda and withhold her recommendation pending a completion record.
+
+The variation across rounds is observable with a fixed runtime contract. The blocked responses expose operational reliability issues. Unsupported provenance details also appeared in published responses, so publication alone leaves source attribution for human review. These repetitions cover the four existing synthetic cuts.
