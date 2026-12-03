@@ -1,8 +1,10 @@
 //! Source bounds derived from declarations and the text in a frozen cut.
-use super::{FrozenArtifact, FrozenArtifactRepresentation, FrozenInputPacket};
+use super::{FrozenArtifact, FrozenArtifactRepresentation, FrozenInputPacket, PacketError};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
+
+const MAX_CITATION_CONTEXT_BYTES: usize = 24 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CitationContext {
@@ -12,6 +14,8 @@ pub struct CitationContext {
     pub availability_in_cut: CitationAvailability,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matching_artifact_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scope_note: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,25 +30,35 @@ pub enum CitationAvailability {
     TextOfUnknownCompletenessSupplied,
 }
 
-pub(crate) fn attach_citation_context(input: &mut FrozenInputPacket) {
+pub(crate) fn attach_citation_context(input: &mut FrozenInputPacket) -> Result<(), PacketError> {
     if !input.artifact_representations.iter().any(|piece| {
         piece
             .source_attribution
             .as_ref()
             .is_some_and(|source| !source.cited_sources.is_empty())
     }) {
-        return;
+        return Ok(());
     }
     let contexts = contexts(
         &input.artifacts,
         &input.artifact_representations,
         input.artifact_packet_truncated,
     );
+    let mut remaining_bytes = MAX_CITATION_CONTEXT_BYTES;
     for (representation, context) in input.artifact_representations.iter_mut().zip(contexts) {
         if let Some(source) = &mut representation.source_attribution {
-            source.citation_context = context;
+            source.citation_context.clear();
+            for item in context {
+                let bytes = serde_json::to_vec(&item)?.len() + 1;
+                if bytes > remaining_bytes {
+                    break;
+                }
+                remaining_bytes -= bytes;
+                source.citation_context.push(item);
+            }
         }
     }
+    Ok(())
 }
 
 fn contexts(
@@ -110,11 +124,21 @@ fn contexts(
                     } else {
                         (NoMatchingTextSupplied, identified)
                     };
+                    let source_label = piece.source_attribution.as_ref()
+                        .and_then(|source| source.source_label.as_deref())
+                        .unwrap_or("The source of this excerpt");
+                    let scope = match availability_in_cut {
+                        NoMatchingTextSupplied => "No separately identified text of the cited source is supplied in this cut. What it says and whether the reported information came from it remain open.",
+                        PartialTextSupplied => "This cut supplies partial text of the identified cited source. Compare only the supplied words and leave the unseen context open.",
+                        TextDeclaredComplete | TextOfUnknownCompletenessSupplied => "Text of the identified cited source is supplied in this cut. Verify what it says from that text.",
+                        AmbiguousLabel | OnlyCitingArtifactMatches | TruncatedCut => "The citation alone leaves the identity or coverage of the cited source unresolved in this cut.",
+                    };
                     CitationContext {
                         citation_index,
                         cited_label_in_excerpt: piece.content.contains(label.as_str()),
                         availability_in_cut,
                         matching_artifact_id,
+                        scope_note: format!("{source_label} cites {label}. {scope}"),
                     }
                 })
                 .collect()
@@ -172,9 +196,13 @@ mod tests {
             NoMatchingTextSupplied
         );
         assert!(only_report[0][0].cited_label_in_excerpt);
+        assert!(only_report[0][0].scope_note.starts_with(
+            "Circulated report cites Engineer's email. No separately identified text"
+        ));
         let both = contexts(&[], &[report.clone(), email], false);
         assert_eq!(both[0][0].availability_in_cut, PartialTextSupplied);
         assert_eq!(both[0][0].matching_artifact_id, Some(email_id));
+        assert!(both[0][0].scope_note.contains("supplies partial text"));
         assert!(both[1].is_empty());
         let truncated = contexts(&[], &[report], true);
         assert_eq!(truncated[0][0].availability_in_cut, TruncatedCut);

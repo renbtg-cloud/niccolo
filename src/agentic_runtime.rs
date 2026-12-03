@@ -158,7 +158,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
         }
         let mut packet = reasoning_packet::build(pool, analysis_scope).await?;
         if step.kind == "SYNTHESIZE" {
-            reasoning_packet::attach_citation_context(&mut packet.frozen_input);
+            reasoning_packet::attach_citation_context(&mut packet.frozen_input)?;
         }
         let packet_sha = reasoning_packet::sha256(&packet)?;
         let packet_evidence_ids = packet
