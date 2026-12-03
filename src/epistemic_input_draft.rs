@@ -51,7 +51,9 @@ pub(crate) fn request(text: &str) -> Option<ModelRequest> {
                 "Write in the input language. Retain uncertainty, negation, scope, source attribution and unresolved identities as part of the text. A tentative or attributed claim must stay tentative or attributed even when split into smaller objects.",
                 "Use PROPOSITION for a statement, HYPOTHESIS for an explicit possibility offered for investigation, ASSUMPTION for an explicit what-if premise, INFORMATION_GAP for an explicit unknown, and QUESTION for a question. Never propose a verified finding.",
                 "Use exact contiguous source excerpts copied from the input, including any qualifier or attribution that governs the statement. Do not invent sources, participants, or facts. Return empty lists if there is no meaningful case content.",
+                "Every object has kind, text and source_excerpt. Use source labels and scope notes to attribute substantive statements.",
                 "Only propose a connection if supported by the wording. Use zero-based indices into objects. Keep temporal phrases in the object text. Do not turn sequence into causation.",
+                "Use an empty relations array for statements that lack an explicit logical connection. Each relation needs different endpoints and an explanation. ADDRESSES_GAP goes from QUESTION to INFORMATION_GAP. TESTS_HYPOTHESIS goes from QUESTION to HYPOTHESIS. PRESUPPOSES starts at QUESTION.",
                 "Return only the objects and relations keys. Both arrays are required."
             ],
             "objects": {"max_items":MAX_OBJECTS,"item":{"kind":"PROPOSITION | HYPOTHESIS | ASSUMPTION | INFORMATION_GAP | QUESTION","text":"string","source_excerpt":"exact input substring"}},

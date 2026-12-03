@@ -1,0 +1,297 @@
+//! The model-facing response contract and its invocation-scoped identifiers.
+
+use crate::reasoning_packet::FrozenInputPacket;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+const UPDATE_STEPS: &[&str] = &[
+    "ASSESS_CONTEXT",
+    "CHECK_ASSUMPTIONS",
+    "CHECK_ALTERNATIVES",
+    "PROPOSE_CLARIFICATION",
+];
+
+pub(crate) fn is_update(step: &str) -> bool {
+    UPDATE_STEPS.contains(&step)
+}
+
+pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
+    if step == "SYNTHESIZE" {
+        let mut links = json!({});
+        if !input.source_fragments.is_empty() {
+            links["source_links"] = json!([{
+                "claim_id":"claim_1","evidence_id":"existing source fragment UUID",
+                "relation":"SUPPORTS_AS_USED | CONTRADICTS_AS_USED | CONTEXT_ONLY"
+            }]);
+        }
+        if !input.contributions.is_empty() {
+            links["context_links"] = json!([{
+                "claim_id":"claim_1","contribution_id":"existing contribution UUID",
+                "relation":"INFORMS | QUALIFIES | CONFLICTS_WITH_REPORTED_CONTEXT"
+            }]);
+        }
+        if input.workbench_support.as_ref().is_some_and(|basis| {
+            basis
+                .routes
+                .iter()
+                .any(|route| route.suspended_by_decision_id.is_none() && !route.grounds_truncated)
+        }) {
+            links["workbench_support_links"] = json!([{
+                "claim_id":"claim_1","argument_id":"frozen Workbench argument UUID",
+                "grounding_set_id":"frozen Workbench route UUID"
+            }]);
+        }
+        json!({
+            "response_example":{
+                "purpose":step, "status":"ok", "niccolo_artifact":{
+                    "answer_text":"Answer the inquiry goal with named sources and qualifications.",
+                    "coverage_note":"State what the available sources cover and the material gaps.",
+                    "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"An attributed finding."}]
+                }
+            },
+            "claim_kinds":["OBSERVATION","INFERENCE","RECOMMENDATION","UNCERTAINTY"],
+            "optional_link_fields":links,
+            "other_optional_fields":{
+                "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"Information still needed","requested_source_kind":null}],
+                "clarifications":[{"question_id":"question_1","text":"What evidence could answer the gap?","reason":"Why it would matter"}]
+            },
+            "instructions":[
+                "Return the response instance only. Use a few material claims with consecutive ordinals and distinct local IDs like claim_1 and claim_2.",
+                "Attribute a claim in a summary or transcript to that piece. A source it mentions is a lead until that source is itself available in the packet.",
+                "When original and derived material are both present, explain material differences and how they change support. Keep unsupported outcomes open.",
+                "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
+                "Use only link types listed in optional_link_fields and copy their external UUIDs exactly from the input. Omit unused optional fields. Never invent a link or an external UUID.",
+                "Keep observations, source statements and inferences distinct. Hypotheses and what-if assumptions require human authorship. Do not execute actions."
+            ],
+            "niccolo_rules":{
+                "workbench_shared_origin_guidance":"Use workbench_support.shared_artifact_origins to identify support routes with a recorded common origin. When citing those routes for the same claim, describe the shared origin and count it once for corroboration. Treat the recorded derivation as attributed. Missing or truncated provenance leaves independence unresolved.",
+                "suspended_or_truncated_workbench_routes_cannot_be_used_as_support":true,
+                "suspended_workbench_routes_may_be_explained_as_history":true
+            }
+        })
+    } else if is_update(step) {
+        update_contract(step)
+    } else if step == "CHALLENGE_SYNTHESIS" {
+        json!({
+            "response_example":{"purpose":step,"status":"ok","niccolo_challenge":{
+                "challenges":[{"challenge_id":"challenge_1","kind":"COVERAGE_GAP","text":"A material limitation grounded in the supplied material.","materiality":60}]
+            }},
+            "challenge_kinds":["COUNTEREVIDENCE","ALTERNATIVE","ASSUMPTION_RISK","COVERAGE_GAP","OTHER"],
+            "instructions":[
+                "Return the response instance only. Use distinct local IDs like challenge_1 and integer materiality from 0 to 100.",
+                "Challenge unsupported attribution, counterevidence and coverage. Keep human-authored hypotheses as the only interpretations in scope.",
+                "Return challenges: [] when no material challenge is warranted. Do not execute actions."
+            ]
+        })
+    } else {
+        json!({"response_example":{"purpose":step,"status":"ok"}})
+    }
+}
+
+fn update_contract(step: &str) -> Value {
+    let mut fields = json!({
+        "used_contribution_ids":["existing human contribution UUID"],
+        "evidence_gaps":[{"gap_id":"gap_1","description":"Material information that remains missing","requested_source_kind":null}],
+        "clarifications":[{
+            "question_id":"question_1","text":"A discriminating question","reason":"Why the answer bears on the goal",
+            "possible_outcomes":[{"outcome_id":"outcome_1","label":"One bounded answer","effect_note":"How it would change the inquiry"}],
+            "decision_relevance":70,"acquisition_cost":20,"cheaper_alternative":null
+        }]
+    });
+    if step == "CHECK_ALTERNATIVES" {
+        fields["source_queries"] = json!([{
+            "query_id":"query_1","query":"Search text for material already in the Situation",
+            "rationale":"Why to look","expected_observation":"What would be informative",
+            "direction":"DISCRIMINATE","interpretation_id":null
+        }]);
+    }
+    json!({
+        "response_example":{"purpose":step,"status":"ok","niccolo_update":{}},
+        "optional_update_fields":fields,
+        "instructions":[
+            "Return actual case data in the response shape. Return an empty niccolo_update if this step has no applicable update.",
+            "Use only the listed optional fields with their exact item keys. Omit unused fields. Use distinct local IDs for new entries.",
+            "One material gap or discriminating question is usually sufficient. Seek any missing original when a summary alone attributes a statement to it.",
+            "Human context is not evidence. Do not create hypotheses or assumptions. Preserve attribution, temporality, source scope and human authority.",
+            "Source queries are allowed only in CHECK_ALTERNATIVES. They search frozen material and do not establish facts. Scores are scheduling heuristics, not truth probabilities.",
+            "Actor labels, affiliations, authorization, source scope and hash continuity do not establish awareness, influence, misconduct, neutrality or credibility. Ground those distinctions in case-specific observations.",
+            "Distinguish what is unavailable from evidence of absence. State material conditions that would reverse a conclusion where relevant."
+        ]
+    })
+}
+
+fn resolve_id(row: &mut Value, field: &str, prefix: &str, scope: Uuid) {
+    let Some(label) = row[field].as_str() else {
+        return;
+    };
+    let Some(number) = label.strip_prefix(prefix) else {
+        return;
+    };
+    if number.is_empty() || number.len() > 9 || !number.bytes().all(|c| c.is_ascii_digit()) {
+        return;
+    }
+    // Retries of the same recorded response resolve to the same backend IDs.
+    let mut digest = Sha256::new();
+    digest.update(b"niccolo-model-local-id");
+    digest.update(scope.as_bytes());
+    digest.update(label.as_bytes());
+    let bytes = digest.finalize();
+    let id = uuid::Builder::from_custom_bytes(bytes[..16].try_into().unwrap()).into_uuid();
+    row[field] = json!(id);
+}
+
+fn rows<'a>(value: &'a mut Value, field: &str) -> impl Iterator<Item = &'a mut Value> {
+    value
+        .get_mut(field)
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+}
+
+pub(crate) fn resolve_local_ids(step: &str, response: &Value, invocation: Uuid) -> Value {
+    let mut resolved = response.clone();
+    if step == "SYNTHESIZE" {
+        let Some(artifact) = resolved.get_mut("niccolo_artifact") else {
+            return resolved;
+        };
+        for collection in [
+            "claims",
+            "workbench_support_links",
+            "source_links",
+            "context_links",
+            "evidence_gaps",
+        ] {
+            for row in rows(artifact, collection) {
+                resolve_id(row, "claim_id", "claim_", invocation);
+            }
+        }
+        for gap in rows(artifact, "evidence_gaps") {
+            resolve_id(gap, "gap_id", "gap_", invocation);
+        }
+        for question in rows(artifact, "clarifications") {
+            resolve_id(question, "question_id", "question_", invocation);
+        }
+    } else if is_update(step) {
+        let Some(update) = resolved.get_mut("niccolo_update") else {
+            return resolved;
+        };
+        for gap in rows(update, "evidence_gaps") {
+            resolve_id(gap, "gap_id", "gap_", invocation);
+        }
+        for question in rows(update, "clarifications") {
+            resolve_id(question, "question_id", "question_", invocation);
+            if let Some(scope) = question["question_id"]
+                .as_str()
+                .and_then(|id| Uuid::parse_str(id).ok())
+            {
+                for outcome in rows(question, "possible_outcomes") {
+                    resolve_id(outcome, "outcome_id", "outcome_", scope);
+                }
+            }
+        }
+        for query in rows(update, "source_queries") {
+            resolve_id(query, "query_id", "query_", invocation);
+        }
+    } else if step == "CHALLENGE_SYNTHESIS"
+        && let Some(challenge) = resolved.get_mut("niccolo_challenge")
+    {
+        for row in rows(challenge, "challenges") {
+            resolve_id(row, "challenge_id", "challenge_", invocation);
+        }
+    }
+    resolved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{adversarial_challenge, model_artifacts, reasoning_updates};
+
+    #[test]
+    fn synthesis_resolves_claim_links_without_rewriting_external_ids() {
+        let evidence = Uuid::new_v4();
+        let invocation = Uuid::new_v4();
+        let response = json!({"niccolo_artifact":{
+            "answer_text":"A source reports an arrival.","coverage_note":"One excerpt.",
+            "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"A source reports an arrival."}],
+            "source_links":[{"claim_id":"claim_1","evidence_id":evidence,"relation":"SUPPORTS_AS_USED"}],
+            "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"The departure time is unknown."}]
+        }});
+        let first = resolve_local_ids("SYNTHESIZE", &response, invocation);
+        let parsed = model_artifacts::parse(&first).unwrap().unwrap();
+        let claim = parsed.claims[0].claim_id;
+        assert_eq!(parsed.source_links[0].claim_id, claim);
+        assert_eq!(parsed.source_links[0].evidence_id, evidence);
+        assert_eq!(parsed.evidence_gaps[0].claim_id, Some(claim));
+        assert_eq!(
+            first,
+            resolve_local_ids("SYNTHESIZE", &response, invocation)
+        );
+        assert_ne!(
+            first,
+            resolve_local_ids("SYNTHESIZE", &response, Uuid::new_v4())
+        );
+        assert_eq!(
+            response["niccolo_artifact"]["claims"][0]["claim_id"],
+            "claim_1"
+        );
+
+        let mut dangling = response;
+        dangling["niccolo_artifact"]["source_links"][0]["claim_id"] = json!("claim_2");
+        assert!(
+            model_artifacts::parse(&resolve_local_ids("SYNTHESIZE", &dangling, invocation))
+                .is_err()
+        );
+        dangling["niccolo_artifact"]["source_links"][0]["claim_id"] = json!("claim_1");
+        dangling["niccolo_artifact"]["source_links"][0]["evidence_id"] = json!("claim_1");
+        assert!(
+            model_artifacts::parse(&resolve_local_ids("SYNTHESIZE", &dangling, invocation))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn updates_scope_repeated_outcome_labels_and_keep_legacy_uuids() {
+        let prior_id = Uuid::new_v4();
+        let invocation = Uuid::new_v4();
+        let response = json!({"niccolo_update":{
+            "evidence_gaps":[{"gap_id":prior_id,"description":"Missing source."}],
+            "clarifications":[
+                {"question_id":"question_1","text":"First question?","reason":"First reason.",
+                    "possible_outcomes":[{"outcome_id":"outcome_1","label":"Yes","effect_note":"Supports the account."}]},
+                {"question_id":"question_2","text":"Second question?","reason":"Second reason.",
+                    "possible_outcomes":[{"outcome_id":"outcome_1","label":"No","effect_note":"Weakens the account."}]}
+            ]
+        }});
+        let update = resolve_local_ids("ASSESS_CONTEXT", &response, invocation);
+        let update = reasoning_updates::parse(&update).unwrap().unwrap();
+        assert_eq!(update.evidence_gaps[0].gap_id, prior_id);
+        assert_ne!(
+            update.clarifications[0].question_id,
+            update.clarifications[1].question_id
+        );
+        assert_ne!(
+            update.clarifications[0].possible_outcomes[0].outcome_id,
+            update.clarifications[1].possible_outcomes[0].outcome_id
+        );
+    }
+
+    #[test]
+    fn challenge_accepts_local_ids_and_rejects_foreign_labels() {
+        let invocation = Uuid::new_v4();
+        let mut response = json!({"niccolo_challenge":{"challenges":[{
+            "challenge_id":"challenge_1","kind":"COVERAGE_GAP","text":"Only one source is available.","materiality":60
+        }]}});
+        let parse = |response| {
+            adversarial_challenge::parse(&resolve_local_ids(
+                "CHALLENGE_SYNTHESIS",
+                response,
+                invocation,
+            ))
+        };
+        assert_eq!(parse(&response).unwrap().unwrap().challenges.len(), 1);
+        response["niccolo_challenge"]["challenges"][0]["challenge_id"] = json!("claim_1");
+        assert!(parse(&response).is_err());
+    }
+}

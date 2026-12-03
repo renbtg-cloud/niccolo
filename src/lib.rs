@@ -469,6 +469,7 @@ pub mod model_adapter;
 
 pub mod openai_compatible;
 
+mod agentic_response;
 pub mod agentic_runtime;
 
 pub mod reasoning_packet;

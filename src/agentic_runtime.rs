@@ -2,8 +2,8 @@
 //! The runtime may execute reasoning steps, but human-required steps always hand control back.
 use crate::bff_operations::OperationScope;
 use crate::{
-    adversarial_challenge, agentic_controller, agentic_policy, analysis_coverage, analysis_quality,
-    bff_operations, model_adapter, model_artifacts, observation_query_ledger,
+    adversarial_challenge, agentic_controller, agentic_policy, agentic_response, analysis_coverage,
+    analysis_quality, bff_operations, model_adapter, model_artifacts, observation_query_ledger,
     observation_retrieval, operation_budget, reasoning_handoff, reasoning_packet,
     reasoning_proposals, reasoning_updates,
 };
@@ -167,35 +167,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
         let request = ModelRequest {
             purpose: step.kind.clone(),
             input: json!({"operation_id":scope.operation,"analysis_id":analysis,"label":step.label,"plan_revision":plan_revision,"reasoning_packet_sha256":packet_sha,"reasoning_packet":packet}),
-            output_contract: if step.kind == "SYNTHESIZE" {
-                json!({
-                    "type":"object", "required":["purpose","status","niccolo_artifact"],
-                    "niccolo_artifact":{
-                        "required":["answer_text","coverage_note","claims"],
-                        "optional":["source_links","context_links","workbench_support_links","evidence_gaps","clarifications"],
-                        "workbench_support_links":[{"claim_id":"claim UUID", "argument_id":"frozen Workbench argument UUID", "grounding_set_id":"frozen Workbench route UUID"}]
-                    },
-                    "niccolo_rules":{
-                        "separate_evidence_from_inference":true,
-                        "hypotheses_and_what_if_assumptions_are_human_authored":true,
-                        "do_not_generate_hypotheses_or_assumptions":true,
-                        "do_not_execute_human_actions":true,
-                        "cite_workbench_support_using_frozen_route_ids":true,
-                        "workbench_shared_origin_guidance":"Use workbench_support.shared_artifact_origins to identify support routes with a recorded common origin. When citing those routes for the same claim, describe the shared origin and count it once for corroboration. Treat the recorded derivation as attributed. Missing or truncated provenance leaves independence unresolved.",
-                        "suspended_or_truncated_workbench_routes_cannot_be_used_as_support":true,
-                        "suspended_workbench_routes_may_be_explained_as_history":true
-                    }
-                })
-            } else if matches!(
-                step.kind.as_str(),
-                "ASSESS_CONTEXT" | "CHECK_ASSUMPTIONS" | "PROPOSE_CLARIFICATION" | "CHECK_ALTERNATIVES"
-            ) {
-                json!({"type":"object","required":["purpose","status","niccolo_update"],"niccolo_update":{"optional":["used_contribution_ids","evidence_gaps","clarifications","source_queries"]},"clarification_value_fields":{"possible_outcomes":"bounded answer or observation classes with effect notes","decision_relevance":"0-100 scheduling heuristic","acquisition_cost":"0-100 effort/cost heuristic","cheaper_alternative":"optional cheaper way to answer the same discriminator"},"niccolo_rules":{"human_context_is_not_evidence":true,"source_queries_are_retrieval_intents_not_facts":true,"question_value_scores_are_scheduling_heuristics_not_truth_probabilities":true,"hypotheses_and_what_if_assumptions_are_human_authored":true,"do_not_generate_hypotheses_or_assumptions":true,"questions_may_identify_gaps_without_inventing_explanations":true,"temporal_assertions_keep_their_qualification":true,"later_information_must_not_be_projected_backward_without_support":true,"formal_authority_is_not_practical_influence":true,"inferred_awareness_is_not_observed_knowledge":true,"source_scope_statuses_are_not_evidence_of_misconduct":true,"uncollected_or_unknown_source_families_forbid_claiming_no_evidence_exists":true,"collection_roles_do_not_establish_original_authorship_or_neutrality":true,"summaries_and_transforms_remain_derived_material":true,"byte_or_hash_continuity_does_not_establish_pre_collection_authenticity_or_completeness":true,"decision_readiness_may_coexist_with_unresolved_unknowns":true,"material_reversal_conditions_should_be_exposed_before_stopping":true,"human_owns_consequential_decisions":true,"actor_kind_is_revisable_metadata_not_an_investigation_gate":true,"software_human_mixed_or_unknown_subjects_can_all_be_investigated_from_observable_behavior":true,"actor_kind_does_not_establish_mind_or_consciousness":true,"political_affiliation_does_not_change_misconduct_or_credibility_inference_without_case_specific_connecting_observations":true,"separate_evidence_from_inference":true,"do_not_execute_human_actions":true}})
-            } else if step.kind == "CHALLENGE_SYNTHESIS" {
-                json!({"type":"object","required":["purpose","status","niccolo_challenge"],"niccolo_challenge":{"required":["challenges"]},"niccolo_rules":{"seek_counterevidence":true,"challenge_only_explicit_human_authored_structure":true,"do_not_generate_hypotheses_or_assumptions":true,"challenge_is_not_truth":true,"do_not_execute_human_actions":true}})
-            } else {
-                json!({"type":"object","required":["purpose","status"],"niccolo_rules":{"separate_evidence_from_inference":true,"hypotheses_and_what_if_assumptions_are_human_authored":true,"do_not_generate_hypotheses_or_assumptions":true,"do_not_execute_human_actions":true}})
-            },
+            output_contract: agentic_response::contract(&step.kind, &packet.frozen_input),
         };
         let budget = operation_budget::require_available(pool, scope).await?;
         let mut policy = InvocationPolicy {
@@ -232,6 +204,8 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         .response
                         .as_ref()
                         .expect("successful invocation has response");
+                    let response =
+                        agentic_response::resolve_local_ids(&step.kind, response, v.invocation_id);
                     if step.kind == "INSPECT_SOURCES" {
                         analysis_coverage::record_many(
                             pool,
@@ -244,7 +218,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         .await?;
                     }
                     if step.kind == "SYNTHESIZE" {
-                        let artifact = model_artifacts::parse(response)?
+                        let artifact = model_artifacts::parse(&response)?
                             .ok_or(model_artifacts::ArtifactError::Invalid)?;
                         model_artifacts::validate_restricted_mvp_authorship(&artifact)?;
                         model_artifacts::apply(
@@ -258,14 +232,8 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                             &artifact,
                         )
                         .await?;
-                    } else if matches!(
-                        step.kind.as_str(),
-                        "ASSESS_CONTEXT"
-                            | "CHECK_ASSUMPTIONS"
-                            | "PROPOSE_CLARIFICATION"
-                            | "CHECK_ALTERNATIVES"
-                    ) {
-                        let update = reasoning_updates::parse(response)?
+                    } else if agentic_response::is_update(&step.kind) {
+                        let update = reasoning_updates::parse(&response)?
                             .ok_or(reasoning_updates::UpdateError::Invalid)?;
                         reasoning_updates::validate_restricted_mvp_authorship(&update)?;
                         if step.kind != "CHECK_ALTERNATIVES" && !update.source_queries.is_empty() {
@@ -306,7 +274,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                             }
                         }
                     } else if step.kind == "CHALLENGE_SYNTHESIS" {
-                        let artifact = adversarial_challenge::parse(response)?
+                        let artifact = adversarial_challenge::parse(&response)?
                             .ok_or(adversarial_challenge::ChallengeError::Invalid)?;
                         adversarial_challenge::apply(
                             pool,
