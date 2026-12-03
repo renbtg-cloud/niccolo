@@ -6,6 +6,7 @@ use crate::reasoning_packet::FrozenInputPacket;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
+use std::ops::Range;
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -18,7 +19,9 @@ pub enum ArtifactError {
     HumanAuthorshipRequired,
     #[error("synthesis cited a Workbench route outside the frozen usable support")]
     WorkbenchSupportUnavailable,
-    #[error("synthesis claim is missing a verified source passage or cited an invalid passage")]
+    #[error(
+        "synthesis claim is missing a passage reference or cites material outside the supplied sources"
+    )]
     RepresentationPassageUnavailable,
     #[error("artifact replay conflicts with stored analysis")]
     Conflict,
@@ -58,9 +61,21 @@ pub struct RepresentationPassage {
     pub source_label: String,
     pub scope_locator: String,
     pub excerpt: String,
-    pub start_byte: usize,
-    pub end_byte: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_byte: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_byte: Option<usize>,
     pub relation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_reason: Option<PassagePendingReason>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PassagePendingReason {
+    NoMatch,
+    AmbiguousMatch,
+    ExcerptTooLong,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -313,22 +328,56 @@ pub fn parse(response: &Value) -> Result<Option<SynthesisArtifact>, ArtifactErro
     Ok(Some(a))
 }
 
-fn passage_start(content: &str, quote: &str) -> Option<usize> {
-    let first_char = quote.chars().next()?;
-    let start = content.find(quote)?;
-    // Search past the first character so overlapping occurrences also fail.
-    (!content[start + first_char.len_utf8()..].contains(quote)).then_some(start)
+fn unique_passage(content: &str, quote: &str) -> Result<Range<usize>, PassagePendingReason> {
+    use PassagePendingReason::{AmbiguousMatch, NoMatch};
+    let first_char = quote.chars().next().ok_or(NoMatch)?;
+    let start = content.find(quote).ok_or(NoMatch)?;
+    if content[start + first_char.len_utf8()..].contains(quote) {
+        return Err(AmbiguousMatch);
+    }
+    Ok(start..start + quote.len())
 }
 
-pub(crate) fn validate_presented_passages(
+fn passage_range(content: &str, quote: &str) -> Result<Range<usize>, PassagePendingReason> {
+    match unique_passage(content, quote) {
+        Err(PassagePendingReason::NoMatch) => (),
+        result => return result,
+    }
+
+    // Collapse each whitespace run to one space and keep a mapping back to
+    // the byte positions in the unmodified representation.
+    let mut normalized = String::new();
+    let mut offsets = Vec::new();
+    let mut end: usize = 0;
+    for word in content.split_whitespace() {
+        if !normalized.is_empty() {
+            normalized.push(' ');
+            offsets.push(end);
+        }
+        let remaining = &content[end..];
+        let start = end + remaining.len() - remaining.trim_start().len();
+        end = start + word.len();
+        normalized.push_str(word);
+        offsets.extend(start..end);
+    }
+    let needle = quote.split_whitespace().collect::<Vec<_>>().join(" ");
+    let matched = unique_passage(&normalized, &needle)?;
+    let range = offsets[matched.start]..offsets[matched.end - 1] + 1;
+    if range.len() > 4096 {
+        return Err(PassagePendingReason::ExcerptTooLong);
+    }
+    Ok(range)
+}
+
+pub(crate) fn validate_presented_references(
     artifact: &SynthesisArtifact,
     input: &FrozenInputPacket,
 ) -> Result<(), ArtifactError> {
     if artifact.representation_links.iter().any(|link| {
-        !input.artifact_representations.iter().any(|source| {
-            source.representation_id == link.representation_id
-                && passage_start(&source.content, &link.excerpt).is_some()
-        })
+        !input
+            .artifact_representations
+            .iter()
+            .any(|source| source.representation_id == link.representation_id)
     }) {
         return Err(ArtifactError::RepresentationPassageUnavailable);
     }
@@ -380,18 +429,27 @@ async fn representation_passages_in(
                 .iter()
                 .find(|(id, ..)| *id == link.representation_id)
                 .ok_or(ArtifactError::RepresentationPassageUnavailable)?;
-            let start_byte = passage_start(content, &link.excerpt)
-                .ok_or(ArtifactError::RepresentationPassageUnavailable)?;
+            let (excerpt, start_byte, end_byte, pending_reason) =
+                match passage_range(content, &link.excerpt) {
+                    Ok(range) => (
+                        content[range.clone()].to_owned(),
+                        Some(range.start),
+                        Some(range.end),
+                        None,
+                    ),
+                    Err(reason) => (link.excerpt, None, None, Some(reason)),
+                };
             Ok(RepresentationPassage {
                 claim_id: link.claim_id,
                 artifact_id: *artifact_id,
                 representation_id: link.representation_id,
                 source_label: label.clone(),
                 scope_locator: locator.clone(),
-                end_byte: start_byte + link.excerpt.len(),
-                excerpt: link.excerpt,
+                end_byte,
+                excerpt,
                 start_byte,
                 relation: link.relation,
+                pending_reason,
             })
         })
         .collect()
@@ -580,10 +638,35 @@ mod tests {
     fn exact_passages_require_a_unique_verbatim_match_and_use_utf8_offsets() {
         let content = "Ruth escreveu: condição necessária.";
         let quote = "condição necessária";
-        let start = passage_start(content, quote).unwrap();
-        assert_eq!(&content[start..start + quote.len()], quote);
-        assert_eq!(passage_start(content, "condicao necessaria"), None);
-        assert_eq!(passage_start("ééé", "éé"), None);
+        assert_eq!(&content[passage_range(content, quote).unwrap()], quote);
+        assert_eq!(
+            passage_range(content, "condicao necessaria"),
+            Err(PassagePendingReason::NoMatch)
+        );
+        assert_eq!(
+            passage_range("ééé", "éé"),
+            Err(PassagePendingReason::AmbiguousMatch)
+        );
+    }
+
+    #[test]
+    fn whitespace_only_recovery_keeps_the_original_utf8_offsets() {
+        let source = "  Pedreira — visita concluída.\r\n\tCertificado enviado. \n";
+        let range = passage_range(source, "visita concluída. Certificado enviado.").unwrap();
+        assert_eq!(
+            &source[range],
+            "visita concluída.\r\n\tCertificado enviado."
+        );
+        let repeated =
+            "visita concluída.\nCertificado enviado. visita concluída.\tCertificado enviado.";
+        assert_eq!(
+            passage_range(repeated, "visita concluída. Certificado enviado."),
+            Err(PassagePendingReason::AmbiguousMatch)
+        );
+        assert_eq!(
+            passage_range(source, "visita concluída. Certificado assinado."),
+            Err(PassagePendingReason::NoMatch)
+        );
     }
 
     fn base_artifact() -> SynthesisArtifact {

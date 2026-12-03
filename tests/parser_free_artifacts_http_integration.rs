@@ -97,8 +97,10 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
     };
     use std::sync::Arc;
 
-    const EXCERPT: &str = "Ruth: Withhold my recommendation until the completion record arrives.";
-    const QUOTE: &str = "Withhold my recommendation until the completion record arrives.";
+    const EXCERPT: &str = "Ruth: Withhold my recommendation\nuntil the completion record arrives.";
+    const QUOTE: &str = "Withhold my recommendation\nuntil the completion record arrives.";
+    const SINGLE_LINE: &str = "Withhold my recommendation until the completion record arrives.";
+    const UNMATCHED: &str = "The audit endorses renewal.";
     const GAP: &str = "Obtain the full email.";
     struct PassageModel(Option<&'static str>);
     impl ReasoningModel for PassageModel {
@@ -174,10 +176,8 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
     );
     for (quote, expected) in [
         (Some(QUOTE), StatusCode::OK),
-        (
-            Some("The audit endorses renewal."),
-            StatusCode::INTERNAL_SERVER_ERROR,
-        ),
+        (Some(SINGLE_LINE), StatusCode::OK),
+        (Some(UNMATCHED), StatusCode::OK),
         (None, StatusCode::INTERNAL_SERVER_ERROR),
     ] {
         let router = api::router_with_model(case.service.clone(), Arc::new(PassageModel(quote)));
@@ -189,7 +189,7 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
         assert_eq!(status, expected, "{reply}");
         if expected == StatusCode::OK {
             let (status, view) = invoke(
-                router,
+                router.clone(),
                 request(
                     "GET",
                     &format!("{base}/analysis-snapshots/{analysis}/bff/epistemic"),
@@ -199,16 +199,40 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
             )
             .await;
             assert_eq!(status, StatusCode::OK, "{view}");
-            let passage = &view["claims"][0]["representation_provenance"][0];
-            assert_eq!(passage["artifact_id"], json!(artifact));
-            assert_eq!(passage["representation_id"], json!(representation));
-            assert_eq!(passage["source_label"], "Ruth's email");
-            assert_eq!(passage["excerpt"], QUOTE);
-            let (start, end) = (
-                passage["start_byte"].as_u64().unwrap(),
-                passage["end_byte"].as_u64().unwrap(),
-            );
-            assert_eq!(&EXCERPT[start as usize..end as usize], QUOTE);
+            let (status, output) = invoke(
+                router,
+                request(
+                    "GET",
+                    &format!("{base}/analysis-snapshots/{analysis}/output"),
+                    &case.token,
+                    None,
+                ),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{output}");
+            let claim = &view["claims"][0];
+            if quote == Some(UNMATCHED) {
+                assert!(claim.get("representation_provenance").is_none());
+                let pending = &claim["pending_representation_provenance"][0];
+                assert_eq!(pending["pending_reason"], "NO_MATCH");
+                assert_eq!(pending["excerpt"], UNMATCHED);
+                assert!(pending.get("start_byte").is_none());
+                assert!(pending.get("end_byte").is_none());
+                assert_eq!(output["pending_representation_passage_count"], 1);
+            } else {
+                assert!(claim.get("pending_representation_provenance").is_none());
+                let passage = &claim["representation_provenance"][0];
+                assert_eq!(passage["artifact_id"], json!(artifact));
+                assert_eq!(passage["representation_id"], json!(representation));
+                assert_eq!(passage["source_label"], "Ruth's email");
+                assert_eq!(passage["excerpt"], QUOTE);
+                let (start, end) = (
+                    passage["start_byte"].as_u64().unwrap(),
+                    passage["end_byte"].as_u64().unwrap(),
+                );
+                assert_eq!(&EXCERPT[start as usize..end as usize], QUOTE);
+                assert_eq!(output["pending_representation_passage_count"], 0);
+            }
             let gaps = view["unlinked_evidence_gaps"].as_array().unwrap();
             assert_eq!(gaps.len(), 1, "{view}");
             assert_eq!(gaps[0]["description"], GAP);

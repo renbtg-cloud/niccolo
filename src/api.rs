@@ -2345,6 +2345,7 @@ fn analysis_output_json(output: &analysis_output::AnalysisOutput) -> Value {
         "answer_text": output.answer_text,
         "coverage_note": output.coverage_note,
         "workbench_support_links": output.workbench_support_links,
+        "pending_representation_passage_count": output.pending_representation_passage_count,
         "published_by_principal_id": output.published_by,
         "current_situation_revision": output.current_revision,
         "input_is_current": output.input_is_current,

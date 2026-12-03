@@ -68,6 +68,8 @@ pub struct EpistemicClaim {
     pub source_provenance: Vec<SourceProvenanceLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub representation_provenance: Vec<RepresentationPassage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_representation_provenance: Vec<RepresentationPassage>,
     pub human_context: Vec<HumanContextLink>,
 }
 
@@ -272,7 +274,12 @@ pub async fn get(pool: &PgPool, scope: AnalysisScope) -> Result<EpistemicView, E
                 .collect(),
             representation_provenance: representation_links
                 .iter()
-                .filter(|link| link.claim_id == claim.claim_id)
+                .filter(|link| link.claim_id == claim.claim_id && link.pending_reason.is_none())
+                .cloned()
+                .collect(),
+            pending_representation_provenance: representation_links
+                .iter()
+                .filter(|link| link.claim_id == claim.claim_id && link.pending_reason.is_some())
                 .cloned()
                 .collect(),
             human_context: context_links

@@ -31,6 +31,7 @@ pub struct AnalysisOutput {
     pub answer_text: String,
     pub coverage_note: String,
     pub workbench_support_links: Vec<SupportLink>,
+    pub pending_representation_passage_count: i64,
     pub published_by: Uuid,
     pub current_revision: i64,
     pub input_is_current: bool,
@@ -72,7 +73,7 @@ async fn scoped(
     Ok(tx)
 }
 
-type OutputRow = (i64, String, String, String, Uuid, i64, String);
+type OutputRow = (i64, String, String, String, Uuid, i64, String, i64);
 
 async fn load_in_tx(
     tx: &mut Transaction<'_, Postgres>,
@@ -82,7 +83,9 @@ async fn load_in_tx(
 ) -> Result<Option<OutputRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT s.input_revision,s.input_fingerprint,o.answer_text,o.coverage_note,\
-                o.published_by_principal_id,z.current_revision,o.workbench_support_links::text \
+                o.published_by_principal_id,z.current_revision,o.workbench_support_links::text,\
+                (SELECT count(*) FROM jsonb_array_elements(o.claim_representation_passages) AS passage(value)
+                 WHERE passage.value ? 'pending_reason') \
          FROM niccolo.situation_analysis_outputs o \
          JOIN niccolo.situation_analysis_snapshots s \
            USING(workspace_id,situation_id,analysis_id) \
@@ -110,6 +113,7 @@ fn from_row(
         published_by,
         current,
         links,
+        pending_representation_passage_count,
     ) = row;
     let workbench_support_links =
         serde_json::from_str(&links).map_err(|error| sqlx::Error::Decode(error.into()))?;
@@ -121,6 +125,7 @@ fn from_row(
         answer_text,
         coverage_note,
         workbench_support_links,
+        pending_representation_passage_count,
         published_by,
         current_revision: current,
         input_is_current: current == input_revision,

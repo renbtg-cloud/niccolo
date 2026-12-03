@@ -13,6 +13,7 @@ import { useUiStore } from '../stores/ui.js';
 import { useOperationObserver } from '../hooks/useOperationObserver.js';
 import { useAgenticPlan } from '../hooks/useAgenticPlan.js';
 import { useAnalysisOutput } from '../hooks/useAnalysisOutput.js';
+import { PendingCitationNotice } from './PendingCitationNotice.jsx';
 
 const initialHumanResponse = {decision:'CONTINUE',responseText:''};
 
@@ -32,6 +33,7 @@ function AnswerPanel({ output, operation, error, pending }) {
  if(output)return <article className="analysis-answer">
    <div className="answer-heading"><h3>Niccolò's answer</h3><span className={output.input_is_current?'status-current':'status-historical'}>{output.input_is_current?'Current input':'Historical input'}</span></div>
    {error && <p role="status">Showing the last loaded answer. Refresh failed.</p>}
+   <PendingCitationNotice count={output.pending_representation_passage_count}/>
    <div className="answer-text">{output.answer_text}</div>
    <h4>Coverage</h4><div className="coverage-note">{output.coverage_note}</div>
    {!output.input_is_current&&<p className="historical-note">The Situation changed after this analysis input was frozen. The original answer is preserved.</p>}

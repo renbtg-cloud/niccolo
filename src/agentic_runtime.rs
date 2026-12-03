@@ -224,7 +224,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         let mut artifact = model_artifacts::parse(&response)?
                             .ok_or(model_artifacts::ArtifactError::Invalid)?;
                         model_artifacts::validate_restricted_mvp_authorship(&artifact)?;
-                        model_artifacts::validate_presented_passages(&artifact, &packet.frozen_input)?;
+                        model_artifacts::validate_presented_references(&artifact, &packet.frozen_input)?;
                         for gap in &mut artifact.evidence_gaps {
                             if let Some(target) = gap.source_target {
                                 gap.source_target = Some(target.resolve(&packet.frozen_input)

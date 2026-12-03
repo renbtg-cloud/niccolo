@@ -15,6 +15,11 @@ function RepresentationPassage({item}) {
   <small>{item.scope_locator}</small>
  </li>;
 }
+const pendingPassageMessages = {
+ NO_MATCH: 'The proposed text could not be located.',
+ AMBIGUOUS_MATCH: 'The proposed text matches more than one passage.',
+ EXCERPT_TOO_LONG: 'The matched passage is too long to show as a citation.',
+};
 function ContextLink({item}){return <li className="context-link"><div><strong>{kindLabel(item.relation)}</strong> · {kindLabel(item.kind)}</div><blockquote>{item.text}</blockquote><small>Status: {kindLabel(item.status)} · human context, not evidence</small></li>}
 function ClaimCard({claim}){return <article className="claim-card" id={`claim-${claim.claim_id}`}>
  <div className="claim-heading"><span className={`claim-kind kind-${claim.kind.toLowerCase()}`}>{kindLabel(claim.kind)}</span><a href={`#claim-${claim.claim_id}`}>#{claim.ordinal}</a></div>
@@ -27,6 +32,15 @@ function ClaimCard({claim}){return <article className="claim-card" id={`claim-${
   {claim.source_provenance?.map(x=><SourceLink key={`${x.evidence_id}-${x.relation}`} item={x}/>)}
   {claim.representation_provenance?.map(x=><RepresentationPassage key={`${x.representation_id}-${x.start_byte}-${x.end_byte}-${x.relation}`} item={x}/>)}
  </ul><small>These links record the passages used in the analysis. Review each passage against the claim.</small></div>}
+ {claim.pending_representation_provenance?.length>0&&<div className="claim-detail">
+  <h4>Citations pending verification</h4>
+  <ul>{claim.pending_representation_provenance.map(item=><li key={`${item.representation_id}-${item.relation}-${item.excerpt}`}>
+   <strong>{item.source_label}</strong>
+   <p>{pendingPassageMessages[item.pending_reason]}</p>
+   <small>Proposed text from the model</small>
+   <p>{item.excerpt}</p>
+  </li>)}</ul>
+ </div>}
  {claim.human_context?.length>0&&<div className="claim-detail"><h4>Human context used</h4><ul>{claim.human_context.map(x=><ContextLink key={`${x.contribution_id}-${x.relation}`} item={x}/>)}</ul></div>}
  </article>}
 

@@ -7,6 +7,7 @@ import { useAnalysisOutput } from '../hooks/useAnalysisOutput.js';
 import { useOperationObserver } from '../hooks/useOperationObserver.js';
 import { useAnalysisHistory } from '../hooks/useAnalysisHistory.js';
 import { analysisHistoryLabel, historyGroups } from '../state/analysisHistoryPresentation.js';
+import { PendingCitationNotice } from './PendingCitationNotice.jsx';
 
 function AnalysisAnswer({ output, pending, error }) {
   if (error) return <p className="error">Analysis output unavailable: {error.message}</p>;
@@ -17,6 +18,7 @@ function AnalysisAnswer({ output, pending, error }) {
       <h3>Niccolò's answer</h3>
       <span className={output.input_is_current ? 'status-current' : 'status-historical'}>{output.input_is_current ? 'Current input' : 'Historical input'}</span>
     </div>
+    <PendingCitationNotice count={output.pending_representation_passage_count}/>
     <div className="answer-text">{output.answer_text}</div>
     <h4>Coverage</h4>
     <div className="coverage-note">{output.coverage_note}</div>
