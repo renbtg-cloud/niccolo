@@ -257,6 +257,9 @@ pub struct SourceAttribution {
     pub spoken_by: Vec<String>,
     #[serde(default)]
     pub cited_sources: Vec<String>,
+    /// Other labels explicitly declared to identify this source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub citation_aliases: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -563,9 +566,14 @@ fn valid_representation(input: &RepresentationInput) -> bool {
             .as_deref()
             .is_none_or(|value| valid_text(value, 4096))
         && input.source_attribution.as_ref().is_none_or(|roles| {
-            [&roles.written_by, &roles.spoken_by, &roles.cited_sources]
-                .into_iter()
-                .all(|entries| entries.len() <= 8 && entries.iter().all(|s| one_line(s, 256)))
+            [
+                &roles.written_by,
+                &roles.spoken_by,
+                &roles.cited_sources,
+                &roles.citation_aliases,
+            ]
+            .into_iter()
+            .all(|entries| entries.len() <= 8 && entries.iter().all(|s| one_line(s, 256)))
         })
 }
 

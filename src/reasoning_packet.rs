@@ -16,6 +16,11 @@ use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+#[path = "citation_context.rs"]
+mod citation_context;
+pub(crate) use citation_context::attach_citation_context;
+pub use citation_context::{CitationAvailability, CitationContext};
+
 #[derive(Debug, thiserror::Error)]
 pub enum PacketError {
     #[error("reasoning packet dependency failed: {0}")]
@@ -104,6 +109,10 @@ pub struct FrozenSourceAttribution {
     pub spoken_by: Vec<String>,
     pub transcribed_by: Option<String>,
     pub cited_sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub citation_aliases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub citation_context: Vec<CitationContext>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactTransferOrigin {
@@ -640,6 +649,8 @@ async fn frozen_artifact_material(
                 None
             },
             cited_sources: roles.cited_sources,
+            citation_aliases: roles.citation_aliases,
+            citation_context: Vec::new(),
         });
         let role_bytes = source_attribution
             .as_ref()

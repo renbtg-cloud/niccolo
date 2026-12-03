@@ -77,7 +77,7 @@
               "type": "EMAIL",
               "label": "Paragraph from Ruth's sent email",
               "attributed_to": "Ruth Bell",
-              "source_attribution": {"written_by": ["Ruth Bell"]},
+              "source_attribution": {"written_by": ["Ruth Bell"], "citation_aliases": ["Ruth Bell's email"]},
               "scope": "The paragraph about renewal and the quarry charge, provided by Ruth.",
               "content": "Keep the renewal on the agenda. Withhold my recommendation on renewal until we have a completion record for the quarry charge."
             }

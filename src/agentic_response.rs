@@ -42,6 +42,16 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "grounding_set_id":"frozen Workbench route UUID"
             }]);
         }
+        let citation_rule = if input.artifact_representations.iter().any(|piece| {
+            piece
+                .source_attribution
+                .as_ref()
+                .is_some_and(|source| !source.citation_context.is_empty())
+        }) {
+            "Each citation_context entry describes cited_sources[citation_index] in that piece. A true cited_label_in_excerpt means the label occurs verbatim in the excerpt as well as in the declared metadata. False only records that no exact text match was found. NO_MATCHING_TEXT_SUPPLIED means no separately identified text of the cited source is supplied in this cut. Report what the available piece says and what it cites. With no matching text, what the cited source says and whether the report came from it remain open. With PARTIAL_TEXT_SUPPLIED, compare only the supplied text of the matched source. Ambiguous labels, self-references and truncated cuts leave coverage open."
+        } else {
+            "If source_attribution.cited_sources is nonempty, use this distinction in the answer and claims: the supplied piece reports the statement and cites another source. Keep the quoted words attached to the supplied piece. A citation does not establish that its target contains those words. For example, if a report says that a bridge passed inspection and lists an engineer's email as its source, write that the report says the bridge passed and cites the email. Do not write that the email says the bridge passed. If an excerpt from the email is separately supplied, attribute only that excerpt's own words to the email."
+        };
         json!({
             "response_example":{
                 "niccolo_artifact":{
@@ -64,7 +74,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "For example, if a briefing reports that an inspection passed and cites a missing inspection report, write that the briefing reports a pass and cites the report. Leave the inspection result open and request the original report.",
                 "Identify each piece by its own label and issuer or author where supplied. A cited author does not become the author of the summary. Keep those roles distinct in answer_text, coverage_note and the claims.",
                 "Use source_attribution.source_label to name the piece represented by content. written_by and spoken_by describe that piece. transcribed_by and producer_label describe the preparation of the supplied representation. Treat unset roles as unknown. A citation, issuer or transcriber does not identify an email's recipient.",
-                "If source_attribution.cited_sources is nonempty, use this distinction in the answer and claims: the supplied piece reports the statement and cites another source. Keep the quoted words attached to the supplied piece. A citation does not establish that its target contains those words. For example, if a report says that a bridge passed inspection and lists an engineer's email as its source, write that the report says the bridge passed and cites the email. Do not write that the email says the bridge passed. If an excerpt from the email is separately supplied, attribute only that excerpt's own words to the email.",
+                citation_rule,
                 "Request the cited document itself to check an attribution. Another copy of a summary cannot verify what the cited document says. If a direct account is already supplied, seek independent evidence of the narrated event when the goal asks whether it occurred.",
                 "When an excerpt from the cited source is supplied, use it as evidence for the words it contains. Compare it with any derived material and explain any omitted condition or qualification. Leave wider context and unsupported outcomes open.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
