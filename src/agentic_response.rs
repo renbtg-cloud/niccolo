@@ -58,7 +58,8 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
             },
             "instructions":[
                 "Return an object with niccolo_artifact at the top level, using only the shown artifact fields. Use a few material claims with consecutive ordinals and distinct local IDs like claim_1 and claim_2.",
-                "Attribute a claim in a summary or transcript to that piece. A source it mentions is a lead until that source is itself available in the packet.",
+                "When a summary or transcript cites an unavailable original, attribute the reported statement to the available piece in every claim and in the answer. Mark the original position unverified and name the original as the next source to obtain. Do not promote the reported statement to an inference about what the original actually says.",
+                "For example, if a briefing reports that an inspection passed and cites a missing inspection report, write that the briefing reports a pass and cites the report. Leave the inspection result open and request the original report.",
                 "When original and derived material are both present, explain material differences and how they change support. Keep unsupported outcomes open.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
                 "Use only link types listed in optional_link_fields and copy their external UUIDs exactly from the input. Omit unused optional fields. Never invent a link or an external UUID.",
@@ -106,18 +107,22 @@ fn update_contract(step: &str) -> Value {
             "direction":"DISCRIMINATE","interpretation_id":null
         }]);
     }
+    let mut instructions = vec![
+        "Return an object with niccolo_update at the top level, containing actual case data. Return an empty niccolo_update if this step has no applicable update.",
+        "Use only the listed optional fields with their exact item keys. Compare against reasoning_packet.evidence_gaps and reasoning_packet.clarifications, and do not reissue entries already there. For a new entry, always use a local label with the shown prefix. Never copy a UUID into a new entry's ID.",
+        "One material gap or discriminating question is usually sufficient. Seek any missing original when a summary alone attributes a statement to it.",
+        "Human context is not evidence. Do not create hypotheses or assumptions. Preserve attribution, temporality, source scope and human authority.",
+        "Source queries are allowed only in CHECK_ALTERNATIVES. They search frozen material and do not establish facts. Scores are scheduling heuristics, not truth probabilities.",
+        "Actor labels, affiliations, authorization, source scope and hash continuity do not establish awareness, influence, misconduct, neutrality or credibility. Ground those distinctions in case-specific observations.",
+        "Distinguish what is unavailable from evidence of absence. State material conditions that would reverse a conclusion where relevant.",
+    ];
+    if step == "CHECK_ASSUMPTIONS" {
+        instructions.push("Only assess human-authored what-if assumptions in this step. If none are present, return an empty niccolo_update.");
+    }
     json!({
         "response_example":{"niccolo_update":{}},
         "optional_update_fields":fields,
-        "instructions":[
-            "Return an object with niccolo_update at the top level, containing actual case data. Return an empty niccolo_update if this step has no applicable update.",
-            "Use only the listed optional fields with their exact item keys. Omit unused fields and updates already recorded. Use distinct local IDs for new entries, with the prefixes shown.",
-            "One material gap or discriminating question is usually sufficient. Seek any missing original when a summary alone attributes a statement to it.",
-            "Human context is not evidence. Do not create hypotheses or assumptions. Preserve attribution, temporality, source scope and human authority.",
-            "Source queries are allowed only in CHECK_ALTERNATIVES. They search frozen material and do not establish facts. Scores are scheduling heuristics, not truth probabilities.",
-            "Actor labels, affiliations, authorization, source scope and hash continuity do not establish awareness, influence, misconduct, neutrality or credibility. Ground those distinctions in case-specific observations.",
-            "Distinguish what is unavailable from evidence of absence. State material conditions that would reverse a conclusion where relevant."
-        ]
+        "instructions":instructions
     })
 }
 
