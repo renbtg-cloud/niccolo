@@ -102,7 +102,7 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
     const SINGLE_LINE: &str = "Withhold my recommendation until the completion record arrives.";
     const UNMATCHED: &str = "The audit endorses renewal.";
     const GAP: &str = "Obtain the full email.";
-    struct PassageModel(Option<&'static str>);
+    struct PassageModel(Option<&'static str>, &'static str);
     impl ReasoningModel for PassageModel {
         fn provider(&self) -> &str {
             "fixture"
@@ -121,6 +121,10 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
                         json!({"niccolo_update":{"evidence_gaps":[{"gap_id":"gap_1","description":GAP,"source_target":source_target}]}})
                     }
                     "SYNTHESIZE" => {
+                        assert_eq!(
+                            request.input["representation_refs"]["source_1"],
+                            source["representation_id"]
+                        );
                         let mut artifact = json!({
                             "answer_text":"Ruth withholds her recommendation pending a completion record.",
                             "coverage_note":"An excerpt of the email.",
@@ -129,7 +133,7 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
                         });
                         if let Some(quote) = self.0 {
                             artifact["representation_links"] = json!([{
-                                "claim_id":"claim_1","representation_id":source["representation_id"],
+                                "claim_id":"claim_1","representation_id":self.1,
                                 "excerpt":quote,"relation":"SUPPORTS_AS_USED"
                             }]);
                         }
@@ -174,13 +178,17 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
         "/v1/workspaces/{}/situations/{}",
         case.workspace, case.situation
     );
-    for (quote, expected) in [
-        (Some(QUOTE), StatusCode::OK),
-        (Some(SINGLE_LINE), StatusCode::OK),
-        (Some(UNMATCHED), StatusCode::OK),
-        (None, StatusCode::INTERNAL_SERVER_ERROR),
+    for (quote, reference, expected) in [
+        (Some(QUOTE), "source_1", StatusCode::OK),
+        (Some(SINGLE_LINE), "source_1", StatusCode::OK),
+        (Some(UNMATCHED), "source_1", StatusCode::OK),
+        (Some(QUOTE), "source_99", StatusCode::INTERNAL_SERVER_ERROR),
+        (None, "source_1", StatusCode::INTERNAL_SERVER_ERROR),
     ] {
-        let router = api::router_with_model(case.service.clone(), Arc::new(PassageModel(quote)));
+        let router = api::router_with_model(
+            case.service.clone(),
+            Arc::new(PassageModel(quote, reference)),
+        );
         let (analysis, operation) = (Uuid::new_v4(), Uuid::new_v4());
         let (status, reply) = invoke(router.clone(), request("POST", &format!("{base}/bff/intents/{operation}/sync"), &case.token, Some(json!({
             "analysis_id":analysis, "intent":"UNDERSTAND", "goal":"What does the supplied email say?",

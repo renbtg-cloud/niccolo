@@ -3,6 +3,7 @@
 use crate::reasoning_packet::FrozenInputPacket;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 const UPDATE_STEPS: &[&str] = &[
@@ -51,7 +52,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
         }
         if !input.artifact_representations.is_empty() {
             links["representation_links"] = json!([{
-                "claim_id":"claim_1","representation_id":"supplied artifact representation UUID",
+                "claim_id":"claim_1","representation_id":"source_1",
                 "excerpt":"exact contiguous quotation from that representation",
                 "relation":"SUPPORTS_AS_USED | CONTRADICTS_AS_USED | CONTEXT_ONLY"
             }]);
@@ -105,7 +106,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "For each status, explicitly name the activity, item or document the source gives that status. A completed review or visit establishes only the reported status of that activity. A document sent for signature does not establish signature or the completion or progress of the underlying work. Leave that work unresolved unless a supplied passage establishes its status. For an unresolved outcome, prioritize a source that directly establishes that outcome.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
                 "Do not repeat existing evidence gaps from the reasoning packet. A gap describes missing material, not a copy of a claim or recommendation.",
-                "Use only link types listed in optional_link_fields and copy their external UUIDs exactly from the input. Omit unused optional fields. Never invent a link or an external UUID.",
+                "Use only link types listed in optional_link_fields. Copy source keys from representation_refs for representation links and external UUIDs exactly for other references. Omit unused optional fields.",
                 "Keep observations, source statements and inferences distinct. Hypotheses and what-if assumptions require human authorship. Do not execute actions."
             ],
             "niccolo_rules":{
@@ -116,7 +117,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
         });
         let instructions = contract["instructions"].as_array_mut().unwrap();
         if !input.artifact_representations.is_empty() {
-            instructions.push(json!("For every claim that uses supplied artifact text, add representation_links beside claims. Copy the representation_id and a unique exact substring from its content, without ellipses or paraphrase. A comparison uses a passage from each piece it compares. A recommendation or uncertainty can cite the passage that supplies its context."));
+            instructions.push(json!("For every claim that uses supplied artifact text, add representation_links beside claims. Put the short key from input.representation_refs (such as source_1) in representation_id. Each key maps to the exact UUID shown with the source text. Copy a unique exact substring from that source's content, without ellipses or paraphrase. A comparison uses a passage from each piece it compares. A recommendation or uncertainty can cite the passage that supplies its context."));
             instructions.push(json!(GAP_SOURCE_RULE));
         }
         if requires_representation_passages(input) {
@@ -247,6 +248,35 @@ fn assign_proposal_ids(document: &mut Value, invocation: Uuid) {
     for (index, question) in rows(document, "clarifications").enumerate() {
         if let Some(scope) = assign_proposal_id(question, "question_id", invocation, index) {
             assign_row_ids(question, "possible_outcomes", "outcome_id", scope);
+        }
+    }
+}
+
+pub(crate) fn representation_refs(input: &FrozenInputPacket) -> BTreeMap<String, Uuid> {
+    input
+        .artifact_representations
+        .iter()
+        .enumerate()
+        .map(|(index, source)| (format!("source_{}", index + 1), source.representation_id))
+        .collect()
+}
+
+pub(crate) fn resolve_representation_refs(response: &mut Value, refs: &BTreeMap<String, Uuid>) {
+    let resolve = |value: &mut Value| {
+        if let Some(reference) = value.get_mut("representation_id")
+            && let Some(id) = reference.as_str().and_then(|label| refs.get(label))
+        {
+            *reference = json!(id);
+        }
+    };
+    if let Some(artifact) = response.get_mut("niccolo_artifact") {
+        for link in rows(artifact, "representation_links") {
+            resolve(link);
+        }
+        for gap in rows(artifact, "evidence_gaps") {
+            if let Some(target) = gap.get_mut("source_target") {
+                resolve(target);
+            }
         }
     }
 }

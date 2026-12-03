@@ -167,9 +167,18 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
             .iter()
             .map(|fragment| fragment.evidence_id)
             .collect::<Vec<_>>();
+        let representation_refs = if step.kind == "SYNTHESIZE" {
+            agentic_response::representation_refs(&packet.frozen_input)
+        } else {
+            Default::default()
+        };
+        let mut input = json!({"operation_id":scope.operation,"analysis_id":analysis,"label":step.label,"plan_revision":plan_revision,"reasoning_packet_sha256":packet_sha,"reasoning_packet":packet});
+        if !representation_refs.is_empty() {
+            input["representation_refs"] = json!(representation_refs);
+        }
         let request = ModelRequest {
             purpose: step.kind.clone(),
-            input: json!({"operation_id":scope.operation,"analysis_id":analysis,"label":step.label,"plan_revision":plan_revision,"reasoning_packet_sha256":packet_sha,"reasoning_packet":packet}),
+            input,
             output_contract: agentic_response::contract(&step.kind, &packet.frozen_input),
         };
         let budget = operation_budget::require_available(pool, scope).await?;
@@ -207,7 +216,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         .response
                         .as_ref()
                         .expect("successful invocation has response");
-                    let response =
+                    let mut response =
                         agentic_response::resolve_local_ids(&step.kind, response, v.invocation_id);
                     if step.kind == "INSPECT_SOURCES" {
                         analysis_coverage::record_many(
@@ -221,6 +230,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         .await?;
                     }
                     if step.kind == "SYNTHESIZE" {
+                        agentic_response::resolve_representation_refs(&mut response, &representation_refs);
                         let mut artifact = model_artifacts::parse(&response)?
                             .ok_or(model_artifacts::ArtifactError::Invalid)?;
                         model_artifacts::validate_restricted_mvp_authorship(&artifact)?;
