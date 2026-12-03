@@ -614,7 +614,9 @@ impl model_adapter::ReasoningModel for ClarifyingModel {
                         .and_then(serde_json::Value::as_array)
                         .expect("synthesis receives persisted clarification questions");
                     assert_eq!(questions.len(), 1);
-                    assert_eq!(questions[0]["question_id"], self.question.to_string());
+                    let persisted_id: Uuid =
+                        serde_json::from_value(questions[0]["question_id"].clone()).unwrap();
+                    assert_ne!(persisted_id, self.question);
                     assert_eq!(
                         questions[0]["text"],
                         "Was the message sent before the decision?"
@@ -623,9 +625,19 @@ impl model_adapter::ReasoningModel for ClarifyingModel {
                         request.input["reasoning_packet"]["clarifications_truncated"],
                         false
                     );
+                    let prior_gap =
+                        &request.input["reasoning_packet"]["evidence_gaps"][0]["gap_id"];
+                    assert!(prior_gap.is_string());
                     json!({
                         "purpose":"SYNTHESIZE","status":"ok",
-                        "niccolo_artifact":{"answer_text":"Provisional.","coverage_note":"Synthetic clarification test.","claims":[]}
+                        "niccolo_artifact":{
+                            "answer_text":"Provisional.",
+                            "coverage_note":"Synthetic clarification test.",
+                            "claims":[{"claim_id":"claim_ordering","ordinal":1,"kind":"UNCERTAINTY",
+                                "text":"The order has yet to be established."}],
+                            "evidence_gaps":[{"gap_id":prior_gap,"claim_id":"claim_ordering",
+                                "description":"An independently dated message would resolve the order."}]
+                        }
                     })
                 }
                 "CHALLENGE_SYNTHESIS" => json!({
@@ -641,7 +653,11 @@ impl model_adapter::ReasoningModel for ClarifyingModel {
                         "clarifications":[{
                             "question_id":self.question,
                             "text":"Was the message sent before the decision?",
-                            "reason":"The ordering could discriminate between interpretations"
+                            "reason":"The ordering could discriminate between interpretations",
+                            "possible_outcomes":[
+                                {"label":"Before","effect_note":"The message preceded the decision."},
+                                {"label":"After","effect_note":"The message followed the decision."}
+                            ]
                         }]
                     }
                 }),
@@ -667,11 +683,12 @@ impl model_adapter::ReasoningModel for ClarifyingModel {
 async fn v1321_v1360_runtime_persists_model_proposed_clarification_before_human_handoff() {
     let (admin, app) = pools().await;
     let s = seed(&admin).await;
+    let prior_gap = Uuid::new_v4();
     sqlx::query("INSERT INTO niccolo.situation_analysis_evidence_gaps(workspace_id,situation_id,analysis_id,gap_id,description,requested_source_kind,recorded_by_principal_id) VALUES($1,$2,$3,$4,'Ordering remains unclear','message',$5)")
         .bind(s.workspace)
         .bind(s.situation)
         .bind(s.analysis)
-        .bind(Uuid::new_v4())
+        .bind(prior_gap)
         .bind(s.principal)
         .execute(&admin)
         .await
@@ -684,21 +701,45 @@ async fn v1321_v1360_runtime_persists_model_proposed_clarification_before_human_
             .await
             .unwrap();
         assert!(out.waiting_for_human);
-        let row: (String, String) = sqlx::query_as(
-            "SELECT q.question,c.reason FROM niccolo.investigative_questions q JOIN niccolo.situation_analysis_clarification_questions c USING(workspace_id,question_id) WHERE c.workspace_id=$1 AND c.situation_id=$2 AND c.analysis_id=$3 AND c.question_id=$4",
+        let row: (Uuid, String, String) = sqlx::query_as(
+            "SELECT q.question_id,q.question,c.reason FROM niccolo.investigative_questions q JOIN niccolo.situation_analysis_clarification_questions c USING(workspace_id,question_id) WHERE c.workspace_id=$1 AND c.situation_id=$2 AND c.analysis_id=$3",
         )
         .bind(s.workspace)
         .bind(s.situation)
         .bind(s.analysis)
-        .bind(question)
         .fetch_one(&admin)
         .await
         .unwrap();
-        assert_eq!(row.0, "Was the message sent before the decision?");
+        assert_ne!(row.0, question);
+        assert_eq!(row.1, "Was the message sent before the decision?");
         assert_eq!(
-            row.1,
+            row.2,
             "The ordering could discriminate between interpretations"
         );
+        let labels: Vec<String> = sqlx::query_scalar(
+            "SELECT outcome_label FROM niccolo.situation_analysis_clarification_outcomes WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3 AND question_id=$4 ORDER BY outcome_label",
+        )
+        .bind(s.workspace)
+        .bind(s.situation)
+        .bind(s.analysis)
+        .bind(row.0)
+        .fetch_all(&admin)
+        .await
+        .unwrap();
+        assert_eq!(labels, ["After", "Before"]);
+        let gap_links: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+            "SELECT gap_id,claim_id FROM niccolo.situation_analysis_evidence_gaps WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3 ORDER BY claim_id NULLS FIRST",
+        )
+        .bind(s.workspace)
+        .bind(s.situation)
+        .bind(s.analysis)
+        .fetch_all(&admin)
+        .await
+        .unwrap();
+        assert_eq!(gap_links.len(), 2);
+        assert_eq!(gap_links[0], (prior_gap, None));
+        assert_ne!(gap_links[1].0, prior_gap);
+        assert!(gap_links[1].1.is_some());
         let propose_invocations: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM niccolo.model_invocations WHERE workspace_id=$1 AND situation_id=$2 AND operation_id=$3 AND status='SUCCEEDED' AND request_json LIKE '%PROPOSE_CLARIFICATION%'",
         )

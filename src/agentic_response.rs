@@ -131,29 +131,58 @@ fn update_contract(step: &str) -> Value {
     })
 }
 
-fn resolve_id(row: &mut Value, field: &str, prefix: &str, scope: Uuid) {
-    let Some(label) = row[field].as_str() else {
-        return;
-    };
-    let Some(suffix) = label.strip_prefix(prefix) else {
-        return;
-    };
+fn local_id(label: &str, prefix: &str, scope: Uuid) -> Option<Uuid> {
+    let suffix = label.strip_prefix(prefix)?;
     if suffix.is_empty()
         || suffix.len() > 64
         || !suffix
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
     {
-        return;
+        return None;
     }
+    Some(scoped_id(scope, label))
+}
+
+fn scoped_id(scope: Uuid, key: &str) -> Uuid {
     // Retries of the same recorded response resolve to the same backend IDs.
     let mut digest = Sha256::new();
     digest.update(b"niccolo-model-local-id");
     digest.update(scope.as_bytes());
-    digest.update(label.as_bytes());
+    digest.update(key.as_bytes());
     let bytes = digest.finalize();
-    let id = uuid::Builder::from_custom_bytes(bytes[..16].try_into().unwrap()).into_uuid();
-    row[field] = json!(id);
+    uuid::Builder::from_custom_bytes(bytes[..16].try_into().unwrap()).into_uuid()
+}
+
+fn resolve_id(row: &mut Value, field: &str, prefix: &str, scope: Uuid) {
+    if let Some(id) = row[field]
+        .as_str()
+        .and_then(|label| local_id(label, prefix, scope))
+    {
+        row[field] = json!(id);
+    }
+}
+
+fn assign_proposal_id(
+    row: &mut Value,
+    field: &str,
+    prefix: &str,
+    scope: Uuid,
+    index: usize,
+) -> Option<Uuid> {
+    let object = row.as_object_mut()?;
+    let id = match object.get(field) {
+        None | Some(Value::Null) => scoped_id(scope, &format!("{field}:position:{index}")),
+        // These entries propose new records. A copied UUID is a response-local
+        // label here, even if it identifies a record in the model's input.
+        Some(Value::String(label)) => match Uuid::parse_str(label) {
+            Ok(uuid) => scoped_id(scope, &format!("{field}:uuid:{uuid}")),
+            Err(_) => local_id(label, prefix, scope)?,
+        },
+        _ => return None,
+    };
+    object.insert(field.into(), json!(id));
+    Some(id)
 }
 
 fn rows<'a>(value: &'a mut Value, field: &str) -> impl Iterator<Item = &'a mut Value> {
@@ -162,6 +191,21 @@ fn rows<'a>(value: &'a mut Value, field: &str) -> impl Iterator<Item = &'a mut V
         .and_then(Value::as_array_mut)
         .into_iter()
         .flatten()
+}
+
+fn assign_proposal_ids(document: &mut Value, invocation: Uuid) {
+    for (index, gap) in rows(document, "evidence_gaps").enumerate() {
+        assign_proposal_id(gap, "gap_id", "gap_", invocation, index);
+    }
+    for (index, question) in rows(document, "clarifications").enumerate() {
+        if let Some(scope) =
+            assign_proposal_id(question, "question_id", "question_", invocation, index)
+        {
+            for (index, outcome) in rows(question, "possible_outcomes").enumerate() {
+                assign_proposal_id(outcome, "outcome_id", "outcome_", scope, index);
+            }
+        }
+    }
 }
 
 pub(crate) fn resolve_local_ids(step: &str, response: &Value, invocation: Uuid) -> Value {
@@ -181,30 +225,12 @@ pub(crate) fn resolve_local_ids(step: &str, response: &Value, invocation: Uuid) 
                 resolve_id(row, "claim_id", "claim_", invocation);
             }
         }
-        for gap in rows(artifact, "evidence_gaps") {
-            resolve_id(gap, "gap_id", "gap_", invocation);
-        }
-        for question in rows(artifact, "clarifications") {
-            resolve_id(question, "question_id", "question_", invocation);
-        }
+        assign_proposal_ids(artifact, invocation);
     } else if is_update(step) {
         let Some(update) = resolved.get_mut("niccolo_update") else {
             return resolved;
         };
-        for gap in rows(update, "evidence_gaps") {
-            resolve_id(gap, "gap_id", "gap_", invocation);
-        }
-        for question in rows(update, "clarifications") {
-            resolve_id(question, "question_id", "question_", invocation);
-            if let Some(scope) = question["question_id"]
-                .as_str()
-                .and_then(|id| Uuid::parse_str(id).ok())
-            {
-                for outcome in rows(question, "possible_outcomes") {
-                    resolve_id(outcome, "outcome_id", "outcome_", scope);
-                }
-            }
-        }
+        assign_proposal_ids(update, invocation);
         for query in rows(update, "source_queries") {
             resolve_id(query, "query_id", "query_", invocation);
         }
@@ -267,29 +293,61 @@ mod tests {
     }
 
     #[test]
-    fn updates_scope_repeated_outcome_labels_and_keep_legacy_uuids() {
+    fn updates_rekey_copied_uuids_and_assign_missing_proposal_ids() {
         let prior_id = Uuid::new_v4();
         let invocation = Uuid::new_v4();
         let response = json!({"niccolo_update":{
-            "evidence_gaps":[{"gap_id":prior_id,"description":"Missing source."}],
+            "evidence_gaps":[{"gap_id":prior_id,"description":"Missing source."},{"description":"Missing date."}],
             "clarifications":[
-                {"question_id":"question_1","text":"First question?","reason":"First reason.",
-                    "possible_outcomes":[{"outcome_id":"outcome_1","label":"Yes","effect_note":"Supports the account."}]},
+                {"question_id":prior_id,"text":"First question?","reason":"First reason.",
+                    "possible_outcomes":[{"label":"Yes","effect_note":"Supports the account."},
+                        {"outcome_id":null,"label":"No","effect_note":"Weakens the account."}]},
                 {"question_id":"question_departure","text":"Second question?","reason":"Second reason.",
-                    "possible_outcomes":[{"outcome_id":"outcome_1","label":"No","effect_note":"Weakens the account."}]}
+                    "possible_outcomes":[{"outcome_id":prior_id,"label":"No","effect_note":"Weakens the account."}]},
+                {"text":"Third question?","reason":"Third reason."}
             ]
         }});
-        let update = resolve_local_ids("ASSESS_CONTEXT", &response, invocation);
-        let update = reasoning_updates::parse(&update).unwrap().unwrap();
-        assert_eq!(update.evidence_gaps[0].gap_id, prior_id);
+        let resolved = resolve_local_ids("ASSESS_CONTEXT", &response, invocation);
+        let update = reasoning_updates::parse(&resolved).unwrap().unwrap();
+        assert_eq!(
+            resolved,
+            resolve_local_ids("ASSESS_CONTEXT", &response, invocation)
+        );
         assert_ne!(
-            update.clarifications[0].question_id,
-            update.clarifications[1].question_id
+            resolved,
+            resolve_local_ids("ASSESS_CONTEXT", &response, Uuid::new_v4())
+        );
+        assert_ne!(update.evidence_gaps[0].gap_id, prior_id);
+        assert_ne!(
+            update.evidence_gaps[0].gap_id,
+            update.evidence_gaps[1].gap_id
+        );
+        assert_ne!(
+            update.evidence_gaps[0].gap_id,
+            update.clarifications[0].question_id
+        );
+        assert_ne!(update.clarifications[0].question_id, prior_id);
+        assert_ne!(
+            update.clarifications[1].question_id,
+            update.clarifications[2].question_id
         );
         assert_ne!(
             update.clarifications[0].possible_outcomes[0].outcome_id,
-            update.clarifications[1].possible_outcomes[0].outcome_id
+            update.clarifications[0].possible_outcomes[1].outcome_id
         );
+        assert_ne!(
+            update.clarifications[1].possible_outcomes[0].outcome_id,
+            prior_id
+        );
+        assert_eq!(
+            response["niccolo_update"]["evidence_gaps"][0]["gap_id"],
+            json!(prior_id)
+        );
+
+        let mut invalid = response;
+        invalid["niccolo_update"]["evidence_gaps"][1]["gap_id"] = json!("question_1");
+        let invalid = resolve_local_ids("ASSESS_CONTEXT", &invalid, invocation);
+        assert!(reasoning_updates::parse(&invalid).is_err());
     }
 
     #[test]
