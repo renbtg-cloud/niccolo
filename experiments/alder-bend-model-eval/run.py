@@ -187,6 +187,7 @@ def main():
     api = Api(args.api, token, args.workspace)
     cases = [case for case in fixture["cases"] if not args.case or case["id"] == args.case]
     report = {"format_version": 1, "status": "running", "cases": []}
+    # Reserve a new report path. Incremental checkpoints retain completed runs if an API call fails.
     args.output.touch(exist_ok=False)
 
     def save():

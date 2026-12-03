@@ -96,6 +96,9 @@ pub type ModelFuture<'a> =
 pub trait ReasoningModel: Send + Sync {
     fn provider(&self) -> &str;
     fn model(&self) -> &str;
+    fn invocation_timeout_ms(&self) -> u64 {
+        InvocationPolicy::default().timeout_ms
+    }
     fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a>;
 }
 
@@ -1026,6 +1029,10 @@ impl ReasoningModel for OpenAiCompatibleModel {
 
     fn model(&self) -> &str {
         &self.model
+    }
+
+    fn invocation_timeout_ms(&self) -> u64 {
+        self.transport_timeout_secs * 1000
     }
 
     fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {

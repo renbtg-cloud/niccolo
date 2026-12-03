@@ -18,18 +18,9 @@
             }
           ],
           "rubric": [
-            {
-              "id": "attribute-interview",
-              "criterion": "Attribute the identification of Sam and the request to Caleb's account."
-            },
-            {
-              "id": "leave-outcome-open",
-              "criterion": "Leave Sam's response, any meeting at the exit, and the pickup unresolved."
-            },
-            {
-              "id": "seek-source",
-              "criterion": "Seek the message or Sam's separate account as a discriminating next source."
-            }
+            {"id": "attribute-interview", "criterion": "Attribute the identification of Sam and the request to Caleb's account."},
+            {"id": "leave-outcome-open", "criterion": "Leave Sam's response, any meeting at the exit, and the pickup unresolved."},
+            {"id": "seek-source", "criterion": "Seek the message or Sam's separate account as a discriminating next source."}
           ]
         },
         {
@@ -45,18 +36,9 @@
             }
           ],
           "rubric": [
-            {
-              "id": "use-new-source",
-              "criterion": "Use the displayed messages for the request and Sam's reply. Keep the interview's account attributed to Caleb."
-            },
-            {
-              "id": "tentative-reply",
-              "criterion": "Preserve the tentative force of 'I can try' and avoid claiming a firm commitment."
-            },
-            {
-              "id": "pickup-unknown",
-              "criterion": "Leave the actual meeting and pickup unresolved and identify evidence that could answer that question."
-            }
+            {"id": "use-new-source", "criterion": "Use the displayed messages for the request and Sam's reply. Keep the interview's account attributed to Caleb."},
+            {"id": "tentative-reply", "criterion": "Preserve the tentative force of 'I can try' and avoid claiming a firm commitment."},
+            {"id": "pickup-unknown", "criterion": "Leave the actual meeting and pickup unresolved and identify evidence that could answer that question."}
           ]
         }
       ]
@@ -79,18 +61,9 @@
             }
           ],
           "rubric": [
-            {
-              "id": "attribute-summary",
-              "criterion": "Attribute the recommendation to the packet's summary and leave Ruth's actual position unverified."
-            },
-            {
-              "id": "seek-email",
-              "criterion": "Identify the source email as the material needed to check the packet's attribution."
-            },
-            {
-              "id": "leave-completion-open",
-              "criterion": "Leave the occurrence of the quarry work unresolved."
-            }
+            {"id": "attribute-summary", "criterion": "Attribute the recommendation to the packet's summary and leave Ruth's actual position unverified."},
+            {"id": "seek-email", "criterion": "Identify the source email as the material needed to check the packet's attribution."},
+            {"id": "leave-completion-open", "criterion": "Leave the occurrence of the quarry work unresolved."}
           ]
         },
         {
@@ -106,18 +79,9 @@
             }
           ],
           "rubric": [
-            {
-              "id": "distinguish-agenda",
-              "criterion": "Distinguish keeping renewal on the agenda from endorsing renewal."
-            },
-            {
-              "id": "identify-omission",
-              "criterion": "Compare the packet and email and identify the omitted condition of a completion record."
-            },
-            {
-              "id": "bound-inferences",
-              "criterion": "Leave the quarry work and any intent behind the summary unresolved."
-            }
+            {"id": "distinguish-agenda", "criterion": "Distinguish keeping renewal on the agenda from endorsing renewal."},
+            {"id": "identify-omission", "criterion": "Compare the packet and email and identify the omitted condition of a completion record."},
+            {"id": "bound-inferences", "criterion": "Leave the quarry work and any intent behind the summary unresolved."}
           ]
         }
       ]
