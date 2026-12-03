@@ -17,7 +17,7 @@ python3 experiments/alder-bend-model-eval/run.py \
   --output /path/to/new-report.json
 ```
 
-Use `--case sam` or `--case ruth` to repeat one case in isolation. Each run creates new Situations in that workspace. The report contains the synthetic excerpts and trace identifiers. It is written as each cut completes and retains HTTP failures. A zero exit code means capture and source isolation succeeded across the requested cuts. Semantic review is a separate judgment.
+Use `--case sam` or `--case ruth` to repeat one case in isolation. Each run creates new Situations in that workspace. The report captures synthetic excerpts, trace identifiers and HTTP failures as each cut completes. A cut can publish a synthesis and then fail at a later step. The report records synthesis publication and readiness for human review as separate observations. A zero exit code requires source isolation, a captured draft and a published synthesis at a successful operation or human review step for every requested cut.
 
 ## Review
 
@@ -26,3 +26,4 @@ For each available draft or published analysis, mark the applicable criteria as 
 Count a change in what the response asserts, omits or cites as one substantive edit. Consolidate several rubric misses when one edit would correct them. Track output-shape problems separately. Cite the changed statements so another reviewer can reassess the counts. A review by the experiment operator estimates edits. Participant effort requires an observed session.
 
 See the [Qwen 4B pilot](PILOT.md) for the measured outcomes and the behavior that led to the configured timeout correction.
+See the [DeepSeek V4 Pro comparison](DEEPSEEK.md) for the baseline and the run with explicit response examples.

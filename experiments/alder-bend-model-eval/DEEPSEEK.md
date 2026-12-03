@@ -20,3 +20,16 @@ The accepted Ruth-email draft contained both quotations. It promoted six source 
 ## Second run with more explicit output examples
 
 The diagnostic rerun adds examples of the fields and link types the API already accepts. The fixture, goals, validation rules, provider, thinking setting, time limit and token cap are held fixed. The experiment adds no case answers to the request.
+
+| Cut | Draft HTTP | Analyze HTTP | Synthesis published | Outcome |
+| --- | --- | --- | --- | --- |
+| Sam's interview | 200 | 500 | No | The raw synthesis attributes the interview to Caleb and suggests obtaining the message or interviewing Sam. Two claim identifiers had 11 hexadecimal characters in their last UUID segment and failed validation. |
+| Sam's messages | 502 | 200 | Yes | The operation reached human review. The synthesis quotes the request and tentative reply, leaves the actual pickup open and suggests checking the exit with independent sources. |
+| Ruth's packet | 200 | 200 | Yes | The operation reached human review. The prose identifies the packet and leaves quarry work unresolved. A structured inference nevertheless treats the unseen email as support for renewal. It needs explicit attribution to the packet and a request for the original email. |
+| Ruth's email | 502 | 500 | Yes | The synthesis quotes Ruth's condition and keeps completion unresolved. It needs to say explicitly that the packet attributes an endorsement to an email that withholds it. A malformed identifier in the later challenge prevented the operation from reaching human review. |
+
+Source isolation passed for all four cuts again. Three syntheses were published and two operations reached human review. Two draft responses passed API validation; one contained two direct source-body matches across five objects, and the other contained one across four objects. The other objects located metadata in the investigator note. Quotation matches and schema acceptance leave attribution and relevance for review.
+
+The provider reported 25,252 tokens across 14 calls for the existing contract and 66,992 across 27 calls for the explicit examples. The initial thinking-mode call reported 4,664 tokens. These totals are provider usage from recorded responses. Editing judgments are from the experiment operator. No independent investigator session was conducted.
+
+An example of a useful result is the Sam-messages synthesis. The Ruth-packet synthesis illustrates the remaining semantic risk even after successful publication. The test also exposes a separate interface problem: model-generated UUIDs can block publication or a later challenge after a useful answer has already been drafted.

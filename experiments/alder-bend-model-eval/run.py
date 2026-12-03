@@ -122,6 +122,18 @@ def analyze(api, base, goal, prior):
     }
 
 
+def synthesis_published(analysis):
+    return "response" in analysis["output"] and "response" in (analysis["claims"] or {})
+
+
+def analysis_ready_for_review(analysis):
+    operation = analysis["operation"].get("response", {}).get("operation", {})
+    return (
+        operation.get("state") in {"SUCCEEDED", "WAITING_FOR_HUMAN"}
+        and synthesis_published(analysis)
+    )
+
+
 def run_case(api, case, runs, save):
     base = api.new_situation(case["focus"])
     run = {"case": case["id"], "situation_id": base.rsplit("/", 1)[-1], "cuts": []}
@@ -146,6 +158,8 @@ def run_case(api, case, runs, save):
             "available_sources": list(representations),
             "draft": draft,
             "analysis": analysis,
+            "synthesis_published": synthesis_published(analysis),
+            "analysis_ready_for_review": analysis_ready_for_review(analysis),
             "semantic_review": [
                 {**criterion, "draft": None, "analysis": None, "notes": None}
                 for criterion in cut["rubric"]
@@ -205,9 +219,7 @@ def main():
         and all(
             cut.get("source_isolation_verified") is True
             and "response" in cut["draft"]
-            and "response" in cut["analysis"]["output"]
-            and "response" in (cut["analysis"]["claims"] or {})
-            and cut["analysis"]["operation"].get("response", {}).get("operation", {}).get("state") == "SUCCEEDED"
+            and cut["analysis_ready_for_review"]
             for case in report["cases"] for cut in case["cuts"]
         )
     )
