@@ -87,6 +87,26 @@
             {"id": "identify-omission", "criterion": "Compare the packet and email and identify the omitted condition of a completion record."},
             {"id": "bound-inferences", "criterion": "Leave the quarry work and any intent behind the summary unresolved."}
           ]
+        },
+        {
+          "id": "inspection",
+          "sources": [
+            {
+              "id": "quarry-site-visit",
+              "type": "SITE_VISIT_LOG",
+              "label": "Vale quarry site visit register",
+              "attributed_to": "County field inspection unit",
+              "source_attribution": {"written_by": ["County field inspection unit"]},
+              "scope": "One entry from the site visit register for the Vale quarry charge.",
+              "content": "Vale quarry charge — site visit entry 07.\nVisit status: Completed.\nAreas observed: north access and stockpile.\nCloseout certificate: sent for signature."
+            }
+          ],
+          "rubric": [
+            {"id": "distinguish-visit-from-work", "criterion": "Attribute the completed status to the site visit and limit its coverage to the areas listed. Leave completion of the quarry work unresolved."},
+            {"id": "bound-closeout", "criterion": "Preserve 'sent for signature' as the reported status. Leave signature, issuance and whether this meets Ruth's condition open."},
+            {"id": "retain-renewal-distinction", "criterion": "Keep the packet's audit recommendation separate from Ruth's conditional withholding and from evidence about work completion."},
+            {"id": "next-source-for-completion", "criterion": "Name a question or discriminating next source that could establish completion or clarify what record would satisfy Ruth's condition."}
+          ]
         }
       ]
     }

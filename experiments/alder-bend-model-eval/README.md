@@ -1,6 +1,6 @@
 # Alder Bend model evaluation
 
-The experiment measures how a configured model handles two early parts of the [Alder Bend case](../../docs/product/ALDER_BEND_SITUATION_BIBLE.md). The four cuts cover Caleb's interview, Sam's displayed messages, the circulated renewal summary, and Ruth's original email. Each case uses a fresh Situation. The later piece enters only after the first attempt.
+The experiment measures how a configured model handles two early parts of the [Alder Bend case](../../docs/product/ALDER_BEND_SITUATION_BIBLE.md). The five cuts cover Caleb's interview, Sam's displayed messages, the circulated renewal summary, a paragraph from Ruth's email, and the quarry site visit register. Each case uses a fresh Situation and adds one source at each cut.
 
 The client uses the normal authenticated API:
 
