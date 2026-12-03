@@ -98,6 +98,8 @@ pub struct FrozenArtifactRepresentation {
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FrozenSourceAttribution {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
     pub written_by: Vec<String>,
     pub spoken_by: Vec<String>,
     pub transcribed_by: Option<String>,
@@ -253,6 +255,7 @@ type FrozenArtifactRepresentationRow = (
     Option<String>,
     Option<String>,
     Option<Json<SourceAttribution>>,
+    String,
     Option<Uuid>,
     Option<Uuid>,
 );
@@ -493,12 +496,13 @@ async fn frozen_artifact_material(
     let representation_rows: Vec<FrozenArtifactRepresentationRow> = sqlx::query_as(
         "SELECT r.artifact_id,r.representation_id,r.representation_type,r.producer_type,
                 r.producer_label,r.production_method,r.scope_locator,r.content,
-                r.completeness_status,r.epistemic_qualification,r.limitations,r.source_attribution,
+                r.completeness_status,r.epistemic_qualification,r.limitations,r.source_attribution,a.label,
                 t.source_situation_id,t.transfer_id
          FROM niccolo.situation_revision_artifact_representations rr
          JOIN niccolo.situation_artifact_representations r
            ON r.workspace_id=rr.workspace_id AND r.situation_id=rr.situation_id
           AND r.representation_id=rr.representation_id
+         JOIN niccolo.artifacts a ON a.workspace_id=r.workspace_id AND a.artifact_id=r.artifact_id
          LEFT JOIN niccolo.artifact_representation_transfers t
            ON (t.workspace_id,t.target_situation_id,t.representation_id) =
               (r.workspace_id,r.situation_id,r.representation_id)
@@ -617,6 +621,7 @@ async fn frozen_artifact_material(
         epistemic_qualification,
         limitations,
         source_attribution,
+        source_label,
         source_situation_id,
         transfer_id,
     ) in representation_rows
@@ -626,6 +631,7 @@ async fn frozen_artifact_material(
             break;
         }
         let source_attribution = source_attribution.map(|Json(roles)| FrozenSourceAttribution {
+            source_label: Some(source_label),
             written_by: roles.written_by,
             spoken_by: roles.spoken_by,
             transcribed_by: if representation_type == "HUMAN_TRANSCRIPTION" {

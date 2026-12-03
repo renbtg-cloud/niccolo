@@ -5220,7 +5220,7 @@ async fn source_attribution_distinguishes_writing_transcription_and_citation() {
     let frozen = &packet.frozen_input.artifact_representations[0];
     assert_eq!(
         json!(frozen.source_attribution),
-        json!({"written_by":["Procurement office"],"spoken_by":[],
+        json!({"source_label":"Circulated report","written_by":["Procurement office"],"spoken_by":[],
             "transcribed_by":"Owen Pike","cited_sources":["Taylor's email"]})
     );
     assert!(!frozen.representation_establishes_truth);
