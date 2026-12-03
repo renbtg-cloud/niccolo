@@ -43,3 +43,19 @@ The four-cut check used the same provider settings and isolation checks. The for
 An intermediate run with descriptive local identifiers published three syntheses and brought those analyses to human review. In the original-email cut, DeepSeek copied the UUID of an earlier clarification and supplied changed content in the assumptions step. The runtime rejected the conflicting update. In the packet-only cut, the prose requested the original email and left Ruth's own position open. A structured inference still repeated the reported audit recommendation as fact. The next revision clarified which stages could propose new material, made the append-only requirements explicit, and asked for consistent attribution in every claim. The draft contract also gained a concrete relation example with zero-based endpoints and instructions for using source headings as attribution.
 
 The following run published both Sam syntheses. Only the messages cut reached human review. The interview cut's challenge used a category outside the accepted set. The Ruth syntheses contained extra fields nested inside claims, so the runtime rejected them. After the contract showed gaps and clarifications beside claims and specified the fields inside each claim, both Sam cuts and the Ruth email cut reached human review. The raw packet-only synthesis sought the original email and kept the quarry work open. It attributed the summary itself to Ruth and omitted the required coverage note, so it could still not be published.
+
+### Confirmation with required fields and separate source roles
+
+| Cut | Draft HTTP | Analyze HTTP | Synthesis published | Human review reached | Source isolation |
+| --- | --- | --- | --- | --- | --- |
+| Sam's interview | 200 | 200 | Yes | Yes | Pass |
+| Sam's messages | 502 | 500 | No | No | Pass |
+| Ruth's packet | 200 | 500 | No | No | Pass |
+| Ruth's email | 502 | 200 | Yes | Yes | Pass |
+
+- **Sam's interview.** The synthesis attributed the request to Caleb's account, left Sam's response and the pickup open, and suggested asking Sam.
+- **Sam's messages.** The raw synthesis kept "I can try" tentative and left the pickup open. It reused two previously recorded gap UUIDs and attempted to attach those entries to a claim. The recorded entries had no claim link and the runtime rejected the conflicting write.
+- **Ruth's packet.** The raw synthesis asked for Ruth's original email and left the quarry work open. It attributed the available statement to a supposed County contract office email, although the fixture supplied an excerpt from the renewal packet. The model omitted the ID of a proposed clarification and the synthesis failed validation. This cut did not meet the attribution criterion.
+- **Ruth's email.** The published synthesis separated keeping renewal on the agenda from withholding a recommendation until a completion record exists. It left completion unresolved. The comparison would be clearer if it explicitly said that the packet cites Ruth's email and omits the condition expressed in the supplied paragraph. The separate draft failed because it proposed `PRESUPPOSES` relations starting from propositions.
+
+The confirmation used 26 provider calls and 62,876 reported tokens. Two syntheses were published and reached human review, compared with zero under the original contract. Draft acceptance and readiness for human review measure separate parts of the API. The semantic judgments come from the same held-out rubric and operator review as the preceding runs. Publication and attribution varied across runs.
