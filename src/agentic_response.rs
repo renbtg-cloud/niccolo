@@ -47,19 +47,20 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "niccolo_artifact":{
                     "answer_text":"Answer the inquiry goal with named sources and qualifications.",
                     "coverage_note":"State what the available sources cover and the material gaps.",
-                    "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"An attributed finding."}]
+                    "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"An attributed finding."}],
+                    "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"Information still needed","requested_source_kind":null}],
+                    "clarifications":[{"question_id":"question_1","text":"What evidence could answer the gap?","reason":"Why it would matter"}]
                 }
             },
             "claim_kinds":["OBSERVATION","INFERENCE","RECOMMENDATION","UNCERTAINTY"],
             "optional_link_fields":links,
-            "other_optional_fields":{
-                "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"Information still needed","requested_source_kind":null}],
-                "clarifications":[{"question_id":"question_1","text":"What evidence could answer the gap?","reason":"Why it would matter"}]
-            },
             "instructions":[
                 "Return an object with niccolo_artifact at the top level, using only the shown artifact fields. Use a few material claims with consecutive ordinals and distinct local IDs like claim_1 and claim_2.",
+                "Each claim contains exactly claim_id, ordinal, kind and text. Put attribution, qualifications and source names in text. Never add fields such as links, sources, attribution, or certainty to a claim.",
+                "Put any links and gaps beside claims inside niccolo_artifact, using claim_id to refer to a claim. Omit unused optional fields. For new entries use the shown local labels, never copy existing IDs into them.",
                 "When a summary or transcript cites an unavailable original, attribute the reported statement to the available piece in every claim and in the answer. Mark the original position unverified and name the original as the next source to obtain. Do not promote the reported statement to an inference about what the original actually says.",
                 "For example, if a briefing reports that an inspection passed and cites a missing inspection report, write that the briefing reports a pass and cites the report. Leave the inspection result open and request the original report.",
+                "Request the cited document itself to check an attribution. Another copy of a summary cannot verify what the cited document says. If a direct account is already supplied, seek independent evidence of the narrated event when the goal asks whether it occurred.",
                 "When original and derived material are both present, explain material differences and how they change support. Keep unsupported outcomes open.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
                 "Use only link types listed in optional_link_fields and copy their external UUIDs exactly from the input. Omit unused optional fields. Never invent a link or an external UUID.",
@@ -81,6 +82,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
             "challenge_kinds":["COUNTEREVIDENCE","ALTERNATIVE","ASSUMPTION_RISK","COVERAGE_GAP","OTHER"],
             "instructions":[
                 "Return an object with niccolo_challenge at the top level. Inside niccolo_challenge, use only the challenges field. Use distinct local IDs like challenge_1 and integer materiality from 0 to 100.",
+                "Choose kind exactly from challenge_kinds. Use COVERAGE_GAP for a missing original or incomplete attribution, and OTHER for an issue outside the other kinds. Describe the specific limitation in text.",
                 "Challenge unsupported attribution, counterevidence and coverage. Keep human-authored hypotheses as the only interpretations in scope.",
                 "Return challenges: [] when no material challenge is warranted. Do not execute actions."
             ]

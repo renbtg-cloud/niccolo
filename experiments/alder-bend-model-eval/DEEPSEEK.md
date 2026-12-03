@@ -33,3 +33,13 @@ Source isolation passed for all four cuts again. Three syntheses were published 
 The provider reported 25,252 tokens across 14 calls for the existing contract and 66,992 across 27 calls for the explicit examples. The initial thinking-mode call reported 4,664 tokens. These totals are provider usage from recorded responses. Editing judgments are from the experiment operator. No independent investigator session was conducted.
 
 An example of a useful result is the Sam-messages synthesis. The Ruth-packet synthesis illustrates the remaining semantic risk even after successful publication. The test also exposes a separate interface problem: model-generated UUIDs can block publication or a later challenge after a useful answer has already been drafted.
+
+## Contracts in the runtime
+
+Niccolò now sends stage-specific response examples. A model can label a new entry with an identifier such as `claim_1` or `gap_original_report`. The runtime derives a UUID from the invocation and label before validation and persistence. References within the response use the same label, so a source link and its claim resolve together. Existing source and human context identifiers still come from the input and remain subject to the existing validation. The recorded provider response retains the model's original labels.
+
+The four-cut check used the same provider settings and isolation checks. The forwarder relayed the responses and recorded usage. The examples and attribution guidance in this run came from Niccolò itself.
+
+An intermediate run with descriptive local identifiers published three syntheses and brought those analyses to human review. In the original-email cut, DeepSeek copied the UUID of an earlier clarification and supplied changed content in the assumptions step. The runtime rejected the conflicting update. In the packet-only cut, the prose requested the original email and left Ruth's own position open. A structured inference still repeated the reported audit recommendation as fact. The next revision clarified which stages could propose new material, made the append-only requirements explicit, and asked for consistent attribution in every claim. The draft contract also gained a concrete relation example with zero-based endpoints and instructions for using source headings as attribution.
+
+The following run published both Sam syntheses. Only the messages cut reached human review. The interview cut's challenge used a category outside the accepted set. The Ruth syntheses contained extra fields nested inside claims, so the runtime rejected them. These failures informed the final contract examples, which show gaps and clarifications beside claims and specify the fields inside each claim.
