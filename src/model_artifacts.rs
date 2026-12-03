@@ -2,6 +2,7 @@
 //! A model response is recorded as analysis output/claims; recording does not establish truth.
 use crate::analysis_structure::AnalysisScope;
 use crate::analysis_workbench_support::{self, SupportLink};
+use crate::reasoning_packet::FrozenInputPacket;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -17,6 +18,8 @@ pub enum ArtifactError {
     HumanAuthorshipRequired,
     #[error("synthesis cited a Workbench route outside the frozen usable support")]
     WorkbenchSupportUnavailable,
+    #[error("synthesis claim is missing a verified source passage or cited an invalid passage")]
+    RepresentationPassageUnavailable,
     #[error("artifact replay conflicts with stored analysis")]
     Conflict,
     #[error("serialization failed: {0}")]
@@ -36,6 +39,27 @@ pub struct ArtifactClaim {
 pub struct ArtifactSourceLink {
     pub claim_id: Uuid,
     pub evidence_id: Uuid,
+    pub relation: String,
+}
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactRepresentationLink {
+    pub claim_id: Uuid,
+    pub representation_id: Uuid,
+    pub excerpt: String,
+    pub relation: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepresentationPassage {
+    pub claim_id: Uuid,
+    pub artifact_id: Uuid,
+    pub representation_id: Uuid,
+    pub source_label: String,
+    pub scope_locator: String,
+    pub excerpt: String,
+    pub start_byte: usize,
+    pub end_byte: usize,
     pub relation: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +110,8 @@ pub struct SynthesisArtifact {
     pub claims: Vec<ArtifactClaim>,
     #[serde(default)]
     pub source_links: Vec<ArtifactSourceLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub representation_links: Vec<ArtifactRepresentationLink>,
     #[serde(default)]
     pub context_links: Vec<ArtifactContextLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -126,6 +152,7 @@ fn validate(a: &SynthesisArtifact) -> Result<(), ArtifactError> {
     }
     if a.claims.len() > 256
         || a.source_links.len() > 512
+        || a.representation_links.len() > 512
         || a.context_links.len() > 512
         || a.workbench_support_links.len() > 512
         || a.assumptions.len() > 128
@@ -166,6 +193,19 @@ fn validate(a: &SynthesisArtifact) -> Result<(), ArtifactError> {
                 "SUPPORTS_AS_USED" | "CONTRADICTS_AS_USED" | "CONTEXT_ONLY"
             )
             || !source_links.insert((link.claim_id, link.evidence_id, link.relation.clone()))
+        {
+            return Err(ArtifactError::Invalid);
+        }
+    }
+    let mut passages = std::collections::BTreeSet::new();
+    for link in &a.representation_links {
+        if !claim_ids.contains(&link.claim_id)
+            || !valid_text(&link.excerpt, 4096)
+            || !matches!(
+                link.relation.as_str(),
+                "SUPPORTS_AS_USED" | "CONTRADICTS_AS_USED" | "CONTEXT_ONLY"
+            )
+            || !passages.insert(link)
         {
             return Err(ArtifactError::Invalid);
         }
@@ -270,6 +310,91 @@ pub fn parse(response: &Value) -> Result<Option<SynthesisArtifact>, ArtifactErro
     validate(&a)?;
     Ok(Some(a))
 }
+
+fn passage_start(content: &str, quote: &str) -> Option<usize> {
+    let first_char = quote.chars().next()?;
+    let start = content.find(quote)?;
+    // Search past the first character so overlapping occurrences also fail.
+    (!content[start + first_char.len_utf8()..].contains(quote)).then_some(start)
+}
+
+pub(crate) fn validate_presented_passages(
+    artifact: &SynthesisArtifact,
+    input: &FrozenInputPacket,
+) -> Result<(), ArtifactError> {
+    if artifact.representation_links.iter().any(|link| {
+        !input.artifact_representations.iter().any(|source| {
+            source.representation_id == link.representation_id
+                && passage_start(&source.content, &link.excerpt).is_some()
+        })
+    }) {
+        return Err(ArtifactError::RepresentationPassageUnavailable);
+    }
+    if crate::agentic_response::requires_representation_passages(input)
+        && artifact.claims.iter().any(|claim| {
+            !artifact
+                .representation_links
+                .iter()
+                .any(|link| link.claim_id == claim.claim_id)
+        })
+    {
+        return Err(ArtifactError::RepresentationPassageUnavailable);
+    }
+    Ok(())
+}
+
+async fn representation_passages_in(
+    tx: &mut Transaction<'_, Postgres>,
+    scope: AnalysisScope,
+    links: &[ArtifactRepresentationLink],
+) -> Result<Vec<RepresentationPassage>, ArtifactError> {
+    if links.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<Uuid> = links.iter().map(|link| link.representation_id).collect();
+    let rows: Vec<(Uuid, Uuid, String, String, String)> = sqlx::query_as(
+        "SELECT r.representation_id,r.artifact_id,a.label,r.scope_locator,r.content
+         FROM niccolo.situation_analysis_snapshots s
+         JOIN niccolo.situation_revision_artifact_representations rr
+           ON (rr.workspace_id,rr.situation_id,rr.revision)=(s.workspace_id,s.situation_id,s.input_revision)
+         JOIN niccolo.situation_artifact_representations r
+           ON (r.workspace_id,r.situation_id,r.representation_id)=(rr.workspace_id,rr.situation_id,rr.representation_id)
+         JOIN niccolo.artifacts a ON (a.workspace_id,a.artifact_id)=(r.workspace_id,r.artifact_id)
+         WHERE (s.workspace_id,s.situation_id,s.analysis_id)=($1,$2,$3)
+           AND rr.representation_id=ANY($4)",
+    )
+    .bind(scope.workspace)
+    .bind(scope.situation)
+    .bind(scope.analysis)
+    .bind(&ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut links = links.to_vec();
+    links.sort_unstable();
+    links
+        .into_iter()
+        .map(|link| {
+            let (_, artifact_id, label, locator, content) = rows
+                .iter()
+                .find(|(id, ..)| *id == link.representation_id)
+                .ok_or(ArtifactError::RepresentationPassageUnavailable)?;
+            let start_byte = passage_start(content, &link.excerpt)
+                .ok_or(ArtifactError::RepresentationPassageUnavailable)?;
+            Ok(RepresentationPassage {
+                claim_id: link.claim_id,
+                artifact_id: *artifact_id,
+                representation_id: link.representation_id,
+                source_label: label.clone(),
+                scope_locator: locator.clone(),
+                end_byte: start_byte + link.excerpt.len(),
+                excerpt: link.excerpt,
+                start_byte,
+                relation: link.relation,
+            })
+        })
+        .collect()
+}
+
 pub async fn apply(
     pool: &PgPool,
     scope: AnalysisScope,
@@ -292,9 +417,12 @@ pub async fn apply(
         }
     }
     let links_json = serde_json::to_string(&workbench_support_links)?;
-    let inserted=sqlx::query("INSERT INTO niccolo.situation_analysis_outputs(workspace_id,situation_id,analysis_id,answer_text,coverage_note,published_by_principal_id,workbench_support_links) VALUES($1,$2,$3,$4,$5,$6,$7::text::jsonb) ON CONFLICT DO NOTHING")
-  .bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(artifact.answer_text.trim()).bind(artifact.coverage_note.trim()).bind(actor).bind(&links_json).execute(&mut *tx).await?.rows_affected()==1;
-    let stored:Option<(String,String,Uuid,bool)>=sqlx::query_as("SELECT answer_text,coverage_note,published_by_principal_id,workbench_support_links=$4::text::jsonb FROM niccolo.situation_analysis_outputs WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(&links_json).fetch_optional(&mut *tx).await?;
+    let passages = sqlx::types::Json(
+        representation_passages_in(&mut tx, scope, &artifact.representation_links).await?,
+    );
+    let inserted=sqlx::query("INSERT INTO niccolo.situation_analysis_outputs(workspace_id,situation_id,analysis_id,answer_text,coverage_note,published_by_principal_id,workbench_support_links,claim_representation_passages) VALUES($1,$2,$3,$4,$5,$6,$7::text::jsonb,$8) ON CONFLICT DO NOTHING")
+  .bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(artifact.answer_text.trim()).bind(artifact.coverage_note.trim()).bind(actor).bind(&links_json).bind(&passages).execute(&mut *tx).await?.rows_affected()==1;
+    let stored:Option<(String,String,Uuid,bool)>=sqlx::query_as("SELECT answer_text,coverage_note,published_by_principal_id,workbench_support_links=$4::text::jsonb AND claim_representation_passages=$5 FROM niccolo.situation_analysis_outputs WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(&links_json).bind(&passages).fetch_optional(&mut *tx).await?;
     if stored
         != Some((
             artifact.answer_text.trim().into(),
@@ -444,12 +572,23 @@ pub async fn apply(
 mod tests {
     use super::*;
 
+    #[test]
+    fn exact_passages_require_a_unique_verbatim_match_and_use_utf8_offsets() {
+        let content = "Ruth escreveu: condição necessária.";
+        let quote = "condição necessária";
+        let start = passage_start(content, quote).unwrap();
+        assert_eq!(&content[start..start + quote.len()], quote);
+        assert_eq!(passage_start(content, "condicao necessaria"), None);
+        assert_eq!(passage_start("ééé", "éé"), None);
+    }
+
     fn base_artifact() -> SynthesisArtifact {
         SynthesisArtifact {
             answer_text: "Provisional analysis".into(),
             coverage_note: "No parser used".into(),
             claims: vec![],
             source_links: vec![],
+            representation_links: vec![],
             context_links: vec![],
             workbench_support_links: vec![],
             assumptions: vec![],

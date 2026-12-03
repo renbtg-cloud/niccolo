@@ -138,6 +138,57 @@ pub struct EvidenceGapView {
     pub automatically_ranked: bool,
 }
 
+fn gap_words(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn gap_key(description: &str, source_kind: Option<&str>) -> (String, Option<String>) {
+    (gap_words(description), source_kind.map(gap_words))
+}
+
+pub(crate) fn retain_novel_gaps<T>(
+    proposed: &mut Vec<T>,
+    existing: &[EvidenceGapView],
+    fields: impl Fn(&T) -> (Uuid, &str, Option<&str>),
+) {
+    let incoming_ids: std::collections::BTreeSet<_> =
+        proposed.iter().map(|item| fields(item).0).collect();
+    let mut seen: std::collections::BTreeSet<_> = existing
+        .iter()
+        .filter(|gap| !incoming_ids.contains(&gap.gap_id))
+        .map(|gap| gap_key(&gap.description, gap.requested_source_kind.as_deref()))
+        .collect();
+    proposed.retain(|item| {
+        let (_, description, kind) = fields(item);
+        seen.insert(gap_key(description, kind))
+    });
+}
+
+pub(crate) fn distinct_review_gaps(mut gaps: Vec<EvidenceGapView>) -> Vec<EvidenceGapView> {
+    let key = |gap: &EvidenceGapView| {
+        (
+            gap_key(&gap.description, gap.requested_source_kind.as_deref()),
+            gap.state.clone(),
+            gap.evidence_id,
+        )
+    };
+    let linked: std::collections::BTreeSet<_> = gaps
+        .iter()
+        .filter(|gap| gap.claim_id.is_some())
+        .map(key)
+        .collect();
+    let mut seen = std::collections::BTreeSet::new();
+    gaps.retain(|gap| {
+        let fingerprint = key(gap);
+        (gap.claim_id.is_some() || !linked.contains(&fingerprint))
+            && seen.insert((gap.claim_id, fingerprint))
+    });
+    gaps
+}
+
 pub async fn record_evidence_gap(
     pool: &PgPool,
     scope: AnalysisScope,

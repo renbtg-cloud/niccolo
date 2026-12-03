@@ -90,6 +90,148 @@ async fn invoke(router: Router, request: Request<Body>) -> (StatusCode, Value) {
     (status, value)
 }
 
+#[tokio::test]
+async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap() {
+    use niccolo_evidence::model_adapter::{
+        ModelFuture, ModelRequest, ModelResponse, ReasoningModel,
+    };
+    use std::sync::Arc;
+
+    const EXCERPT: &str = "Ruth: Withhold my recommendation until the completion record arrives.";
+    const QUOTE: &str = "Withhold my recommendation until the completion record arrives.";
+    const GAP: &str = "Obtain the full email.";
+    struct PassageModel(Option<&'static str>);
+    impl ReasoningModel for PassageModel {
+        fn provider(&self) -> &str {
+            "fixture"
+        }
+        fn model(&self) -> &str {
+            "exact-passages"
+        }
+        fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
+            Box::pin(async move {
+                let value = match request.purpose.as_str() {
+                    "ASSESS_CONTEXT" | "CHECK_ASSUMPTIONS" | "CHECK_ALTERNATIVES" => {
+                        json!({"niccolo_update":{"evidence_gaps":[{"gap_id":"gap_1","description":GAP}]}})
+                    }
+                    "SYNTHESIZE" => {
+                        let source = &request.input["reasoning_packet"]["frozen_input"]["artifact_representations"]
+                            [0];
+                        let mut artifact = json!({
+                            "answer_text":"Ruth withholds her recommendation pending a completion record.",
+                            "coverage_note":"An excerpt of the email.",
+                            "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"In the email, Ruth withholds her recommendation pending a completion record."}],
+                            "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"obtain   the full email."}]
+                        });
+                        if let Some(quote) = self.0 {
+                            artifact["representation_links"] = json!([{
+                                "claim_id":"claim_1","representation_id":source["representation_id"],
+                                "excerpt":quote,"relation":"SUPPORTS_AS_USED"
+                            }]);
+                        }
+                        json!({"niccolo_artifact":artifact})
+                    }
+                    "CHALLENGE_SYNTHESIS" => json!({"niccolo_challenge":{"challenges":[]}}),
+                    _ => json!({"status":"ok"}),
+                };
+                Ok(ModelResponse {
+                    value,
+                    prompt_tokens: Some(30),
+                    completion_tokens: Some(10),
+                    effective_provider: None,
+                    effective_model: None,
+                    fallback_used: false,
+                })
+            })
+        }
+    }
+
+    let case = setup().await;
+    let artifact = Uuid::new_v4();
+    let representation = Uuid::new_v4();
+    let path = format!("artifacts/{artifact}");
+    case.case_request(
+        &path,
+        Some(json!({"artifact_type":"EMAIL","label":"Ruth's email"})),
+    )
+    .await;
+    case.case_request(
+        &format!("{path}/representations/{representation}"),
+        Some(json!({
+            "representation_type":"HUMAN_TRANSCRIPTION",
+            "producer_type":"USER",
+            "scope_locator":"Supplied paragraph",
+            "completeness_status":"PARTIAL",
+            "content":EXCERPT
+        })),
+    )
+    .await;
+    let base = format!(
+        "/v1/workspaces/{}/situations/{}",
+        case.workspace, case.situation
+    );
+    for (quote, expected) in [
+        (Some(QUOTE), StatusCode::OK),
+        (
+            Some("The audit endorses renewal."),
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (None, StatusCode::INTERNAL_SERVER_ERROR),
+    ] {
+        let router = api::router_with_model(case.service.clone(), Arc::new(PassageModel(quote)));
+        let (analysis, operation) = (Uuid::new_v4(), Uuid::new_v4());
+        let (status, reply) = invoke(router.clone(), request("POST", &format!("{base}/bff/intents/{operation}/sync"), &case.token, Some(json!({
+            "analysis_id":analysis, "intent":"UNDERSTAND", "goal":"What does the supplied email say?",
+            "step_budget":32, "context":{}
+        })))).await;
+        assert_eq!(status, expected, "{reply}");
+        if expected == StatusCode::OK {
+            let (status, view) = invoke(
+                router,
+                request(
+                    "GET",
+                    &format!("{base}/analysis-snapshots/{analysis}/bff/epistemic"),
+                    &case.token,
+                    None,
+                ),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{view}");
+            let passage = &view["claims"][0]["representation_provenance"][0];
+            assert_eq!(passage["artifact_id"], json!(artifact));
+            assert_eq!(passage["representation_id"], json!(representation));
+            assert_eq!(passage["source_label"], "Ruth's email");
+            assert_eq!(passage["excerpt"], QUOTE);
+            let (start, end) = (
+                passage["start_byte"].as_u64().unwrap(),
+                passage["end_byte"].as_u64().unwrap(),
+            );
+            assert_eq!(&EXCERPT[start as usize..end as usize], QUOTE);
+            let gaps = view["unlinked_evidence_gaps"].as_array().unwrap();
+            assert_eq!(gaps.len(), 1, "{view}");
+            assert_eq!(gaps[0]["description"], GAP);
+            assert!(
+                view["claims"][0]["evidence_gaps"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        } else {
+            let (status, view) = invoke(
+                router,
+                request(
+                    "GET",
+                    &format!("{base}/analysis-snapshots/{analysis}/output"),
+                    &case.token,
+                    None,
+                ),
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{view}");
+        }
+    }
+}
+
 impl Setup {
     async fn case_request(&self, path: &str, body: Option<Value>) -> Value {
         let (method, expected) = if body.is_some() {

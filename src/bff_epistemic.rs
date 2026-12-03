@@ -2,8 +2,10 @@
 //! Grouping happens server-side so the browser renders domain state rather than inventing it.
 use crate::{
     analysis_assumptions, analysis_claims, analysis_structure::AnalysisScope, human_agency,
+    model_artifacts::RepresentationPassage,
 };
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -64,6 +66,8 @@ pub struct EpistemicClaim {
     pub alternatives: Vec<analysis_assumptions::AlternativeView>,
     pub evidence_gaps: Vec<human_agency::EvidenceGapView>,
     pub source_provenance: Vec<SourceProvenanceLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub representation_provenance: Vec<RepresentationPassage>,
     pub human_context: Vec<HumanContextLink>,
 }
 
@@ -122,6 +126,7 @@ async fn provenance(
     (
         Vec<(Uuid, SourceProvenanceLink)>,
         Vec<(Uuid, HumanContextLink)>,
+        Vec<RepresentationPassage>,
     ),
     EpistemicError,
 > {
@@ -152,6 +157,16 @@ async fn provenance(
     .bind(scope.situation)
     .bind(scope.analysis)
     .fetch_all(&mut *tx)
+    .await
+    .map_err(dep)?;
+    let passages: Option<Json<Vec<RepresentationPassage>>> = sqlx::query_scalar(
+        "SELECT claim_representation_passages FROM niccolo.situation_analysis_outputs
+         WHERE (workspace_id,situation_id,analysis_id)=($1,$2,$3)",
+    )
+    .bind(scope.workspace)
+    .bind(scope.situation)
+    .bind(scope.analysis)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(dep)?;
     tx.commit().await.map_err(dep)?;
@@ -205,6 +220,7 @@ async fn provenance(
                 },
             )
             .collect(),
+        passages.map_or_else(Vec::new, |Json(passages)| passages),
     ))
 }
 
@@ -217,10 +233,12 @@ pub async fn get(pool: &PgPool, scope: AnalysisScope) -> Result<EpistemicView, E
         .await
         .map_err(dep)?;
     let lens = analysis_assumptions::lens(pool, scope).await.map_err(dep)?;
-    let gaps = human_agency::evidence_gaps(pool, scope)
-        .await
-        .map_err(dep)?;
-    let (source_links, context_links) = provenance(pool, scope).await?;
+    let gaps = human_agency::distinct_review_gaps(
+        human_agency::evidence_gaps(pool, scope)
+            .await
+            .map_err(dep)?,
+    );
+    let (source_links, context_links, representation_links) = provenance(pool, scope).await?;
 
     let grouped = claims
         .into_iter()
@@ -251,6 +269,11 @@ pub async fn get(pool: &PgPool, scope: AnalysisScope) -> Result<EpistemicView, E
                 .iter()
                 .filter(|(claim_id, _)| *claim_id == claim.claim_id)
                 .map(|(_, link)| link.clone())
+                .collect(),
+            representation_provenance: representation_links
+                .iter()
+                .filter(|link| link.claim_id == claim.claim_id)
+                .cloned()
                 .collect(),
             human_context: context_links
                 .iter()

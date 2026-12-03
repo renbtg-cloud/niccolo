@@ -16,6 +16,18 @@ pub(crate) fn is_update(step: &str) -> bool {
     UPDATE_STEPS.contains(&step)
 }
 
+pub(crate) fn requires_representation_passages(input: &FrozenInputPacket) -> bool {
+    !input.artifact_representations.is_empty()
+        && input.source_fragments.is_empty()
+        && input.contributions.is_empty()
+        && input.workbench_support.as_ref().is_none_or(|basis| {
+            !basis
+                .routes
+                .iter()
+                .any(|route| route.suspended_by_decision_id.is_none() && !route.grounds_truncated)
+        })
+}
+
 pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
     if step == "SYNTHESIZE" {
         let mut links = json!({});
@@ -29,6 +41,13 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
             links["context_links"] = json!([{
                 "claim_id":"claim_1","contribution_id":"existing contribution UUID",
                 "relation":"INFORMS | QUALIFIES | CONFLICTS_WITH_REPORTED_CONTEXT"
+            }]);
+        }
+        if !input.artifact_representations.is_empty() {
+            links["representation_links"] = json!([{
+                "claim_id":"claim_1","representation_id":"supplied artifact representation UUID",
+                "excerpt":"exact contiguous quotation from that representation",
+                "relation":"SUPPORTS_AS_USED | CONTRADICTS_AS_USED | CONTEXT_ONLY"
             }]);
         }
         if input.workbench_support.as_ref().is_some_and(|basis| {
@@ -52,7 +71,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
         } else {
             "If source_attribution.cited_sources is nonempty, use this distinction in the answer and claims: the supplied piece reports the statement and cites another source. Keep the quoted words attached to the supplied piece. A citation does not establish that its target contains those words. For example, if a report says that a bridge passed inspection and lists an engineer's email as its source, write that the report says the bridge passed and cites the email. Do not write that the email says the bridge passed. If an excerpt from the email is separately supplied, attribute only that excerpt's own words to the email."
         };
-        json!({
+        let mut contract = json!({
             "response_example":{
                 "niccolo_artifact":{
                     "answer_text":"Answer the inquiry goal with named sources and qualifications.",
@@ -76,8 +95,9 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "Use source_attribution.source_label to name the piece represented by content. written_by and spoken_by describe that piece. transcribed_by and producer_label describe the preparation of the supplied representation. Treat unset roles as unknown. A citation, issuer or transcriber does not identify an email's recipient.",
                 citation_rule,
                 "Request the cited document itself to check an attribution. Another copy of a summary cannot verify what the cited document says. If a direct account is already supplied, seek independent evidence of the narrated event when the goal asks whether it occurred.",
-                "When an excerpt from the cited source is supplied, use it as evidence for the words it contains. Compare it with any derived material and explain any omitted condition or qualification. Leave wider context and unsupported outcomes open.",
+                "When an excerpt from the cited source is supplied, compare it with the derived material. If the derived excerpt leaves out a condition, explicitly name the omitted condition in both the answer and the comparison claim. Leave wider context and unsupported outcomes open.",
                 "Name and quote the supplied external passage briefly when using it. Keep the answer and structured claims consistent. Identify the most useful next source if needed.",
+                "Do not repeat existing evidence gaps from the reasoning packet. A gap describes missing material, not a copy of a claim or recommendation.",
                 "Use only link types listed in optional_link_fields and copy their external UUIDs exactly from the input. Omit unused optional fields. Never invent a link or an external UUID.",
                 "Keep observations, source statements and inferences distinct. Hypotheses and what-if assumptions require human authorship. Do not execute actions."
             ],
@@ -86,7 +106,15 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
                 "suspended_or_truncated_workbench_routes_cannot_be_used_as_support":true,
                 "suspended_workbench_routes_may_be_explained_as_history":true
             }
-        })
+        });
+        let instructions = contract["instructions"].as_array_mut().unwrap();
+        if !input.artifact_representations.is_empty() {
+            instructions.push(json!("For every claim that uses supplied artifact text, add representation_links beside claims. Copy the representation_id and a unique exact substring from its content, without ellipses or paraphrase. A comparison uses a passage from each piece it compares. A recommendation or uncertainty can cite the passage that supplies its context."));
+        }
+        if requires_representation_passages(input) {
+            instructions.push(json!("Every claim must have at least one representation link. Omit a claim for which you cannot select a passage."));
+        }
+        contract
     } else if is_update(step) {
         update_contract(step)
     } else if step == "CHALLENGE_SYNTHESIS" {
@@ -217,6 +245,7 @@ pub(crate) fn resolve_local_ids(step: &str, response: &Value, invocation: Uuid) 
             "claims",
             "workbench_support_links",
             "source_links",
+            "representation_links",
             "context_links",
             "evidence_gaps",
         ] {

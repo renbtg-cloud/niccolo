@@ -989,6 +989,7 @@ async fn v601_v700_synthesis_artifact_is_atomic_typed_and_feeds_epistemic_state(
             qualification: Some("not established".into()),
         }],
         source_links: vec![],
+        representation_links: vec![],
         context_links: vec![],
         workbench_support_links: vec![],
         assumptions: vec![niccolo_evidence::model_artifacts::ArtifactAssumption {
@@ -1055,6 +1056,7 @@ async fn v601_v700_synthesis_artifact_is_atomic_typed_and_feeds_epistemic_state(
             },
         ],
         source_links: vec![],
+        representation_links: vec![],
         context_links: vec![],
         workbench_support_links: vec![],
         assumptions: vec![],
@@ -1152,6 +1154,7 @@ async fn v1201_v1240_synthesis_artifact_claim_links_require_examined_frozen_evid
             text: "The frozen fragment supports this interpretation".into(),
             qualification: Some("support as used is not proof".into()),
         }],
+        representation_links: vec![],
         source_links: vec![niccolo_evidence::model_artifacts::ArtifactSourceLink {
             claim_id: claim,
             evidence_id: evidence,
@@ -1199,6 +1202,7 @@ async fn v1201_v1240_synthesis_artifact_claim_links_require_examined_frozen_evid
             text: "Cannot cite evidence that was not examined".into(),
             qualification: None,
         }],
+        representation_links: vec![],
         source_links: vec![niccolo_evidence::model_artifacts::ArtifactSourceLink {
             claim_id: invalid_claim,
             evidence_id: Uuid::new_v4(),

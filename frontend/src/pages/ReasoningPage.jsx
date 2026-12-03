@@ -8,6 +8,13 @@ function Gap({item}){return <li><strong>{item.description}</strong><div><small>S
 function Alternative({item}){return <li><strong>{item.text}</strong><div><small>{item.rationale}</small></div></li>}
 function CandidateInterpretation({item}){return <li><strong>{item.text}</strong><div><small>{item.rationale}</small></div></li>}
 function SourceLink({item}){return <li className="provenance-link"><div><strong>{kindLabel(item.relation)}</strong> · {item.speaker_label||'Unknown speaker'}</div><blockquote>{item.content}</blockquote><small>{item.format} · {item.locator} · fragment #{item.ordinal} · {kindLabel(item.source_class)}</small></li>}
+function RepresentationPassage({item}) {
+ return <li className="provenance-link">
+  <div><strong>{item.source_label}</strong> · {kindLabel(item.relation)}</div>
+  <blockquote>{item.excerpt}</blockquote>
+  <small>{item.scope_locator}</small>
+ </li>;
+}
 function ContextLink({item}){return <li className="context-link"><div><strong>{kindLabel(item.relation)}</strong> · {kindLabel(item.kind)}</div><blockquote>{item.text}</blockquote><small>Status: {kindLabel(item.status)} · human context, not evidence</small></li>}
 function ClaimCard({claim}){return <article className="claim-card" id={`claim-${claim.claim_id}`}>
  <div className="claim-heading"><span className={`claim-kind kind-${claim.kind.toLowerCase()}`}>{kindLabel(claim.kind)}</span><a href={`#claim-${claim.claim_id}`}>#{claim.ordinal}</a></div>
@@ -16,7 +23,10 @@ function ClaimCard({claim}){return <article className="claim-card" id={`claim-${
  {claim.assumptions.length>0&&<div className="claim-detail"><h4>Assumptions</h4><ul>{claim.assumptions.map(x=><Assumption key={x.assumption_id} item={x}/>)}</ul></div>}
  {claim.alternatives.length>0&&<div className="claim-detail"><h4>Competing interpretations</h4><ul>{claim.alternatives.map(x=><Alternative key={x.alternative_id} item={x}/>)}</ul><small>Alternatives are recorded here without an automatic ranking.</small></div>}
  {claim.evidence_gaps.length>0&&<div className="claim-detail"><h4>Evidence gaps</h4><ul>{claim.evidence_gaps.map(x=><Gap key={x.gap_id} item={x}/>)}</ul></div>}
- {claim.source_provenance?.length>0&&<div className="claim-detail"><h4>Source provenance</h4><ul>{claim.source_provenance.map(x=><SourceLink key={`${x.evidence_id}-${x.relation}`} item={x}/>)}</ul><small>A support/contradiction relation records how the fragment was used; it does not establish truth or independent corroboration.</small></div>}
+ {(claim.source_provenance?.length>0 || claim.representation_provenance?.length>0)&&<div className="claim-detail"><h4>Source provenance</h4><ul>
+  {claim.source_provenance?.map(x=><SourceLink key={`${x.evidence_id}-${x.relation}`} item={x}/>)}
+  {claim.representation_provenance?.map(x=><RepresentationPassage key={`${x.representation_id}-${x.start_byte}-${x.end_byte}-${x.relation}`} item={x}/>)}
+ </ul><small>These links record the passages used in the analysis. Review each passage against the claim.</small></div>}
  {claim.human_context?.length>0&&<div className="claim-detail"><h4>Human context used</h4><ul>{claim.human_context.map(x=><ContextLink key={`${x.contribution_id}-${x.relation}`} item={x}/>)}</ul></div>}
  </article>}
 

@@ -221,9 +221,15 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         .await?;
                     }
                     if step.kind == "SYNTHESIZE" {
-                        let artifact = model_artifacts::parse(&response)?
+                        let mut artifact = model_artifacts::parse(&response)?
                             .ok_or(model_artifacts::ArtifactError::Invalid)?;
                         model_artifacts::validate_restricted_mvp_authorship(&artifact)?;
+                        model_artifacts::validate_presented_passages(&artifact, &packet.frozen_input)?;
+                        artifact.evidence_gaps.sort_by_key(|gap| gap.claim_id.is_none());
+                        crate::human_agency::retain_novel_gaps(
+                            &mut artifact.evidence_gaps, &packet.evidence_gaps,
+                            |gap| (gap.gap_id, &gap.description, gap.requested_source_kind.as_deref()),
+                        );
                         model_artifacts::apply(
                             pool,
                             crate::analysis_structure::AnalysisScope {
@@ -236,12 +242,16 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         )
                         .await?;
                     } else if agentic_response::is_update(&step.kind) {
-                        let update = reasoning_updates::parse(&response)?
+                        let mut update = reasoning_updates::parse(&response)?
                             .ok_or(reasoning_updates::UpdateError::Invalid)?;
                         reasoning_updates::validate_restricted_mvp_authorship(&update)?;
                         if step.kind != "CHECK_ALTERNATIVES" && !update.source_queries.is_empty() {
                             return Err(reasoning_updates::UpdateError::Invalid.into());
                         }
+                        crate::human_agency::retain_novel_gaps(
+                            &mut update.evidence_gaps, &packet.evidence_gaps,
+                            |gap| (gap.gap_id, &gap.description, gap.requested_source_kind.as_deref()),
+                        );
                         reasoning_proposals::stage(
                             pool,
                             analysis_scope,
