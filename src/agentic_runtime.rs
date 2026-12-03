@@ -157,7 +157,7 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
             return Ok(());
         }
         let mut packet = reasoning_packet::build(pool, analysis_scope).await?;
-        if step.kind == "SYNTHESIZE" {
+        if step.kind == "SYNTHESIZE" || agentic_response::is_update(&step.kind) {
             reasoning_packet::attach_citation_context(&mut packet.frozen_input)?;
         }
         let packet_sha = reasoning_packet::sha256(&packet)?;
@@ -225,10 +225,16 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                             .ok_or(model_artifacts::ArtifactError::Invalid)?;
                         model_artifacts::validate_restricted_mvp_authorship(&artifact)?;
                         model_artifacts::validate_presented_passages(&artifact, &packet.frozen_input)?;
+                        for gap in &mut artifact.evidence_gaps {
+                            if let Some(target) = gap.source_target {
+                                gap.source_target = Some(target.resolve(&packet.frozen_input)
+                                    .ok_or(model_artifacts::ArtifactError::Invalid)?);
+                            }
+                        }
                         artifact.evidence_gaps.sort_by_key(|gap| gap.claim_id.is_none());
                         crate::human_agency::retain_novel_gaps(
                             &mut artifact.evidence_gaps, &packet.evidence_gaps,
-                            |gap| (gap.gap_id, &gap.description, gap.requested_source_kind.as_deref()),
+                            |gap| (gap.gap_id, &gap.description, gap.requested_source_kind.as_deref(), gap.source_target),
                         );
                         model_artifacts::apply(
                             pool,
@@ -248,9 +254,15 @@ async fn execute_step<M: ReasoningModel + ?Sized>(
                         if step.kind != "CHECK_ALTERNATIVES" && !update.source_queries.is_empty() {
                             return Err(reasoning_updates::UpdateError::Invalid.into());
                         }
+                        for gap in &mut update.evidence_gaps {
+                            if let Some(target) = gap.source_target {
+                                gap.source_target = Some(target.resolve(&packet.frozen_input)
+                                    .ok_or(reasoning_updates::UpdateError::Invalid)?);
+                            }
+                        }
                         crate::human_agency::retain_novel_gaps(
                             &mut update.evidence_gaps, &packet.evidence_gaps,
-                            |gap| (gap.gap_id, &gap.description, gap.requested_source_kind.as_deref()),
+                            |gap| (gap.gap_id, &gap.description, gap.requested_source_kind.as_deref(), gap.source_target),
                         );
                         reasoning_proposals::stage(
                             pool,

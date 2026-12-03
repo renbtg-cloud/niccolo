@@ -132,10 +132,56 @@ pub struct EvidenceGapView {
     pub claim_id: Option<Uuid>,
     pub description: String,
     pub requested_source_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_target: Option<GapSourceTarget>,
     pub state: String,
     pub evidence_id: Option<Uuid>,
     pub satisfied_means_claim_true: bool,
     pub automatically_ranked: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GapSourceTarget {
+    pub representation_id: Uuid,
+    pub citation_index: Option<usize>,
+}
+
+impl GapSourceTarget {
+    pub(crate) fn resolve(
+        self,
+        input: &crate::reasoning_packet::FrozenInputPacket,
+    ) -> Option<Self> {
+        let piece = input
+            .artifact_representations
+            .iter()
+            .find(|piece| piece.representation_id == self.representation_id)?;
+        let artifact_id = match self.citation_index {
+            None => piece.artifact_id,
+            Some(index) => {
+                let citation = piece
+                    .source_attribution
+                    .as_ref()?
+                    .citation_context
+                    .iter()
+                    .find(|entry| entry.citation_index == index)?;
+                let Some(artifact_id) = citation.matching_artifact_id else {
+                    return Some(self);
+                };
+                artifact_id
+            }
+        };
+        input
+            .artifact_representations
+            .iter()
+            .filter(|piece| piece.artifact_id == artifact_id)
+            .min_by_key(|piece| piece.representation_id)
+            .map(|piece| Self {
+                representation_id: piece.representation_id,
+                citation_index: None,
+            })
+            .or(Some(self))
+    }
 }
 
 fn gap_words(text: &str) -> String {
@@ -149,28 +195,54 @@ fn gap_key(description: &str, source_kind: Option<&str>) -> (String, Option<Stri
     (gap_words(description), source_kind.map(gap_words))
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum GapKey {
+    Text(String, Option<String>),
+    Source(GapSourceTarget),
+}
+
+fn review_key(description: &str, kind: Option<&str>, target: Option<GapSourceTarget>) -> GapKey {
+    match target {
+        Some(target) => GapKey::Source(target),
+        None => {
+            let (words, kind) = gap_key(description, kind);
+            GapKey::Text(words, kind)
+        }
+    }
+}
+
 pub(crate) fn retain_novel_gaps<T>(
     proposed: &mut Vec<T>,
     existing: &[EvidenceGapView],
-    fields: impl Fn(&T) -> (Uuid, &str, Option<&str>),
+    fields: impl Fn(&T) -> (Uuid, &str, Option<&str>, Option<GapSourceTarget>),
 ) {
     let incoming_ids: std::collections::BTreeSet<_> =
         proposed.iter().map(|item| fields(item).0).collect();
     let mut seen: std::collections::BTreeSet<_> = existing
         .iter()
         .filter(|gap| !incoming_ids.contains(&gap.gap_id))
-        .map(|gap| gap_key(&gap.description, gap.requested_source_kind.as_deref()))
+        .map(|gap| {
+            review_key(
+                &gap.description,
+                gap.requested_source_kind.as_deref(),
+                gap.source_target,
+            )
+        })
         .collect();
     proposed.retain(|item| {
-        let (_, description, kind) = fields(item);
-        seen.insert(gap_key(description, kind))
+        let (_, description, kind, target) = fields(item);
+        seen.insert(review_key(description, kind, target))
     });
 }
 
 pub(crate) fn distinct_review_gaps(mut gaps: Vec<EvidenceGapView>) -> Vec<EvidenceGapView> {
     let key = |gap: &EvidenceGapView| {
         (
-            gap_key(&gap.description, gap.requested_source_kind.as_deref()),
+            review_key(
+                &gap.description,
+                gap.requested_source_kind.as_deref(),
+                gap.source_target,
+            ),
             gap.state.clone(),
             gap.evidence_id,
         )
@@ -237,20 +309,30 @@ pub async fn evidence_gaps(
         Option<String>,
         Option<String>,
         Option<Uuid>,
+        Option<sqlx::types::Json<GapSourceTarget>>,
     );
     let mut tx = scoped(pool, scope.workspace, true).await?;
-    let rows:Vec<GapRow>=sqlx::query_as("SELECT g.gap_id,g.claim_id,g.description,g.requested_source_kind,(SELECT e.event_kind FROM niccolo.situation_analysis_evidence_gap_events e WHERE e.workspace_id=g.workspace_id AND e.situation_id=g.situation_id AND e.analysis_id=g.analysis_id AND e.gap_id=g.gap_id ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1),(SELECT e.evidence_id FROM niccolo.situation_analysis_evidence_gap_events e WHERE e.workspace_id=g.workspace_id AND e.situation_id=g.situation_id AND e.analysis_id=g.analysis_id AND e.gap_id=g.gap_id ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1) FROM niccolo.situation_analysis_evidence_gaps g WHERE g.workspace_id=$1 AND g.situation_id=$2 AND g.analysis_id=$3 ORDER BY g.gap_id")
+    let rows:Vec<GapRow>=sqlx::query_as("SELECT g.gap_id,g.claim_id,g.description,g.requested_source_kind,(SELECT e.event_kind FROM niccolo.situation_analysis_evidence_gap_events e WHERE e.workspace_id=g.workspace_id AND e.situation_id=g.situation_id AND e.analysis_id=g.analysis_id AND e.gap_id=g.gap_id ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1),(SELECT e.evidence_id FROM niccolo.situation_analysis_evidence_gap_events e WHERE e.workspace_id=g.workspace_id AND e.situation_id=g.situation_id AND e.analysis_id=g.analysis_id AND e.gap_id=g.gap_id ORDER BY e.created_at DESC,e.event_id DESC LIMIT 1),g.source_target FROM niccolo.situation_analysis_evidence_gaps g WHERE g.workspace_id=$1 AND g.situation_id=$2 AND g.analysis_id=$3 ORDER BY g.gap_id")
         .bind(scope.workspace).bind(scope.situation).bind(scope.analysis).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     Ok(rows
         .into_iter()
         .map(
-            |(gap_id, claim_id, description, requested_source_kind, state, evidence_id)| {
+            |(
+                gap_id,
+                claim_id,
+                description,
+                requested_source_kind,
+                state,
+                evidence_id,
+                source_target,
+            )| {
                 EvidenceGapView {
                     gap_id,
                     claim_id,
                     description,
                     requested_source_kind,
+                    source_target: source_target.map(|target| target.0),
                     state: state.unwrap_or_else(|| "OPEN".into()),
                     evidence_id,
                     satisfied_means_claim_true: false,

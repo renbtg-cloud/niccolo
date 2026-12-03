@@ -1009,6 +1009,7 @@ async fn v601_v700_synthesis_artifact_is_atomic_typed_and_feeds_epistemic_state(
             claim_id: Some(claim),
             description: "Need direct corroboration".into(),
             requested_source_kind: Some("message".into()),
+            source_target: None,
         }],
         clarifications: vec![niccolo_evidence::model_artifacts::ArtifactClarification {
             question_id: question,
@@ -1287,6 +1288,7 @@ async fn v801_v900_intermediate_updates_feed_later_reasoning_and_quality_without
             gap_id: gap,
             description: "Need the other participant's contemporaneous message".into(),
             requested_source_kind: Some("message".into()),
+            source_target: None,
         }],
         clarifications: vec![niccolo_evidence::reasoning_updates::UpdateClarification {
             question_id: question,

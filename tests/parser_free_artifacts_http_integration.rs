@@ -110,18 +110,20 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
         }
         fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
             Box::pin(async move {
+                let source = &request.input["reasoning_packet"]["frozen_input"]["artifact_representations"]
+                    [0];
+                let source_target =
+                    json!({"representation_id":source["representation_id"],"citation_index":null});
                 let value = match request.purpose.as_str() {
                     "ASSESS_CONTEXT" | "CHECK_ASSUMPTIONS" | "CHECK_ALTERNATIVES" => {
-                        json!({"niccolo_update":{"evidence_gaps":[{"gap_id":"gap_1","description":GAP}]}})
+                        json!({"niccolo_update":{"evidence_gaps":[{"gap_id":"gap_1","description":GAP,"source_target":source_target}]}})
                     }
                     "SYNTHESIZE" => {
-                        let source = &request.input["reasoning_packet"]["frozen_input"]["artifact_representations"]
-                            [0];
                         let mut artifact = json!({
                             "answer_text":"Ruth withholds her recommendation pending a completion record.",
                             "coverage_note":"An excerpt of the email.",
                             "claims":[{"claim_id":"claim_1","ordinal":1,"kind":"OBSERVATION","text":"In the email, Ruth withholds her recommendation pending a completion record."}],
-                            "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"obtain   the full email."}]
+                            "evidence_gaps":[{"gap_id":"gap_1","claim_id":"claim_1","description":"The rest of the original message would clarify the context.","source_target":source_target}]
                         });
                         if let Some(quote) = self.0 {
                             artifact["representation_links"] = json!([{
@@ -210,6 +212,10 @@ async fn synthesis_publishes_exact_artifact_passages_and_reuses_an_existing_gap(
             let gaps = view["unlinked_evidence_gaps"].as_array().unwrap();
             assert_eq!(gaps.len(), 1, "{view}");
             assert_eq!(gaps[0]["description"], GAP);
+            assert_eq!(
+                gaps[0]["source_target"]["representation_id"],
+                json!(representation)
+            );
             assert!(
                 view["claims"][0]["evidence_gaps"]
                     .as_array()

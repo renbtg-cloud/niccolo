@@ -71,6 +71,8 @@ pub struct UpdateGap {
     pub gap_id: Uuid,
     pub description: String,
     pub requested_source_kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_target: Option<crate::human_agency::GapSourceTarget>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -501,16 +503,18 @@ pub async fn apply(
         }
     }
     for g in &x.evidence_gaps {
-        sqlx::query("INSERT INTO niccolo.situation_analysis_evidence_gaps(workspace_id,situation_id,analysis_id,gap_id,claim_id,description,requested_source_kind,recorded_by_principal_id) VALUES($1,$2,$3,$4,NULL,$5,$6,$7) ON CONFLICT DO NOTHING").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(g.gap_id).bind(g.description.trim()).bind(g.requested_source_kind.as_deref().map(str::trim)).bind(actor).execute(&mut *tx).await?;
-        let row:Option<(String,Option<String>,Uuid)>=sqlx::query_as("SELECT description,requested_source_kind,recorded_by_principal_id FROM niccolo.situation_analysis_evidence_gaps WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3 AND gap_id=$4").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(g.gap_id).fetch_optional(&mut *tx).await?;
+        let target = g.source_target.map(sqlx::types::Json);
+        sqlx::query("INSERT INTO niccolo.situation_analysis_evidence_gaps(workspace_id,situation_id,analysis_id,gap_id,claim_id,description,requested_source_kind,recorded_by_principal_id,source_target) VALUES($1,$2,$3,$4,NULL,$5,$6,$7,$8) ON CONFLICT DO NOTHING").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(g.gap_id).bind(g.description.trim()).bind(g.requested_source_kind.as_deref().map(str::trim)).bind(actor).bind(&target).execute(&mut *tx).await?;
+        let row=sqlx::query_as("SELECT description,requested_source_kind,recorded_by_principal_id,source_target FROM niccolo.situation_analysis_evidence_gaps WHERE workspace_id=$1 AND situation_id=$2 AND analysis_id=$3 AND gap_id=$4").bind(scope.workspace).bind(scope.situation).bind(scope.analysis).bind(g.gap_id).fetch_optional(&mut *tx).await?;
         if row
             != Some((
-                g.description.trim().into(),
+                g.description.trim().to_owned(),
                 g.requested_source_kind
                     .as_deref()
                     .map(str::trim)
                     .map(str::to_owned),
                 actor,
+                target,
             ))
         {
             return Err(UpdateError::Conflict);

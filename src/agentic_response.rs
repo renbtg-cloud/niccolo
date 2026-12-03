@@ -16,6 +16,12 @@ pub(crate) fn is_update(step: &str) -> bool {
     UPDATE_STEPS.contains(&step)
 }
 
+const GAP_SOURCE_RULE: &str = "When proposing a gap to obtain a known document itself, set source_target. For a cited original use the citing representation_id and the integer citation_index from its citation_context. For the complete version of a supplied excerpt use that representation_id and null citation_index. Copy the ID exactly. Ask for the original itself; a different summary cannot establish what the original says. Check for an existing gap with the same target. Omit source_target for gaps about material whose document is unidentified.";
+
+fn gap_source_example() -> Value {
+    json!({"representation_id":"supplied artifact representation UUID","citation_index":null})
+}
+
 pub(crate) fn requires_representation_passages(input: &FrozenInputPacket) -> bool {
     !input.artifact_representations.is_empty()
         && input.source_fragments.is_empty()
@@ -110,13 +116,18 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
         let instructions = contract["instructions"].as_array_mut().unwrap();
         if !input.artifact_representations.is_empty() {
             instructions.push(json!("For every claim that uses supplied artifact text, add representation_links beside claims. Copy the representation_id and a unique exact substring from its content, without ellipses or paraphrase. A comparison uses a passage from each piece it compares. A recommendation or uncertainty can cite the passage that supplies its context."));
+            instructions.push(json!(GAP_SOURCE_RULE));
         }
         if requires_representation_passages(input) {
             instructions.push(json!("Every claim must have at least one representation link. Omit a claim for which you cannot select a passage."));
         }
+        if !input.artifact_representations.is_empty() {
+            contract["response_example"]["niccolo_artifact"]["evidence_gaps"][0]["source_target"] =
+                gap_source_example();
+        }
         contract
     } else if is_update(step) {
-        update_contract(step)
+        update_contract(step, input)
     } else if step == "CHALLENGE_SYNTHESIS" {
         json!({
             "response_example":{"niccolo_challenge":{
@@ -135,7 +146,7 @@ pub(crate) fn contract(step: &str, input: &FrozenInputPacket) -> Value {
     }
 }
 
-fn update_contract(step: &str) -> Value {
+fn update_contract(step: &str, input: &FrozenInputPacket) -> Value {
     let mut fields = json!({
         "used_contribution_ids":["existing human contribution UUID"],
         "evidence_gaps":[{"gap_id":"gap_1","description":"Material information that remains missing","requested_source_kind":null}],
@@ -163,6 +174,10 @@ fn update_contract(step: &str) -> Value {
     ];
     if step == "CHECK_ASSUMPTIONS" {
         instructions.push("Only assess human-authored what-if assumptions in this step. If none are present, return an empty niccolo_update.");
+    }
+    if !input.artifact_representations.is_empty() {
+        fields["evidence_gaps"][0]["source_target"] = gap_source_example();
+        instructions.push(GAP_SOURCE_RULE);
     }
     json!({
         "response_example":{"niccolo_update":{}},
