@@ -1057,12 +1057,35 @@ pub async fn link_artifact_provenance(
     representation: Uuid,
     rationale: &str,
 ) -> Result<bool, WorkbenchError> {
+    let mut tx = scoped(pool, workspace, false).await?;
+    let inserted = link_artifact_provenance_in_tx(
+        &mut tx,
+        workspace,
+        situation,
+        actor,
+        object,
+        representation,
+        rationale,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(inserted)
+}
+
+pub(crate) async fn link_artifact_provenance_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    actor: Uuid,
+    object: Uuid,
+    representation: Uuid,
+    rationale: &str,
+) -> Result<bool, WorkbenchError> {
     let rationale = rationale.trim();
     if !valid_text(rationale, 4096) {
         return Err(WorkbenchError::Invalid);
     }
-    let mut tx = scoped(pool, workspace, false).await?;
-    match object_available_in_situation(&mut tx, workspace, situation, object).await? {
+    match object_available_in_situation(tx, workspace, situation, object).await? {
         None => return Err(WorkbenchError::Invisible),
         Some(kind) if kind == "ARGUMENT" => return Err(WorkbenchError::Invalid),
         Some(_) => (),
@@ -1080,7 +1103,7 @@ pub async fn link_artifact_provenance(
     .bind(representation)
     .bind(rationale)
     .bind(actor)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?
     .rows_affected()
         == 1;
@@ -1093,7 +1116,7 @@ pub async fn link_artifact_provenance(
         .bind(situation)
         .bind(object)
         .bind(representation)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
         match prior {
             None => return Err(WorkbenchError::Invisible),
@@ -1103,7 +1126,6 @@ pub async fn link_artifact_provenance(
             Some(_) => (),
         }
     }
-    tx.commit().await?;
     Ok(inserted)
 }
 

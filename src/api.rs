@@ -4245,7 +4245,8 @@ struct ExpertEvidenceSearchQuery {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExpertInputDraftRequest {
-    text: String,
+    text: Option<String>,
+    representation_id: Option<Uuid>,
 }
 
 async fn propose_expert_input_draft(
@@ -4255,27 +4256,55 @@ async fn propose_expert_input_draft(
     Json(input): Json<ExpertInputDraftRequest>,
 ) -> Result<Response, ApiError> {
     let investigator = guard(&state, &headers, workspace, Capability::Write).await?;
-    let request = epistemic_input_draft::request(&input.text).ok_or(ApiError(
-        StatusCode::BAD_REQUEST,
-        "invalid investigator text",
-    ))?;
     let snapshot = situation_store::get_snapshot(&state.pool, workspace, situation, None).await?;
-    let response = invoke_workbench_model(&state, &request).await?;
-    let draft = epistemic_input_draft::validate(&input.text, response.value).ok_or(ApiError(
-        StatusCode::BAD_GATEWAY,
-        "model returned an invalid draft",
+    let (input_text, source) = match (input.text, input.representation_id) {
+        (Some(text), None) => (text, None),
+        (None, Some(representation)) => {
+            let (source, text) = epistemic_input_draft::load_source(
+                &state.pool,
+                workspace,
+                situation,
+                snapshot.revision,
+                representation,
+            )
+            .await
+            .map_err(|error| match error {
+                epistemic_workbench::WorkbenchError::Invalid => ApiError(
+                    StatusCode::BAD_REQUEST,
+                    "draft source must be a human transcription with one declared speaker",
+                ),
+                other => other.into(),
+            })?;
+            (text, Some(source))
+        }
+        _ => {
+            return Err(ApiError(
+                StatusCode::BAD_REQUEST,
+                "supply either text or a representation_id",
+            ));
+        }
+    };
+    let request = epistemic_input_draft::request(&input_text).ok_or(ApiError(
+        StatusCode::BAD_REQUEST,
+        "invalid draft input text",
     ))?;
+    let response = invoke_workbench_model(&state, &request).await?;
+    let draft =
+        epistemic_input_draft::validate(&input_text, response.value, source.as_ref()).ok_or(
+            ApiError(StatusCode::BAD_GATEWAY, "model returned an invalid draft"),
+        )?;
     let record = epistemic_input_draft::DraftRecord {
         draft_id: Uuid::new_v4(),
         situation_revision: snapshot.revision,
         requested_by: investigator,
-        input_text: input.text,
+        input_text,
         provider: response
             .effective_provider
             .unwrap_or_else(|| state.model.provider().to_owned()),
         model: response
             .effective_model
             .unwrap_or_else(|| state.model.model().to_owned()),
+        source,
         draft,
         adoption: None,
     };

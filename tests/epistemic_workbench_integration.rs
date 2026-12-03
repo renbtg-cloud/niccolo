@@ -384,6 +384,198 @@ async fn investigator_adopts_an_edited_draft_with_stable_ids_and_full_provenance
     assert_eq!(after_suggestions.nodes, snapshot.nodes);
 }
 
+#[tokio::test]
+async fn a_draft_from_a_transcript_keeps_its_declared_speaker_on_review_and_adoption() {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
+    };
+    use niccolo_evidence::model_adapter::{
+        ModelFuture, ModelRequest, ModelResponse, ReasoningModel,
+    };
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    const EXCERPT: &str = "I sent Sam Holt a direct message that evening and asked him to pick Daniel up at the side exit.";
+    const UNQUALIFIED: &str = "Caleb sent Sam Holt a direct message that evening.";
+    const PREFIX: &str = "Caleb Ward reported (transcribed by Owen Pike): ";
+    struct OmitsAttribution;
+    impl ReasoningModel for OmitsAttribution {
+        fn provider(&self) -> &str {
+            "test-provider"
+        }
+        fn model(&self) -> &str {
+            "test-model"
+        }
+        fn invoke<'a>(&'a self, request: &'a ModelRequest) -> ModelFuture<'a> {
+            Box::pin(async move {
+                assert_eq!(request.input, json!({"investigator_text":EXCERPT}));
+                Ok(ModelResponse {
+                    value: json!({
+                        "objects":[{"kind":"PROPOSITION","text":UNQUALIFIED,"source_excerpt":EXCERPT}],
+                        "relations":[]
+                    }),
+                    prompt_tokens: None,
+                    completion_tokens: None,
+                    effective_provider: None,
+                    effective_model: None,
+                    fallback_used: false,
+                })
+            })
+        }
+    }
+    async fn body(response: axum::response::Response) -> Value {
+        serde_json::from_slice(&to_bytes(response.into_body(), 65_536).await.unwrap()).unwrap()
+    }
+
+    let f = fixture().await;
+    let sit = situation(&f, "Alder Bend interview").await;
+    let other = situation(&f, "Unrelated situation").await;
+    let admin = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_ADMIN_URL").unwrap())
+        .await
+        .unwrap();
+    let token = authz::provision_token(&admin, f.principal, f.workspace, true, true, 1)
+        .await
+        .unwrap();
+    let secure = PgPoolOptions::new()
+        .connect(&std::env::var("NICCOLO_PG_SECURE_URL").unwrap())
+        .await
+        .unwrap();
+    let router = niccolo_evidence::api::router_with_model(secure, Arc::new(OmitsAttribution));
+    let call = |path: &str, data: Option<Value>| {
+        let mut req = Request::builder()
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"));
+        if data.is_some() {
+            req = req
+                .method("POST")
+                .header(header::CONTENT_TYPE, "application/json");
+        }
+        router.clone().oneshot(
+            req.body(data.map_or_else(Body::empty, |v| Body::from(v.to_string())))
+                .unwrap(),
+        )
+    };
+    let artifact = Uuid::new_v4();
+    let representation = Uuid::new_v4();
+    let base = format!("/v1/workspaces/{}/situations", f.workspace);
+    let artifact_path = format!("{base}/{sit}/artifacts/{artifact}");
+    assert_eq!(
+        call(
+            &artifact_path,
+            Some(json!({"artifact_type":"INTERVIEW","label":"Caleb's interview"}))
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::CREATED,
+    );
+    let representation_path = format!("{artifact_path}/representations");
+    let source = |speakers| {
+        json!({
+            "representation_type":"HUMAN_TRANSCRIPTION",
+            "producer_type":"USER",
+            "producer_label":"Owen Pike",
+            "scope_locator":"Follow-up interview excerpt",
+            "completeness_status":"PARTIAL",
+            "content":EXCERPT,
+            "source_attribution":{"spoken_by":speakers,"cited_sources":["Reported message"]}
+        })
+    };
+    let multiple_speakers = Uuid::new_v4();
+    for (id, speakers) in [
+        (representation, json!(["Caleb Ward"])),
+        (multiple_speakers, json!(["Caleb Ward", "Owen Pike"])),
+    ] {
+        assert_eq!(
+            call(
+                &format!("{representation_path}/{id}"),
+                Some(source(speakers))
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::CREATED,
+        );
+    }
+
+    let route = "epistemic/workbench/input-draft";
+    let draft_path = format!("{base}/{sit}/{route}");
+    let selected = json!({"representation_id":representation});
+    assert_eq!(
+        call(&format!("{base}/{other}/{route}"), Some(selected.clone()))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND,
+    );
+    assert_eq!(
+        call(
+            &draft_path,
+            Some(json!({"representation_id":multiple_speakers}))
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(
+        call(
+            &draft_path,
+            Some(json!({"text":"Unrelated text","representation_id":representation}))
+        )
+        .await
+        .unwrap()
+        .status(),
+        StatusCode::BAD_REQUEST,
+    );
+    let response = call(&draft_path, Some(selected)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let draft = body(response).await;
+    assert_eq!(
+        draft["source"],
+        json!({
+            "artifact_id":artifact,"representation_id":representation,
+            "spoken_by":"Caleb Ward","transcribed_by":"Owen Pike"
+        })
+    );
+    assert_eq!(
+        draft["draft"]["objects"][0]["text"],
+        format!("{PREFIX}“{EXCERPT}”")
+    );
+    assert_eq!(draft["draft"]["objects"][0]["source_excerpt"], EXCERPT);
+    let path = format!("{draft_path}/{}", draft["draft_id"].as_str().unwrap());
+    assert_eq!(body(call(&path, None).await.unwrap()).await, draft);
+    let mut reviewed = draft["draft"].clone();
+    reviewed["objects"][0]["text"] = json!(UNQUALIFIED);
+    let adopted = call(&path, Some(reviewed.clone())).await.unwrap();
+    assert_eq!(adopted.status(), StatusCode::CREATED);
+    let receipt = body(adopted).await;
+    let replay = call(&path, Some(reviewed)).await.unwrap();
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert_eq!(body(replay).await["object_ids"], receipt["object_ids"]);
+    let stored = body(call(&path, None).await.unwrap()).await;
+    let qualified = format!("{PREFIX}{UNQUALIFIED}");
+    assert_eq!(
+        stored["adoption"]["reviewed_graph"]["objects"][0]["text"],
+        qualified
+    );
+    let snapshot = epistemic_workbench::snapshot(&f.service, f.workspace, sit)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.nodes[0].text, qualified);
+    assert_eq!(
+        snapshot.artifact_provenance[0].representation_id,
+        representation
+    );
+    assert_eq!(
+        snapshot.artifact_provenance[0].object_id,
+        snapshot.nodes[0].object_id
+    );
+}
+
 async fn node(f: &Fixture, situation: Uuid, kind: ExpertNodeKind, text: &str) -> Uuid {
     let id = Uuid::new_v4();
     epistemic_workbench::create_node(

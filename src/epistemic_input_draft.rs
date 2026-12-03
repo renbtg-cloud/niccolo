@@ -1,15 +1,18 @@
 //! Reviewable proposals derived from a single investigator input.
 use crate::{
+    artifacts::SourceAttribution,
     epistemic_workbench::{self, ExpertNodeKind, RelationFamily, RelationKind, WorkbenchError},
     model_adapter::ModelRequest,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, types::Json};
+use sqlx::{PgPool, Postgres, Transaction, types::Json};
 use uuid::Uuid;
 
 const MAX_OBJECTS: usize = 12;
 const MAX_RELATIONS: usize = 20;
+const MAX_PROPOSAL_TEXT_BYTES: usize = 2048;
+const MAX_ATTRIBUTED_TEXT_BYTES: usize = 8192;
 pub(crate) const MAX_INPUT_BYTES: usize = 4096;
 pub(crate) const PURPOSE: &str = "DRAFT_INVESTIGATOR_INPUT";
 
@@ -71,18 +74,35 @@ pub(crate) fn request(text: &str) -> Option<ModelRequest> {
     })
 }
 
-pub(crate) fn validate(text: &str, value: Value) -> Option<InputDraft> {
-    let draft: InputDraft = serde_json::from_value(value).ok()?;
-    validate_graph(text, &draft).then_some(draft)
+pub(crate) fn validate(
+    text: &str,
+    value: Value,
+    source: Option<&DraftSource>,
+) -> Option<InputDraft> {
+    let mut draft: InputDraft = serde_json::from_value(value).ok()?;
+    if !validate_graph(text, &draft, MAX_PROPOSAL_TEXT_BYTES) {
+        return None;
+    }
+    if let Some(source) = source {
+        let prefix = source.prefix();
+        for proposition in draft
+            .objects
+            .iter_mut()
+            .filter(|object| object.kind == ExpertNodeKind::Proposition)
+        {
+            proposition.text = format!("{prefix}“{}”", proposition.source_excerpt);
+        }
+    }
+    Some(draft)
 }
 
-fn validate_graph(text: &str, draft: &InputDraft) -> bool {
+fn validate_graph(text: &str, draft: &InputDraft, max_text_bytes: usize) -> bool {
     if draft.objects.len() > MAX_OBJECTS || draft.relations.len() > MAX_RELATIONS {
         return false;
     }
     for item in &draft.objects {
         if item.kind == ExpertNodeKind::Finding
-            || !valid(&item.text, 2048)
+            || !valid(&item.text, max_text_bytes)
             || !valid(&item.source_excerpt, MAX_INPUT_BYTES)
             || !text.contains(&item.source_excerpt)
         {
@@ -113,6 +133,88 @@ fn validate_graph(text: &str, draft: &InputDraft) -> bool {
 }
 
 #[derive(Serialize)]
+pub(crate) struct DraftSource {
+    pub artifact_id: Uuid,
+    pub representation_id: Uuid,
+    pub spoken_by: String,
+    pub transcribed_by: Option<String>,
+}
+
+impl DraftSource {
+    fn prefix(&self) -> String {
+        match &self.transcribed_by {
+            Some(transcriber) => format!(
+                "{} reported (transcribed by {transcriber}): ",
+                self.spoken_by
+            ),
+            None => format!("{} reported: ", self.spoken_by),
+        }
+    }
+}
+
+pub(crate) async fn load_source(
+    pool: &PgPool,
+    workspace: Uuid,
+    situation: Uuid,
+    revision: i64,
+    representation: Uuid,
+) -> Result<(DraftSource, String), WorkbenchError> {
+    let mut tx = epistemic_workbench::scoped(pool, workspace, true).await?;
+    let source = source_in(&mut tx, workspace, situation, revision, representation).await?;
+    tx.commit().await?;
+    Ok(source)
+}
+
+async fn source_in(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    situation: Uuid,
+    revision: i64,
+    representation: Uuid,
+) -> Result<(DraftSource, String), WorkbenchError> {
+    let (artifact_id, representation_type, transcribed_by, content, roles): (
+        Uuid,
+        String,
+        Option<String>,
+        String,
+        Option<Json<SourceAttribution>>,
+    ) = sqlx::query_as(
+        "SELECT r.artifact_id,r.representation_type,
+                CASE WHEN r.producer_type IN ('USER','THIRD_PARTY_HUMAN') THEN r.producer_label END,
+                r.content,r.source_attribution
+         FROM niccolo.situation_revision_artifact_representations rr
+         JOIN niccolo.situation_artifact_representations r
+            USING (workspace_id,situation_id,representation_id)
+         WHERE (rr.workspace_id,rr.situation_id,rr.revision,rr.representation_id)=($1,$2,$3,$4)",
+    )
+    .bind(workspace)
+    .bind(situation)
+    .bind(revision)
+    .bind(representation)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(WorkbenchError::Invisible)?;
+    if representation_type != "HUMAN_TRANSCRIPTION" {
+        return Err(WorkbenchError::Invalid);
+    }
+    let [spoken_by] = roles
+        .as_ref()
+        .map_or(&[][..], |roles| roles.spoken_by.as_slice())
+    else {
+        return Err(WorkbenchError::Invalid);
+    };
+    Ok((
+        DraftSource {
+            artifact_id,
+            representation_id: representation,
+            spoken_by: spoken_by.trim().to_owned(),
+            transcribed_by: transcribed_by.map(|label| label.trim().to_owned()),
+        },
+        content,
+    ))
+}
+
+#[derive(Serialize)]
 pub(crate) struct DraftRecord {
     pub draft_id: Uuid,
     pub situation_revision: i64,
@@ -120,6 +222,8 @@ pub(crate) struct DraftRecord {
     pub input_text: String,
     pub provider: String,
     pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<DraftSource>,
     pub draft: InputDraft,
     pub adoption: Option<DraftReview>,
 }
@@ -148,8 +252,8 @@ pub(crate) async fn record(
     let mut tx = epistemic_workbench::scoped(pool, workspace, false).await?;
     sqlx::query(
         "INSERT INTO niccolo.investigator_input_drafts
-         (workspace_id,situation_id,draft_id,situation_revision,requested_by,input_text,provider,model,proposal)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+         (workspace_id,situation_id,draft_id,situation_revision,requested_by,input_text,provider,model,proposal,source_representation_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
     )
     .bind(workspace)
     .bind(situation)
@@ -160,6 +264,7 @@ pub(crate) async fn record(
     .bind(&record.provider)
     .bind(&record.model)
     .bind(Json(&record.draft))
+    .bind(record.source.as_ref().map(|source| source.representation_id))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -174,9 +279,9 @@ pub(crate) async fn read(
     investigator: Uuid,
 ) -> Result<DraftRecord, WorkbenchError> {
     let mut tx = epistemic_workbench::scoped(pool, workspace, true).await?;
-    let (situation_revision, requested_by, input_text, provider, model, Json(draft)) =
+    let (situation_revision, requested_by, input_text, provider, model, Json(draft), source_id) =
         sqlx::query_as(
-            "SELECT d.situation_revision,d.requested_by,d.input_text,d.provider,d.model,d.proposal
+            "SELECT d.situation_revision,d.requested_by,d.input_text,d.provider,d.model,d.proposal,d.source_representation_id
              FROM niccolo.investigator_input_drafts d
              WHERE d.workspace_id=$1 AND d.situation_id=$2 AND d.draft_id=$3 AND
                (d.requested_by=$4 OR EXISTS (
@@ -191,6 +296,14 @@ pub(crate) async fn read(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(WorkbenchError::Invisible)?;
+    let source = match source_id {
+        Some(id) => Some(
+            source_in(&mut tx, workspace, situation, situation_revision, id)
+                .await?
+                .0,
+        ),
+        None => None,
+    };
     let review = sqlx::query_as(
         "SELECT adopted_by,reviewed_graph,object_ids,relation_ids FROM niccolo.investigator_input_draft_adoptions
          WHERE workspace_id=$1 AND situation_id=$2 AND draft_id=$3",
@@ -216,6 +329,7 @@ pub(crate) async fn read(
         input_text,
         provider,
         model,
+        source,
         draft,
         adoption,
     })
@@ -227,11 +341,11 @@ pub(crate) async fn adopt(
     situation: Uuid,
     draft_id: Uuid,
     investigator: Uuid,
-    reviewed: InputDraft,
+    mut reviewed: InputDraft,
 ) -> Result<Adoption, WorkbenchError> {
     let mut tx = epistemic_workbench::scoped(pool, workspace, false).await?;
-    let input_text: String = sqlx::query_scalar(
-        "SELECT input_text FROM niccolo.investigator_input_drafts
+    let (input_text, revision, source_id): (String, i64, Option<Uuid>) = sqlx::query_as(
+        "SELECT input_text,situation_revision,source_representation_id FROM niccolo.investigator_input_drafts
          WHERE workspace_id=$1 AND situation_id=$2 AND draft_id=$3 AND requested_by=$4",
     )
     .bind(workspace)
@@ -241,7 +355,29 @@ pub(crate) async fn adopt(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(WorkbenchError::Invisible)?;
-    if reviewed.objects.is_empty() || !validate_graph(&input_text, &reviewed) {
+    let max_text_bytes = if let Some(id) = source_id {
+        let (source, _) = source_in(&mut tx, workspace, situation, revision, id).await?;
+        let prefix = source.prefix();
+        for proposition in reviewed
+            .objects
+            .iter_mut()
+            .filter(|object| object.kind == ExpertNodeKind::Proposition)
+        {
+            let statement = proposition.text.trim();
+            let statement = statement
+                .strip_prefix(prefix.trim_end())
+                .unwrap_or(statement)
+                .trim();
+            if statement.is_empty() {
+                return Err(WorkbenchError::Invalid);
+            }
+            proposition.text = format!("{prefix}{statement}");
+        }
+        MAX_ATTRIBUTED_TEXT_BYTES
+    } else {
+        MAX_PROPOSAL_TEXT_BYTES
+    };
+    if reviewed.objects.is_empty() || !validate_graph(&input_text, &reviewed, max_text_bytes) {
         return Err(WorkbenchError::Invalid);
     }
     let mut receipt = Adoption {
@@ -279,6 +415,18 @@ pub(crate) async fn adopt(
                 &rationale,
             )
             .await?;
+            if let Some(representation) = source_id {
+                epistemic_workbench::link_artifact_provenance_in_tx(
+                    &mut tx,
+                    workspace,
+                    situation,
+                    investigator,
+                    *id,
+                    representation,
+                    &rationale,
+                )
+                .await?;
+            }
         }
         for (relation, id) in reviewed.relations.iter().zip(&receipt.relation_ids) {
             epistemic_workbench::create_relation_in_tx(
@@ -335,18 +483,18 @@ mod tests {
             ],
             "relations":[{"kind":"PRESUPPOSES","from":1,"to":0,"explanation":"A pergunta se refere ao pedido."}]
         });
-        assert!(validate(input, draft.clone()).is_some());
+        assert!(validate(input, draft.clone(), None).is_some());
         let mut invalid = draft.clone();
         invalid["objects"][0]["source_excerpt"] = json!("A carona aconteceu.");
-        assert!(validate(input, invalid).is_none());
+        assert!(validate(input, invalid, None).is_none());
         let mut invalid = draft.clone();
         invalid["objects"][0]["kind"] = json!("FINDING");
-        assert!(validate(input, invalid).is_none());
+        assert!(validate(input, invalid, None).is_none());
         let mut invalid = draft.clone();
         invalid["relations"][0]["from"] = json!(0);
-        assert!(validate(input, invalid).is_none());
+        assert!(validate(input, invalid, None).is_none());
         let mut invalid = draft;
         invalid["relations"][0]["kind"] = json!("CAUSES");
-        assert!(validate(input, invalid).is_none());
+        assert!(validate(input, invalid, None).is_none());
     }
 }
