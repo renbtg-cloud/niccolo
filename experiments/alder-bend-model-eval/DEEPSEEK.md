@@ -135,3 +135,17 @@ Synthesis receives bounded `citation_context` beside each citing representation.
 The same reference in the renewal packet has no separately identified text in the packet-only cut. In the email cut, the existing paragraph declares an alias matching the reference and is recorded as partial text. The same passages and goals are used in both versions of the experiment. The final version also includes a short `scope_note` beside the citation naming the citing piece and describing what remains open. The synthesis contract supplies the rules that interpret those fields where they apply.
 
 In the first three repetitions, the runtime supplied the citation location and availability as fields. All 12 analyses reached review, with 84 provider calls and 199,323 reported tokens. One of the three packet-only syntheses met the earlier strict attribution criterion. One invented a recommendation by Ruth and a role for her in the contract office, and another called the investigator the author of the summary in the prose despite identifying the transcription correctly in the claims. The status fields made the evidential boundary explicit. They still left the model to preserve that distinction while writing.
+
+With the scope note, **all three packet-only syntheses** met the same attribution criterion in both their prose and claims. Each treated the renewal package as the material reporting the audit recommendation, the email as its cited source, and Ruth's own position as unverified. Neither the earlier anchored baseline nor the run with just the citation fields exceeded one of three on this cut.
+
+| Cut | Ready with source-role guidance | Ready with citation fields | Ready with fields and the scope note |
+| --- | --- | --- | --- |
+| Caleb's interview about Sam | 3/3 | 3/3 | 2/3 |
+| Sam's displayed messages | 2/3 | 3/3 | 1/3 |
+| Ruth's renewal packet | 3/3 | 3/3 | 3/3 |
+| Ruth's email paragraph | 3/3 | 3/3 | 3/3 |
+| **Total** | **11/12** | **12/12** | **9/12** |
+
+In the final run, all six Ruth syntheses received the expected citation context. The cited label was present verbatim in the packet excerpt. The packet-only requests carried `NO_MATCHING_TEXT_SUPPLIED`, and the email requests carried `PARTIAL_TEXT_SUPPLIED`. In the latter requests, the model kept the words from the email paragraph separate from the audit recommendation reported by the packet. All 12 source isolation checks passed. The three blocked Sam analyses failed at alternatives analysis or synthesis. Their requests had no citation annotations.
+
+The final run used **188,116 reported tokens across 80 calls**, compared with **190,299 across 80 calls** in the earlier source-role run. Both totals include generated text and the mix of stages that each round reached. Reconstructing each recorded synthesis request with the old citation instruction and role fields adds a controlled size comparison. The current request was 154 UTF-8 bytes larger for the packet-only cut and 232 bytes larger for the email cut, including the declared alias. These are request bytes. The experiment did not measure the isolated token charge of the change.
