@@ -4,6 +4,7 @@
 //! material. They never dereference a locator, accept source bytes, or invoke a
 //! modality parser.
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -151,6 +152,7 @@ type RepresentationRow = (
     String,
     Option<String>,
     Option<String>,
+    Option<Json<SourceAttribution>>,
     Uuid,
     String,
 );
@@ -245,6 +247,18 @@ impl From<StorageReferenceRow> for StorageReferenceView {
     }
 }
 
+/// Human declarations about the source represented by the supplied excerpt.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceAttribution {
+    #[serde(default)]
+    pub written_by: Vec<String>,
+    #[serde(default)]
+    pub spoken_by: Vec<String>,
+    #[serde(default)]
+    pub cited_sources: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepresentationView {
     pub artifact_id: Uuid,
@@ -258,6 +272,8 @@ pub struct RepresentationView {
     pub completeness_status: String,
     pub epistemic_qualification: Option<String>,
     pub limitations: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_attribution: Option<SourceAttribution>,
     pub recorded_by: Uuid,
     pub recorded_at: String,
     pub content_was_explicitly_supplied: bool,
@@ -279,6 +295,7 @@ impl From<RepresentationRow> for RepresentationView {
             completeness_status,
             epistemic_qualification,
             limitations,
+            source_attribution,
             recorded_by,
             recorded_at,
         ) = row;
@@ -294,6 +311,7 @@ impl From<RepresentationRow> for RepresentationView {
             completeness_status,
             epistemic_qualification,
             limitations,
+            source_attribution: source_attribution.map(|Json(roles)| roles),
             recorded_by,
             recorded_at,
             content_was_explicitly_supplied: true,
@@ -401,6 +419,7 @@ type StoredRepresentation = (
     String,
     Option<String>,
     Option<String>,
+    Option<Json<SourceAttribution>>,
     Uuid,
 );
 type StoredRelationship = (
@@ -426,6 +445,7 @@ pub struct RepresentationInput {
     pub completeness_status: String,
     pub epistemic_qualification: Option<String>,
     pub limitations: Option<String>,
+    pub source_attribution: Option<SourceAttribution>,
     pub recorded_by: Uuid,
 }
 
@@ -542,6 +562,11 @@ fn valid_representation(input: &RepresentationInput) -> bool {
             .limitations
             .as_deref()
             .is_none_or(|value| valid_text(value, 4096))
+        && input.source_attribution.as_ref().is_none_or(|roles| {
+            [&roles.written_by, &roles.spoken_by, &roles.cited_sources]
+                .into_iter()
+                .all(|entries| entries.len() <= 8 && entries.iter().all(|s| one_line(s, 256)))
+        })
 }
 
 fn valid_relationship(input: &ArtifactRelationshipInput) -> bool {
@@ -743,7 +768,7 @@ pub async fn situation_view(
     let representation_rows: Vec<RepresentationRow> = sqlx::query_as(
         "SELECT artifact_id,representation_id,representation_type,producer_type,
                 producer_label,production_method,scope_locator,content,completeness_status,
-                epistemic_qualification,limitations,recorded_by_principal_id,recorded_at::text
+                epistemic_qualification,limitations,source_attribution,recorded_by_principal_id,recorded_at::text
          FROM niccolo.situation_artifact_representations
          WHERE workspace_id=$1 AND situation_id=$2
          ORDER BY recorded_at,representation_id LIMIT 1001",
@@ -1066,7 +1091,7 @@ pub async fn get_representation(
     let row: RepresentationRow = sqlx::query_as(
         "SELECT artifact_id,representation_id,representation_type,producer_type,
                 producer_label,production_method,scope_locator,content,completeness_status,
-                epistemic_qualification,limitations,recorded_by_principal_id,recorded_at::text
+                epistemic_qualification,limitations,source_attribution,recorded_by_principal_id,recorded_at::text
          FROM niccolo.situation_artifact_representations
          WHERE (workspace_id,situation_id,artifact_id,representation_id)=($1,$2,$3,$4)",
     )
@@ -1100,8 +1125,8 @@ pub async fn record_representation(
         "INSERT INTO niccolo.situation_artifact_representations
          (workspace_id,situation_id,artifact_id,representation_id,representation_type,
           producer_type,producer_label,production_method,scope_locator,content,
-          completeness_status,epistemic_qualification,limitations,recorded_by_principal_id)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+          completeness_status,epistemic_qualification,limitations,source_attribution,recorded_by_principal_id)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
          ON CONFLICT(workspace_id,situation_id,representation_id) DO NOTHING",
     )
     .bind(workspace)
@@ -1117,6 +1142,7 @@ pub async fn record_representation(
     .bind(&input.completeness_status)
     .bind(&input.epistemic_qualification)
     .bind(&input.limitations)
+    .bind(input.source_attribution.as_ref().map(Json))
     .bind(input.recorded_by)
     .execute(&mut *tx)
     .await?
@@ -1126,7 +1152,7 @@ pub async fn record_representation(
         let stored: Option<StoredRepresentation> = sqlx::query_as(
             "SELECT artifact_id,representation_type,producer_type,producer_label,
                     production_method,scope_locator,content,completeness_status,
-                    epistemic_qualification,limitations,recorded_by_principal_id
+                    epistemic_qualification,limitations,source_attribution,recorded_by_principal_id
              FROM niccolo.situation_artifact_representations
              WHERE workspace_id=$1 AND situation_id=$2 AND representation_id=$3",
         )
@@ -1147,6 +1173,7 @@ pub async fn record_representation(
                 input.completeness_status.clone(),
                 input.epistemic_qualification.clone(),
                 input.limitations.clone(),
+                input.source_attribution.clone().map(Json),
                 input.recorded_by,
             ))
         {
@@ -1377,6 +1404,7 @@ mod tests {
             content: "First line\nSecond line".into(),
             completeness_status: "PARTIAL".into(),
             epistemic_qualification: Some("not independently verified".into()),
+            source_attribution: None,
             limitations: Some("figures omitted".into()),
             recorded_by: Uuid::nil(),
         };

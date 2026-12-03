@@ -1151,6 +1151,7 @@ struct RepresentationRequest {
     completeness_status: String,
     epistemic_qualification: Option<String>,
     limitations: Option<String>,
+    source_attribution: Option<artifacts::SourceAttribution>,
 }
 
 #[derive(Deserialize)]
@@ -1418,6 +1419,7 @@ async fn record_artifact_representation(
             completeness_status: request.completeness_status,
             epistemic_qualification: request.epistemic_qualification,
             limitations: request.limitations,
+            source_attribution: request.source_attribution,
             recorded_by: recorder,
         },
     )

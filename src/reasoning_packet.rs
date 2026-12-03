@@ -2,6 +2,7 @@
 //! Frozen analysis input is separated from current human control so later priorities/constraints
 //! can govern present execution without being misrepresented as historical analysis input.
 use crate::analysis_structure::AnalysisScope;
+use crate::artifacts::SourceAttribution;
 use crate::{
     actors, agentic_policy, analysis_assumptions, analysis_claims, analysis_snapshot,
     analysis_workbench_support, clarification, collection_provenance, decision_points,
@@ -11,6 +12,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -87,10 +89,19 @@ pub struct FrozenArtifactRepresentation {
     pub epistemic_qualification: Option<String>,
     pub limitations: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_attribution: Option<FrozenSourceAttribution>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfer_origin: Option<ArtifactTransferOrigin>,
     pub content_was_explicitly_supplied: bool,
     pub artifact_was_parsed: bool,
     pub representation_establishes_truth: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrozenSourceAttribution {
+    pub written_by: Vec<String>,
+    pub spoken_by: Vec<String>,
+    pub transcribed_by: Option<String>,
+    pub cited_sources: Vec<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactTransferOrigin {
@@ -241,6 +252,7 @@ type FrozenArtifactRepresentationRow = (
     String,
     Option<String>,
     Option<String>,
+    Option<Json<SourceAttribution>>,
     Option<Uuid>,
     Option<Uuid>,
 );
@@ -481,7 +493,7 @@ async fn frozen_artifact_material(
     let representation_rows: Vec<FrozenArtifactRepresentationRow> = sqlx::query_as(
         "SELECT r.artifact_id,r.representation_id,r.representation_type,r.producer_type,
                 r.producer_label,r.production_method,r.scope_locator,r.content,
-                r.completeness_status,r.epistemic_qualification,r.limitations,
+                r.completeness_status,r.epistemic_qualification,r.limitations,r.source_attribution,
                 t.source_situation_id,t.transfer_id
          FROM niccolo.situation_revision_artifact_representations rr
          JOIN niccolo.situation_artifact_representations r
@@ -590,6 +602,7 @@ async fn frozen_artifact_material(
         )
         .collect();
     let mut representation_bytes = 0usize;
+    let mut representation_payload_bytes = 0usize;
     let mut representations = Vec::new();
     for (
         artifact_id,
@@ -603,6 +616,7 @@ async fn frozen_artifact_material(
         completeness_status,
         epistemic_qualification,
         limitations,
+        source_attribution,
         source_situation_id,
         transfer_id,
     ) in representation_rows
@@ -611,12 +625,30 @@ async fn frozen_artifact_material(
             packet_truncated = true;
             break;
         }
-        let next = representation_bytes.saturating_add(content.len());
+        let source_attribution = source_attribution.map(|Json(roles)| FrozenSourceAttribution {
+            written_by: roles.written_by,
+            spoken_by: roles.spoken_by,
+            transcribed_by: if representation_type == "HUMAN_TRANSCRIPTION" {
+                producer_label.clone()
+            } else {
+                None
+            },
+            cited_sources: roles.cited_sources,
+        });
+        let role_bytes = source_attribution
+            .as_ref()
+            .map(serde_json::to_vec)
+            .transpose()?
+            .map_or(0, |bytes| bytes.len());
+        let next = representation_payload_bytes
+            .saturating_add(content.len())
+            .saturating_add(role_bytes);
         if next > MAX_ARTIFACT_REPRESENTATION_BYTES {
             packet_truncated = true;
             break;
         }
-        representation_bytes = next;
+        representation_payload_bytes = next;
+        representation_bytes += content.len();
         representations.push(FrozenArtifactRepresentation {
             artifact_id,
             representation_id,
@@ -629,6 +661,7 @@ async fn frozen_artifact_material(
             completeness_status,
             epistemic_qualification,
             limitations,
+            source_attribution,
             transfer_origin: source_situation_id.zip(transfer_id).map(
                 |(source_situation_id, transfer_id)| ArtifactTransferOrigin {
                     source_situation_id,

@@ -299,10 +299,10 @@ pub async fn record(
         "INSERT INTO niccolo.situation_artifact_representations
            (workspace_id,situation_id,artifact_id,representation_id,representation_type,
             producer_type,producer_label,production_method,scope_locator,content,
-            completeness_status,epistemic_qualification,limitations,recorded_by_principal_id)
+            completeness_status,epistemic_qualification,limitations,source_attribution,recorded_by_principal_id)
          SELECT workspace_id,$2,artifact_id,representation_id,representation_type,
                 producer_type,producer_label,production_method,scope_locator,content,
-                completeness_status,epistemic_qualification,limitations,$5
+                completeness_status,epistemic_qualification,limitations,source_attribution,$5
          FROM niccolo.situation_artifact_representations
          WHERE workspace_id=$1 AND situation_id=$3 AND representation_id=$4
          ON CONFLICT DO NOTHING",

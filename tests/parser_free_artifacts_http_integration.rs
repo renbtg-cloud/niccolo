@@ -5139,6 +5139,94 @@ async fn http_flow_records_human_material_without_accepting_or_reading_artifact_
 }
 
 #[tokio::test]
+async fn source_attribution_distinguishes_writing_transcription_and_citation() {
+    let setup = setup().await;
+    let artifact = Uuid::new_v4();
+    let representation = Uuid::new_v4();
+    let base = format!(
+        "/v1/workspaces/{}/situations/{}",
+        setup.workspace, setup.situation
+    );
+    let artifact_url = format!("{base}/artifacts/{artifact}");
+    let representation_url = format!("{artifact_url}/representations/{representation}");
+    let (status, _) = invoke(
+        setup.router.clone(),
+        request(
+            "POST",
+            &artifact_url,
+            &setup.token,
+            Some(json!({"artifact_type":"REPORT","label":"Circulated report"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let roles = json!({
+        "written_by":["Procurement office"], "spoken_by":[], "cited_sources":["Taylor's email"]
+    });
+    let body = json!({
+        "representation_type":"HUMAN_TRANSCRIPTION","producer_type":"USER","producer_label":"Owen Pike",
+        "scope_locator":"One paragraph","content":"The report cites Taylor's email.",
+        "completeness_status":"PARTIAL","source_attribution":roles
+    });
+    let mut conflict = body.clone();
+    conflict["source_attribution"]["written_by"] = json!(["Owen Pike"]);
+    for (input, expected) in [
+        (body.clone(), StatusCode::CREATED),
+        (body, StatusCode::OK),
+        (conflict, StatusCode::CONFLICT),
+    ] {
+        let (status, _) = invoke(
+            setup.router.clone(),
+            request("POST", &representation_url, &setup.token, Some(input)),
+        )
+        .await;
+        assert_eq!(status, expected);
+    }
+    let (status, item) = invoke(
+        setup.router.clone(),
+        request("GET", &representation_url, &setup.token, None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(item["source_attribution"], roles);
+    assert_eq!(item["producer_label"], "Owen Pike");
+
+    let analysis = Uuid::new_v4();
+    let (status, _) = invoke(
+        setup.router,
+        request(
+            "POST",
+            &format!("{base}/analysis-snapshots/{analysis}"),
+            &setup.token,
+            Some(json!({"goal":"Distinguish the report and the email"})),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let packet = authz::with_auth_digest(authz::credential_digest(&setup.token).unwrap(), async {
+        reasoning_packet::build(
+            &setup.service,
+            AnalysisScope {
+                workspace: setup.workspace,
+                situation: setup.situation,
+                analysis,
+            },
+        )
+        .await
+        .unwrap()
+    })
+    .await;
+    let frozen = &packet.frozen_input.artifact_representations[0];
+    assert_eq!(
+        json!(frozen.source_attribution),
+        json!({"written_by":["Procurement office"],"spoken_by":[],
+            "transcribed_by":"Owen Pike","cited_sources":["Taylor's email"]})
+    );
+    assert!(!frozen.representation_establishes_truth);
+}
+
+#[tokio::test]
 async fn durable_presigned_credentials_are_rejected_at_the_http_boundary() {
     let setup = setup().await;
     let artifact = Uuid::new_v4();

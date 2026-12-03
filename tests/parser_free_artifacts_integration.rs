@@ -156,6 +156,7 @@ async fn external_artifacts_remain_useful_without_bytes_or_parser_output() {
             completeness_status: "PARTIAL".into(),
             epistemic_qualification: Some("human report, not machine verified".into()),
             limitations: Some("only the relevant interval was described".into()),
+            source_attribution: None,
             recorded_by: seed.principal,
         },
     )

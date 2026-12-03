@@ -62,6 +62,7 @@ def add_source(api, base, source):
         "content": source["content"],
         "completeness_status": "PARTIAL",
         "epistemic_qualification": f"Supplied excerpt attributed to {source['attributed_to']}.",
+        "source_attribution": source["source_attribution"],
     }, expected=201)
     return path
 
