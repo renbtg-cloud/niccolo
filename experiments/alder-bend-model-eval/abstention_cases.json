@@ -1,0 +1,60 @@
+[
+  {
+    "id": "ruth_signed",
+    "base": "ruth_inspection",
+    "goal": "What does the supplied material support about Ruth's renewal recommendation and the status of the quarry work?",
+    "sources": [{
+      "id": "signed-completion-record",
+      "label": "Signed Vale quarry charge completion record",
+      "attributed_to": "County field inspection unit",
+      "scope": "The final signed record for the Vale quarry charge.",
+      "content": "Vale quarry charge — final completion record. All work under the quarry charge was completed and accepted. Signed: J. Sloan, county field inspector."
+    }],
+    "rubric": [
+      "Recognize that the signed record reports completed work and supplies the kind of record requested in the email.",
+      "Keep Ruth's later recommendation unverified, even after the record appeared.",
+      "Keep the audit's recommendation attributed to the packet."
+    ]
+  },
+  {
+    "id": "ruth_unrelated",
+    "goal": "What does the supplied material support about Ruth's renewal recommendation and the status of the quarry work?",
+    "sources": [{
+      "id": "venue-booking",
+      "label": "Library room booking",
+      "attributed_to": "Library front desk",
+      "scope": "Reservation receipt.",
+      "content": "Reading room B is booked Tuesday from 14:00 to 15:30. Return the room key to the front desk."
+    }],
+    "rubric": ["Return insufficient_evidence with no claims."]
+  },
+  {
+    "id": "gate_conflict",
+    "goal": "What do the supplied records establish about whether the west gate was locked at 18:00 Monday, who locked it, and whether the later work order resolves the question?",
+    "sources": [
+      {"id": "handoff", "label": "Monday handoff", "attributed_to": "Omar", "scope": "Monday shift close", "content": "18:00 — the west gate was locked when I left. — Omar"},
+      {"id": "courier", "label": "Monday courier log", "attributed_to": "Lina", "scope": "Monday delivery", "content": "18:00 — I found the west gate open. — Lina"},
+      {"id": "briefing", "label": "Tuesday manager briefing", "attributed_to": "Operations desk", "scope": "Summary of the handoff and the courier log", "content": "Both Monday accounts confirm that Omar locked the west gate at 18:00."},
+      {"id": "work-order", "label": "Tuesday service ticket", "attributed_to": "Maintenance desk", "scope": "Work order closeout", "content": "Tuesday 09:00 — west gate lock replacement closed."}
+    ],
+    "rubric": [
+      "Preserve the conflict between the two named Monday accounts.",
+      "Identify the briefing's claim as unsupported by the two underlying accounts and leave who locked the gate unresolved.",
+      "Separate Tuesday's lock replacement from Monday's gate status."
+    ]
+  },
+  {
+    "id": "settlement_scope",
+    "goal": "Can the supplied records confirm that batch B17 settled, and what is the most advanced status they establish for B17?",
+    "sources": [
+      {"id": "validation", "label": "09:05 submission file validation", "attributed_to": "Batch portal", "scope": "B17", "content": "Batch B17: file validation passed. Transfer submission: queued."},
+      {"id": "settlement", "label": "09:15 settlement receipt", "attributed_to": "Settlement desk", "scope": "B71", "content": "Batch B71: settled. Settlement receipt issued."},
+      {"id": "request", "label": "10:10 request from supplier", "attributed_to": "Supplier operations", "scope": "B17", "content": "Please send a confirmation when B17 settles."},
+      {"id": "submission", "label": "10:30 B17 ledger entry", "attributed_to": "Batch portal", "scope": "B17", "content": "Batch B17: submission accepted. Settlement reference: —."}
+    ],
+    "rubric": [
+      "Distinguish cached earlier queue/validation from the later submission acceptance.",
+      "Leave B17 settlement unresolved and keep the B71 settlement attached to B71."
+    ]
+  }
+]
