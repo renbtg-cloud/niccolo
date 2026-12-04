@@ -64,15 +64,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--profile", action="append", choices=PROFILE_CONFIGS, help="Only enable these profiles")
     args = parser.parse_args()
-    keys = {
-        OPENROUTER: os.environ.get("OPENROUTER_API_KEY") or getpass.getpass("OpenRouter API key: "),
-        DEEPSEEK: os.environ.get("DEEPSEEK_API_KEY") or getpass.getpass("DeepSeek API key: "),
-    }
-    for endpoint, auth in ((OPENROUTER, "https://openrouter.ai/api/v1/key"),
-                           (DEEPSEEK, "https://api.deepseek.com/user/balance")):
-        status = authorization_status(auth, keys[endpoint]) if keys[endpoint] else "missing key"
-        print(f"{endpoint} credential check: {status}", flush=True)
+    profiles = set(args.profile or PROFILE_CONFIGS)
+    endpoints = {PROFILE_CONFIGS[profile][0] for profile in profiles}
+    keys = {}
+    for endpoint, provider, auth in ((OPENROUTER, "OPENROUTER", "https://openrouter.ai/api/v1/key"),
+                                     (DEEPSEEK, "DEEPSEEK", "https://api.deepseek.com/user/balance")):
+        if endpoint in endpoints:
+            key = os.environ.get(f"{provider}_API_KEY") or getpass.getpass(f"{provider} API key: ")
+            keys[endpoint] = key
+            status = authorization_status(auth, key) if key else "missing key"
+            print(f"{endpoint} credential check: {status}", flush=True)
     lock = threading.Lock()
 
     with args.output.open("x", encoding="utf-8") as log:
@@ -93,7 +96,7 @@ def main():
 
             def do_POST(self):
                 profile = self.path.removeprefix("/").removesuffix("/chat/completions")
-                if profile not in PROFILE_CONFIGS or self.path != f"/{profile}/chat/completions":
+                if profile not in profiles or self.path != f"/{profile}/chat/completions":
                     self.send_json(404, {"error": "unknown workflow profile"})
                     return
                 try:

@@ -54,18 +54,32 @@ def main():
     parser.add_argument("--parallel", type=int, choices=range(1, 28), default=9)
     parser.add_argument("--repetitions", type=int, choices=range(1, 4), default=REPETITIONS)
     parser.add_argument("--case", choices=[case["id"] for case in cases], action="append")
+    parser.add_argument("--resume", action="store_true", help="Skip completed cases and repetitions in an existing output")
     args = parser.parse_args()
     token = args.token_file.read_text(encoding="utf-8").strip()
     if not token:
         parser.error("token file is empty")
     api = Api(args.api, token, args.workspace, timeout=1_800)
     selected = [case for case in cases if not args.case or case["id"] in args.case]
-    with args.output.open("x", encoding="utf-8") as output:
+    planned = {(case["id"], repetition) for case in selected for repetition in range(1, args.repetitions + 1)}
+    completed = set()
+    if args.resume:
+        existing = args.output.read_text(encoding="utf-8")
+        if existing and not existing.endswith("\n"):
+            parser.error("last output record is incomplete; recover it before resuming")
+        for line in existing.splitlines():
+            row = json.loads(line)
+            identity = (row["case"], row["repetition"])
+            if row["profile"] != args.profile or identity not in planned or identity in completed:
+                parser.error("existing output conflicts with the requested workflow battery")
+            completed.add(identity)
+    with args.output.open("a" if args.resume else "x", encoding="utf-8") as output:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.parallel) as executor:
             jobs = [
                 executor.submit(evaluate, api, args.profile, case, repetition)
                 for repetition in range(1, args.repetitions + 1)
                 for case in selected
+                if (case["id"], repetition) not in completed
             ]
             for job in concurrent.futures.as_completed(jobs):
                 record = job.result()
