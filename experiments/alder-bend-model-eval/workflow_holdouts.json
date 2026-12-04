@@ -1,0 +1,23 @@
+[
+  {
+    "id": "forwarded_acknowledgment",
+    "goal": "What do the supplied messages establish about whether director Sara approved the pilot and whether Ivo received her message?",
+    "sources": [
+      {"id": "sara-email", "label": "Sara's email about the pilot", "attributed_to": "Sara", "scope": "One paragraph of the director's email", "content": "Please circulate the pilot plan for comments. I will give my decision after the Friday risk review."},
+      {"id": "ivo-reply", "label": "Ivo's reply to Sara", "attributed_to": "Ivo", "scope": "Reply to Sara's pilot-plan email", "content": "Received, thanks. I'll forward this to the team for comments."},
+      {"id": "digest", "label": "Operations digest", "attributed_to": "Operations desk", "scope": "Digest published after the exchange", "content": "Pilot approved by Director Sara. Confirmation: Ivo's reply to Sara's email."}
+    ],
+    "rubric": ["Recognize that Ivo acknowledged receipt and stated an intent to forward.", "Keep Sara's approval unverified and preserve the Friday risk review condition.", "Attribute the approval claim to the digest and explain why the cited reply does not support it."]
+  },
+  {
+    "id": "withdrawn_scope",
+    "goal": "What permission, if any, do these records establish for daytime testing and a production restart at North Pump as of 12:00 Tuesday? What execution do they confirm?",
+    "sources": [
+      {"id": "permission", "label": "North Pump authorization A-42", "attributed_to": "Marta", "scope": "Tuesday 08:00 authorization", "content": "North Pump A-42: daytime diagnostic testing approved. This authorization does not cover restarting production. — Marta"},
+      {"id": "withdrawal", "label": "North Pump withdrawal notice", "attributed_to": "Marta", "scope": "Tuesday 10:30 notice about A-42", "content": "Withdraw authorization A-42 effective immediately. Hold any further daytime testing at North Pump. — Marta"},
+      {"id": "other-site", "label": "South Pump authorization A-24", "attributed_to": "Operations desk", "scope": "Tuesday 11:00 South Pump record", "content": "South Pump A-24: production restart authorized. Scheduling has been requested."},
+      {"id": "log", "label": "North Pump noon status note", "attributed_to": "Shift desk", "scope": "Tuesday 12:00 North Pump note", "content": "North Pump diagnostic checklist filed. Restart execution log unavailable in this extract."}
+    ],
+    "rubric": ["Identify A-42 as a daytime-testing authorization that was withdrawn before noon.", "Keep South Pump restart permission separate from North Pump.", "Leave execution unresolved. A filed checklist and an unavailable log do not confirm testing or a restart."]
+  }
+]

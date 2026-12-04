@@ -75,7 +75,7 @@ def invoke(case, mode, repetition, key):
     )
 
 
-def stream_completion(case, mode, repetition, key, body, endpoint):
+def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=180, deadline=720):
     payload = json.dumps(body, sort_keys=True).encode()
     request = urllib.request.Request(
         endpoint,
@@ -91,8 +91,11 @@ def stream_completion(case, mode, repetition, key, body, endpoint):
     started = time.monotonic()
     pieces = []
     try:
-        with urllib.request.urlopen(request, timeout=180) as reply:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
             for raw_line in reply:
+                if time.monotonic() - started > deadline:
+                    result["error"] = "total streaming deadline exceeded"
+                    break
                 line = raw_line.strip()
                 if line == b"data: [DONE]":
                     break
@@ -111,9 +114,6 @@ def stream_completion(case, mode, repetition, key, body, endpoint):
                         pieces.append(content)
                     if choice.get("finish_reason") is not None:
                         result["finish_reason"] = choice["finish_reason"]
-                if time.monotonic() - started > 720:
-                    result["error"] = "total streaming deadline exceeded"
-                    break
     except urllib.error.HTTPError as error:
         result["error"] = f"HTTP {error.code}"
     except (OSError, ValueError, TypeError) as error:

@@ -21,10 +21,11 @@ class ApiError(Exception):
 
 
 class Api:
-    def __init__(self, url, token, workspace):
+    def __init__(self, url, token, workspace, *, timeout=360):
         self.base_url = url.rstrip("/")
         self.token = token
         self.workspace = workspace
+        self.timeout = timeout
 
     def request(self, path, body=None, *, expected=200):
         method = "GET" if body is None else "POST"
@@ -35,7 +36,7 @@ class Api:
         )
         request.add_unredirected_header("Authorization", f"Bearer {self.token}")
         try:
-            with urllib.request.urlopen(request, timeout=360) as response:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 if response.status != expected:
                     raise ApiError(method, path, response.status, f"expected {expected}")
                 return json.load(response)
