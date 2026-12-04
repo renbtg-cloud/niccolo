@@ -69,10 +69,16 @@ def request_body(case, mode):
 
 
 def invoke(case, mode, repetition, key):
-    body = request_body(case, mode)
+    return stream_completion(
+        case, mode, repetition, key, request_body(case, mode),
+        "https://api.deepseek.com/chat/completions",
+    )
+
+
+def stream_completion(case, mode, repetition, key, body, endpoint):
     payload = json.dumps(body, sort_keys=True).encode()
     request = urllib.request.Request(
-        "https://api.deepseek.com/chat/completions",
+        endpoint,
         data=payload,
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
     )
@@ -93,9 +99,12 @@ def invoke(case, mode, repetition, key):
                 if not line.startswith(b"data:"):
                     continue
                 chunk = json.loads(line[5:])
-                for name in ("id", "model", "system_fingerprint", "usage"):
+                for name in ("id", "model", "provider", "system_fingerprint", "usage"):
                     if chunk.get(name) is not None:
                         result[name] = chunk[name]
+                if chunk.get("error"):
+                    result["error"] = f"stream error {chunk['error'].get('code', 'unknown')}"
+                    break
                 for choice in chunk.get("choices", []):
                     content = choice.get("delta", {}).get("content")
                     if content:
@@ -114,22 +123,13 @@ def invoke(case, mode, repetition, key):
     return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--parallel", default=7, type=int, choices=range(1, 8))
-    args = parser.parse_args()
-    cases = catalog()
-    args.output.touch(exist_ok=False)
-    key = os.environ.get("DEEPSEEK_API_KEY") or getpass.getpass("DeepSeek API key: ")
-    if not key:
-        parser.error("set DEEPSEEK_API_KEY or enter a key")
-    with args.output.open("a", encoding="utf-8") as log:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.parallel) as executor:
-            for mode in MODES:
-                for repetition in range(1, REPETITIONS + 1):
+def run(cases, modes, repetitions, parallel, invoke_case, output):
+    with output.open("x", encoding="utf-8") as log:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=parallel) as executor:
+            for mode in modes:
+                for repetition in range(1, repetitions + 1):
                     print(f"Starting {mode} / repetition {repetition}", flush=True)
-                    futures = [executor.submit(invoke, case, mode, repetition, key) for case in cases]
+                    futures = [executor.submit(invoke_case, case, mode, repetition) for case in cases]
                     for future in concurrent.futures.as_completed(futures):
                         result = future.result()
                         log.write(json.dumps(result, ensure_ascii=False) + "\n")
@@ -139,6 +139,19 @@ def main():
                             result.get("error", result.get("finish_reason", "missing outcome")),
                             flush=True,
                         )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--parallel", default=7, type=int, choices=range(1, 8))
+    args = parser.parse_args()
+    cases = catalog()
+    key = os.environ.get("DEEPSEEK_API_KEY") or getpass.getpass("DeepSeek API key: ")
+    if not key:
+        parser.error("set DEEPSEEK_API_KEY or enter a key")
+    run(cases, MODES, REPETITIONS, args.parallel,
+        lambda case, mode, repetition: invoke(case, mode, repetition, key), args.output)
 
 
 if __name__ == "__main__":
