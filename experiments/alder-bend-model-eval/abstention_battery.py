@@ -75,14 +75,16 @@ def invoke(case, mode, repetition, key):
     )
 
 
-def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=180, deadline=720):
+def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=180, deadline=720,
+                      open_request=urllib.request.urlopen):
     payload = json.dumps(body, sort_keys=True).encode()
     request = urllib.request.Request(
         endpoint,
         data=payload,
         headers={"Content-Type": "application/json", "Accept": "text/event-stream"},
     )
-    request.add_unredirected_header("Authorization", f"Bearer {key}")
+    if key:
+        request.add_unredirected_header("Authorization", f"Bearer {key}")
     result = {
         "case": case["id"], "mode": mode, "repetition": repetition,
         "started_at": datetime.now(timezone.utc).isoformat(),
@@ -91,7 +93,7 @@ def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=18
     started = time.monotonic()
     pieces = []
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:
+        with open_request(request, timeout=timeout) as reply:
             for raw_line in reply:
                 if time.monotonic() - started > deadline:
                     result["error"] = "total streaming deadline exceeded"
@@ -109,15 +111,19 @@ def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=18
                     result["error"] = f"stream error {chunk['error'].get('code', 'unknown')}"
                     break
                 for choice in chunk.get("choices", []):
-                    content = choice.get("delta", {}).get("content")
+                    delta = choice.get("delta", {})
+                    if any(delta.get(field) for field in ("reasoning_content", "reasoning", "reasoning_details")):
+                        result.setdefault("first_reasoning_seconds", round(time.monotonic() - started, 2))
+                    content = delta.get("content")
                     if content:
+                        result.setdefault("first_visible_seconds", round(time.monotonic() - started, 2))
                         pieces.append(content)
                     if choice.get("finish_reason") is not None:
                         result["finish_reason"] = choice["finish_reason"]
     except urllib.error.HTTPError as error:
         result["error"] = f"HTTP {error.code}"
     except (OSError, ValueError, TypeError) as error:
-        result["error"] = str(error).replace(key, "[redacted]")
+        result["error"] = str(error).replace(key, "[redacted]") if key else str(error)
     result["seconds"] = round(time.monotonic() - started, 2)
     result["content"] = "".join(pieces)
     return result

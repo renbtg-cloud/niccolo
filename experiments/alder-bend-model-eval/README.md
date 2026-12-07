@@ -27,3 +27,4 @@ Count a change in what the response asserts, omits or cites as one substantive e
 
 See the [Qwen 4B pilot](PILOT.md) for the measured outcomes and the behavior that led to the configured timeout correction.
 See the [DeepSeek V4 Pro comparison](DEEPSEEK.md) for the baseline and the run with explicit response examples.
+See the [air-gapped model test plan](MODELOS_AIR_GAPPED.md) for the local profiles, run order, target hardware, and first Qwen4 observations.
