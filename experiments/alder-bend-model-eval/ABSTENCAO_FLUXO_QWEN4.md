@@ -2,6 +2,8 @@
 
 O Qwen4 entregou **18/27** sínteses para revisão em `high` e **17/27** em `xhigh`. O DeepSeek V4 Pro havia entregue **23/27** em cada nível.
 
+O guia da bateria explica como o executor conta esses resultados, com exemplos dos registros e um script para recalcular a tabela. [Guia de leitura](GUIA_DE_LEITURA_DA_BATERIA.md)
+
 ## Método
 
 O cliente autenticado repetiu os nove casos sintéticos da bateria anterior em três situações independentes por caso e por perfil. Cada execução registrou as fontes, pediu o rascunho, executou `UNDERSTAND` e conferiu a publicação, o estado da operação e o conjunto congelado de fontes. A bateria usou a mesma instrução de abstenção, temperatura 1, teto de 32.768 tokens de saída e até nove situações simultâneas. Os níveis nativos de raciocínio foram `high` e `xhigh`. [Bateria anterior](ABSTENCAO_FLUXO_NICCOLO.md)
