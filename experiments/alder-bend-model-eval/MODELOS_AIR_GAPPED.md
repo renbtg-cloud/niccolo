@@ -69,3 +69,5 @@ A VM disponível expôs cerca de 10 GB de RAM e nenhuma GPU. A primeira triagem 
 As quatro respostas foram JSON completos. O custo reportado foi de US$ 0,00069. Há uma resposta por combinação, portanto a variação de velocidade ou de qualidade entre os dois níveis permanece em aberto. [Respostas e consumo](qwen4_hosted_probe_observations.jsonl)
 
 O executor de testes locais foi exercitado com um servidor SSE de teste. As verificações confirmaram envio do esforço, captura de texto e uso de tokens, medição de latência, ausência de credenciais e recusa de redirecionamento.
+
+O Qwen4 hospedado também passou pela bateria de nove casos no backend, com prazo de 290 s por chamada. [Resultados no fluxo completo](ABSTENCAO_FLUXO_QWEN4.md)

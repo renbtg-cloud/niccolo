@@ -10,9 +10,10 @@ from uuid import UUID
 from abstention_battery import REPETITIONS, catalog
 from local_abstention_battery import PROFILES as LOCAL_PROFILES
 from run import Api, ApiError, run_case
+from workflow_provider import QWEN4_PROFILES
 
 
-PROFILES = ("qwen-xhigh", "deepseek-high", "deepseek-max", *LOCAL_PROFILES)
+PROFILES = ("qwen-xhigh", "deepseek-high", "deepseek-max", *QWEN4_PROFILES, *LOCAL_PROFILES)
 HOLDOUTS = Path(__file__).with_name("workflow_holdouts.json")
 
 

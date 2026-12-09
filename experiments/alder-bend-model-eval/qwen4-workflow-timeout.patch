@@ -1,0 +1,70 @@
+diff --git a/sql/0073_model_invocation_governance.sql b/sql/0073_model_invocation_governance.sql
+index 67f05d1..2f01bba 100644
+--- a/sql/0073_model_invocation_governance.sql
++++ b/sql/0073_model_invocation_governance.sql
+@@ -2,7 +2,7 @@
+ BEGIN;
+ ALTER TABLE niccolo.model_invocations
+   ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+-  ADD COLUMN timeout_ms INTEGER CHECK (timeout_ms BETWEEN 1 AND 120000),
++  ADD COLUMN timeout_ms INTEGER CHECK (timeout_ms BETWEEN 1 AND 295000),
+   ADD COLUMN latency_ms BIGINT CHECK (latency_ms >= 0),
+   ADD COLUMN max_total_tokens BIGINT CHECK (max_total_tokens IS NULL OR max_total_tokens >= 0),
+   ADD COLUMN budget_exceeded BOOLEAN NOT NULL DEFAULT false;
+diff --git a/src/agentic_runtime.rs b/src/agentic_runtime.rs
+index ef46361..37ffef8 100644
+--- a/src/agentic_runtime.rs
++++ b/src/agentic_runtime.rs
+@@ -408,7 +408,7 @@ pub async fn run_until_boundary<M: ReasoningModel + ?Sized>(
+         return Ok(terminal_outcome(op, 0));
+     }
+     ensure_default_plan(pool, scope, actor).await?;
+-    let _ = agentic_controller::recover_stale_started(pool, scope, actor, 120).await?;
++    let _ = agentic_controller::recover_stale_started(pool, scope, actor, 300).await?;
+     const MAX_PLAN_RESELECTIONS: usize = 8;
+     let mut completed = 0usize;
+     let mut reselections = 0;
+diff --git a/src/api.rs b/src/api.rs
+index 384634c..323eb5a 100644
+--- a/src/api.rs
++++ b/src/api.rs
+@@ -4324,7 +4324,7 @@ async fn invoke_workbench_model(
+         ));
+     }
+     tokio::time::timeout(
+-        std::time::Duration::from_secs(120),
++        std::time::Duration::from_secs(295),
+         state.model.invoke(request),
+     )
+     .await
+diff --git a/src/model_adapter.rs b/src/model_adapter.rs
+index a6572d5..d14bf20 100644
+--- a/src/model_adapter.rs
++++ b/src/model_adapter.rs
+@@ -81,7 +81,7 @@ impl Default for InvocationPolicy {
+ }
+ impl InvocationPolicy {
+     pub fn validate(self) -> Result<Self, ModelError> {
+-        if !(1..=120_000).contains(&self.timeout_ms)
++        if !(1..=295_000).contains(&self.timeout_ms)
+             || !(1..=8).contains(&self.max_attempts)
+             || self.max_total_tokens.is_some_and(|v| v < 0)
+         {
+@@ -680,7 +680,7 @@ impl OpenAiCompatibleModel {
+     }
+
+     pub fn with_transport_timeout_secs(mut self, secs: u64) -> Result<Self, ModelError> {
+-        if !(1..=120).contains(&secs) {
++        if !(1..=295).contains(&secs) {
+             return Err(ModelError::Invalid);
+         }
+         self.transport_timeout_secs = secs;
+@@ -1141,7 +1141,7 @@ mod bounded_response_tests {
+         .unwrap();
+         assert_eq!(original.transport_timeout_secs, 25);
+         assert!(original.clone().with_transport_timeout_secs(0).is_err());
+-        assert!(original.clone().with_transport_timeout_secs(121).is_err());
++        assert!(original.clone().with_transport_timeout_secs(296).is_err());
+         assert_eq!(
+             original
+                 .with_transport_timeout_secs(3)

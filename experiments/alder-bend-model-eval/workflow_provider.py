@@ -17,10 +17,15 @@ from openrouter_abstention_battery import ENDPOINT as OPENROUTER, MODEL as QWEN
 
 DEEPSEEK = "https://api.deepseek.com/chat/completions"
 QWEN_ROUTE = "chutes/fp8"
+QWEN4 = "qwen/qwen4-35b-a3b-20261203"
+QWEN4_ROUTE = "chutes/fp4"
+QWEN4_PROFILES = ("qwen4-hosted-high", "qwen4-hosted-xhigh")
 PROFILE_CONFIGS = {
     "qwen-xhigh": (OPENROUTER, QWEN, "xhigh"),
     "deepseek-high": (DEEPSEEK, "deepseek-v4-pro", "high"),
     "deepseek-max": (DEEPSEEK, "deepseek-v4-pro", "max"),
+    "qwen4-hosted-high": (OPENROUTER, QWEN4, "high"),
+    "qwen4-hosted-xhigh": (OPENROUTER, QWEN4, "xhigh"),
 }
 ABSTENTION = (
     "Prefer a short answer or no answer to anything unsupported. Omit every conclusion whose necessary "
@@ -37,10 +42,11 @@ def upstream_body(body, profile):
         **body, "model": model, "stream": True, "max_tokens": MAX_OUTPUT_TOKENS,
         "messages": [{**system, "content": system["content"] + "\n" + ABSTENTION}, user],
     }
-    if profile == "qwen-xhigh":
+    if profile == "qwen-xhigh" or profile in QWEN4_PROFILES:
+        route = QWEN4_ROUTE if profile in QWEN4_PROFILES else QWEN_ROUTE
         request.update(
             temperature=1, reasoning={"effort": effort},
-            provider={"only": [QWEN_ROUTE], "allow_fallbacks": False, "require_parameters": True},
+            provider={"only": [route], "allow_fallbacks": False, "require_parameters": True},
         )
     else:
         request.update(thinking={"type": "enabled"}, reasoning_effort=effort,
@@ -66,7 +72,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--profile", action="append", choices=PROFILE_CONFIGS, help="Only enable these profiles")
     args = parser.parse_args()
-    profiles = set(args.profile or PROFILE_CONFIGS)
+    profiles = set(args.profile or ("qwen-xhigh", "deepseek-high", "deepseek-max"))
     endpoints = {PROFILE_CONFIGS[profile][0] for profile in profiles}
     keys = {}
     for endpoint, provider, auth in ((OPENROUTER, "OPENROUTER", "https://openrouter.ai/api/v1/key"),
@@ -110,9 +116,11 @@ def main():
                     self.send_json(400, {"error": "invalid workflow request"})
                     return
                 endpoint, _, effort = PROFILE_CONFIGS[profile]
+                qwen4 = profile in QWEN4_PROFILES
                 result = stream_completion(
                     {"id": user["purpose"]}, effort, 0, keys[endpoint], request, endpoint,
-                    timeout=115, deadline=116,
+                    timeout=290 if qwen4 else 115, deadline=290 if qwen4 else 116,
+                    strict_deadline=qwen4,
                 )
                 record = {key: value for key, value in result.items() if key not in ("content", "repetition")}
                 record.update(profile=profile, operation_id=user["input"].get("operation_id"))

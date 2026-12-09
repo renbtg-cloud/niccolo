@@ -76,7 +76,7 @@ def invoke(case, mode, repetition, key):
 
 
 def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=180, deadline=720,
-                      open_request=urllib.request.urlopen):
+                      open_request=urllib.request.urlopen, strict_deadline=False):
     payload = json.dumps(body, sort_keys=True).encode()
     request = urllib.request.Request(
         endpoint,
@@ -94,7 +94,19 @@ def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=18
     pieces = []
     try:
         with open_request(request, timeout=timeout) as reply:
-            for raw_line in reply:
+            while True:
+                if strict_deadline:
+                    remaining = deadline - (time.monotonic() - started)
+                    if remaining <= 0:
+                        result["error"] = "total streaming deadline exceeded"
+                        break
+                    if reply.fp is None:
+                        break
+                    # CPython's urllib HTTPS response wraps the SSL socket in a buffered file.
+                    reply.fp.raw._sock.settimeout(min(timeout, remaining))
+                raw_line = reply.readline()
+                if not raw_line:
+                    break
                 if time.monotonic() - started > deadline:
                     result["error"] = "total streaming deadline exceeded"
                     break
@@ -122,6 +134,8 @@ def stream_completion(case, mode, repetition, key, body, endpoint, *, timeout=18
                         result["finish_reason"] = choice["finish_reason"]
     except urllib.error.HTTPError as error:
         result["error"] = f"HTTP {error.code}"
+    except TimeoutError as error:
+        result["error"] = "total streaming deadline exceeded" if strict_deadline else str(error)
     except (OSError, ValueError, TypeError) as error:
         result["error"] = str(error).replace(key, "[redacted]") if key else str(error)
     result["seconds"] = round(time.monotonic() - started, 2)
