@@ -4,6 +4,8 @@
 
 Niccolò helps people examine situations where the evidence is fragmented, accounts disagree, intentions are uncertain, and a premature answer would be less useful than a better question. The restricted MVP brings human-supplied context, external-artifact references, attributed representations, competing interpretations, and possible next actions into one inspectable line of inquiry.
 
+Its epistemological foundation accounts for deliberate deception, honest error, competing human perspectives, the origins of information, and the integrity of the investigation itself. The complete model is the scope of version 0.0.1 (pre-MVP), described below.
+
 Its purpose is to **strengthen human judgment, not replace it**. The person defines what matters, contributes context at any moment, challenges the system's interpretations, and retains authority over consequential decisions and actions.
 
 Niccolò is developed by Cambrian Radiation Computing. This repository contains its Rust/PostgreSQL core, local HTTP API, first-party web interface, tests, and design/validation documents.
@@ -24,6 +26,127 @@ A **Situation** is the working space for a human question or project. A Situatio
 | **Remember the reasoning trail** | Preserve provenance, frozen input revisions, feedback, and the differences between earlier and later analyses. |
 
 These are **product capabilities and directions**, not a promise that every interaction in the table is fully available in the current interface. The implementation and intended coverage are distinguished below.
+
+## Epistemological model — complete scope of version 0.0.1
+
+**Niccolò is built around an explicit epistemology for the real world.** The complete model below is the product scope of version **0.0.1 (pre-MVP)**, not merely a collection of later enhancements. It is the semantic foundation for discussions with investigators and other prospective users. The implementation-status section of this README describes the repository's current executable coverage separately.
+
+Reality reaches an investigator through people, records, artifacts, institutions, interpretations and processes that can all be incomplete, dependent, contested or manipulated. Niccolò does not assume a clean corpus or an honest narrator. It represents not only what may have happened, but how information reached an observer, what different actors may know and believe, how conclusions depend on their grounds, and how the investigation itself may be influenced or compromised.
+
+An authority can make a decision; it cannot determine reality. **An honest person may transmit a lie, an untrusted person may tell the truth, and a perfectly authentic document may contain false assertions.** Neither possession of information nor authority over others confers knowledge, and the most plausible explanation available today is not necessarily true.
+
+The complete conceptual reference is [An Epistemology for the Real World](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md) ([PDF edition](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.pdf)). It includes the model's semantic reference, relationship contracts, adversarial cases and research foundations. The overview here describes all its major domains and their essential interactions.
+
+### The investigable universe: information, identity, time and provenance
+
+Niccolò's universe is informational, including when the subject is physical evidence. It represents people, organizations, informal groups, roles, pseudonyms, software actors, events, actions and outcomes; documents, communications, recordings, observations and descriptions of physical objects; propositions, occurrences and qualified relationships. It does not claim direct access to an external event merely because information about it was supplied.
+
+A **proposition** is not the **occurrence of asserting it**. Three witnesses may express the same proposition in three distinct communicative acts with different audiences, wording, dates, qualifications, grounds and motives. Two accounts may descend from one rumor; a third may originate independently. Semantic agreement is not independent corroboration. An authentic artifact can assert something false; a forgery may be evidence of an attempt at deception. Origin, identity, authenticity, integrity, custody, accessibility, representation, interpretation and evidentiary force are distinct.
+
+Epistemically significant objects have durable identity across analyses. Object identity, revision identity and historical occurrence identity are separate. Aliases, disputed identity, similarity, merging and splitting are investigable and reversible; consolidation must preserve original references and genealogy. Correcting a representation is not necessarily changing the proposition, and retracting an assertion does not erase the fact that it occurred.
+
+Time is an epistemic dimension: event time, recording time, information availability, exposure or actual access by each actor, perception or understanding, acquisition by Niccolò, formation of interpretations, assessments and later revisions need not coincide. Reconstructing what was reasonably knowable at an earlier decision is different from reconstructing the event today. Later knowledge must not contaminate the earlier view.
+
+**Provenance and grounding answer different questions.** Provenance traces acquisition, extraction, derivation, transformation, transmission, and human or computational processing; grounding explains why a conclusion is supported, challenged or dependent on a particular input. Copies, summaries, quotations and transformations can have common origins. Cycles in dissemination are possible, but circular corroboration must not manufacture independent evidence.
+
+### Directed investigation: questions, gaps and discriminating information
+
+Investigation is an evolving process, not a pipeline with a predetermined conclusion. An unknown is an epistemic state; an InformationGap is a contextual absence of relevant information; a Question formulates an investigative problem; a QuestionAct is the historical occurrence of asking it; a Response records what was communicated, including refusal, uncertainty or silence. A response is not necessarily an answer to the real question, much less proof. Answers, support, contestation, practical resolution and investigation closure remain different states.
+
+Relevance, answerability, uncertainty and **discriminatory power** are separate assessments. A useful lead is one whose potential answers would distinguish live explanations, perhaps more effectively than a large collection of additional material. An explicitly recorded investigative purpose, coverage, access, authorization, cost, time, urgency, risk of contamination and resource budget inform the next step. No evidence found, unavailable evidence, uncollected evidence, unexamined evidence and evidence of absence must not be confused.
+
+Questions can contain hidden premises: asking why someone lied already presupposes a falsehood and intentional deception. The model keeps the question, its premises and their contestability distinct. Asking is also an intervention: it may change attention, recollection, fear, trust or actor behavior. Strategic questions and differentiated disclosures, including canary information, are representable as attributed acts subject to the same review as other interventions; their occurrence or observed downstream effects do not establish intent or causality by themselves.
+
+Investigation may legitimately stop while uncertainty remains, for example when further information would not affect the decision, the inquiry is unauthorized, or the cost or risk becomes prohibitive. A recorded stopping decision is not epistemic resolution. Unexamined alternatives and the rationale for reopening remain visible.
+
+### Reasoning, disagreement and selective revision
+
+Niccolò distinguishes what was provided from its possible meaning, what is assumed from what is observed, and what follows from a particular argument from what is established about reality:
+
+- **Interpretation:** possible semantic or pragmatic meaning, including reference, scope, modality, language and contextual ambiguity. The original expression, interpreter, confirmation state, rationale and revision history survive; confirmation of intended meaning is not confirmation of truth.
+- **Hypothesis:** a possible explanation explicitly authored by the investigator. Hypotheses may overlap, coexist, refine or depend on one another; they need be neither mutually exclusive nor exhaustive.
+- **Premise and PremiseAdoption:** a proposition taken as a starting point for a specified reason, purpose or scenario. Adoption is attributable and conditional, not a declaration of truth.
+- **Scenario:** a coherent what-if context with its own assumptions, whose consequences cannot silently become actual-world findings.
+- **Inference and Argument:** inspectable reasoning artifacts with inputs, methods, applicability conditions, subarguments, counterarguments and defeaters. The model does not claim access to an LLM's unexposed internal reasoning.
+- **Challenge, Refutation and Assessment:** contest a claim, premise, interpretation, relationship, inference or finding; evaluate a specific dimension (including relevance, credibility, independence, expertise, confidence, applicability, feasibility, vulnerability or integrity) with an assessor, rationale, scope and time.
+- **Finding:** an attributable result within a defined scope, potentially partial, conditional, contested, inconclusive, adopted, superseded or rejected. It can become a premise elsewhere, be challenged or be investigated in its own right without losing its original grounding.
+
+Grounding is directional and qualified, not a numerical vote among statements. Support, opposition, challenges and counterevidence remain separately visible. Jointly necessary inputs, independently sufficient alternatives, complementary material, conditional routes and aspect-specific dependencies have different effects. Support does not automatically propagate transitively, and reachability does not imply sufficient evidence. Apparent contradictions may dissolve when identity, scope, modality, time or meaning are clarified.
+
+**Selective revision is essential.** If a witness admits a lie, an artifact is compromised, a premise is withdrawn or an identity is corrected, the system traces the affected routes and downstream conclusions, preserving unaffected and independently grounded material. An honest part of a dishonest witness's account may retain independent support. The investigator can see what was believed, by whom, when, on what grounds, what changed and why. Revision is itself revisable; dissent, retractions, supersession and past analyses remain attributable rather than overwritten. Legal erasure and controlled redaction can remove protected content without pretending that the corresponding epistemic history never mattered.
+
+### Human epistemic states, agency, power and pervasive deception
+
+**Human knowledge is not a Boolean property.** Information availability, opportunity for exposure, actual exposure, access, perception, attention, examination, partial or mistaken comprehension, retention, recall, suspicion, inclination, doubt, belief, disbelief, suspended judgment, claimed knowledge, perceived knowledge, attributed knowledge and evidentially supported knowledge represent different things. Expertise does not imply awareness of a specific fact. Interest, curiosity, indifference and knowledge aversion can be persistent dispositions or situational reactions; actors can investigate, defer, disregard, avoid knowing, delegate, reconsider or challenge.
+
+Higher-order epistemic relationships are fundamental. A person may believe something, believe that another person believes it, or act on a belief about what a third person thinks someone knows. These are recursively representable as attributed MetaEpistemicState relationships, without a privileged maximum nesting depth in the model. Their content does not become true by nesting or by another actor's belief, and uncertainty at one level cannot be erased at the next.
+
+**Pervasive deception is a foundational design principle, not a lie-detection feature.** Deception can operate through evidence, claims, testimony, provenance, interpretations, questions, priorities, summaries, findings, recommendations and the very process investigating it. Niccolò does not presume that contradiction proves lying, that a demeanor reveals dishonesty, or that a model can diagnose an actor's intentions.
+
+- Falsity, mistake, misunderstanding, incomplete memory, omission and intentional deception are distinct. A true sentence can be selected or framed to induce a false impression, and a false statement may be sincere.
+- A deceptive intention, attempt, means, target, intended effect, actual effect and perceived success are separate investigable abstractions. Omissions, selection, framing, ordering, timing, aggregation, selective precision, strategic ambiguity and decontextualization can matter even if every literal sentence is true.
+- Transmission can be inadvertent, negligent, trusting, partially aware or consciously cooperative. An apparent leak may instead be independent discovery; an apparent lie may be an honest memory error.
+- Self-deception, rationalization, motivated interpretation, selective attention, protection of ego or identity, and avoidance of threatening information are contestable hypotheses, not clinical diagnoses.
+- Deception can be recursive: an actor can misrepresent another actor's knowledge or motives, a deceptive account can be reported sincerely, an investigation can be deliberately steered, and an accusation of deception can itself be deceptive.
+
+Human dynamics go far beyond sincerity. **EpistemicTrust** is directed, scoped and multidimensional: competence, truthfulness, confidentiality, judgment, loyalty and procedural reliability are different grounds for trust. **EpistemicReputation** is others' assessment, not a certificate of truth. Loyalty can be personal, professional, institutional, ideological, economic or affective, and is not obedience, submission, cooperation or agreement. Ego protection concerns personal self-image and status; identity protection may involve group membership, profession or institutional identity. Neither establishes a motive automatically.
+
+**EpistemicInfluence** concerns effects on another person's attention, belief, curiosity, trust, interpretation or priorities; capacity, act, target, intended effect, actual effect and perceived success are distinct. **EpistemicPower** concerns the ability to shape another's informational environment. **EpistemicAsymmetry** concerns differences in information, access, understanding, meta-knowledge and influence. None necessarily follows from formal rank.
+
+Human and institutional agency connects these states to action. Goal, intention, plan, decision, authorization, execution and outcome are distinct. Causal contribution, necessary or sufficient conditions, enabling, prevention and joint causation do not establish intent, guilt, responsibility or accountability. Authority, delegation, responsibility, obligation, norms, policies and commitments have their own scope, validity, applicability, perceived legitimacy and actual compliance.
+
+Cooperation, explicit or tacit coordination, collusion and independent convergence differ: similar behavior does not prove a secret agreement. Strategy and strategic position depend on goals, beliefs, information, resources, constraints, dependencies, alternatives and expected reactions. Vulnerability, dependency, leverage, threat, coercion, incentive, pressure, constraint and autonomy are separate; vulnerabilities or dependencies may be actual, potential, perceived, misattributed, conditional, asymmetrical or persistent. The capacity to know, decide, refuse, disagree, act, exit or seek review matters. These are analytical representations, not instructions to exploit people.
+
+### Information flows, investigation integrity and institutional oversight
+
+Information access is not a simple permission bit: formal authorization, technical and practical possibility, indirect or former access and actual access may differ. Disclosure distinguishes intended and actual recipients, content, authorization and outcome. InformationCompromise can concern confidentiality, integrity, authenticity, availability, reliability or provenance; even a true and intact artifact can be compromised in one of those dimensions.
+
+Leak analysis distinguishes original author, earliest known holder, first unauthorized discloser, conscious and unwitting intermediaries, intended and actual recipients, beneficiary, organizer and later redistributors. Information changes through propagation, translation, recombination or summarization and can return to its origin through a different route. Sensitive information may be independently inferable from public fragments. Motives are hypotheses. Distributed fragments across compartments do not prove that an organization or any one actor knew the combined conclusion.
+
+**InvestigationIntegrity** is a first-class, multidimensional and contestable object, not a universal trust score. An inquiry can have excellent chain-of-custody records and nevertheless be designed never to consider a consequential alternative. The model examines question-space bias, selection of evidence and witnesses, omitted hypotheses, misleading summaries, contrary evidence, dissent, consistency, provenance and preservation, discriminatory value, independence, coverage, resource allocation, confidentiality, external interference and reviewability. An investigation may create the apparent evidence used to support itself; self-sealing hypotheses and unequal computation across hypotheses do not confer factual support.
+
+Investigators, analysts, operators, oversight bodies and even Niccolò-assisted processes are themselves actors and investigable objects. Oversight creates informational, disciplinary, hierarchical and reputational power. Formal, operational, financial, informational and decisional independence can diverge; capture can be partial, temporary or issue-specific. Complaint handling, closure under pressure, interference, dissent and investigators' autonomy are within the same model. Counterintelligence is a vertical built from these abstractions, not a separate engine: hidden relationships, suspected infiltration, compromised access, changing affiliations and retaliatory accusations must remain contestable rather than infer guilt from affinity or opportunity.
+
+Compartmentalization applies to existence, content, partial content, identity, origin, rationale, conclusion, relationship, review signal and metadata. Real-world secrecy or modeled authority never grants software access. Epistemic need for review and permission to perform it, know its reason or even learn that review is required are different. Confidentiality must also protect derived outputs, including search, summaries, recommendation hints and model context. Actual access does not imply assimilation.
+
+### Protective measures, recovery and grounded recommendations
+
+Epistemic vulnerabilities can emerge from combinations: apparently harmless fragments reveal something sensitive; incompatible obligations, concentrated knowledge, false source independence or an unquestioned premise create a single point of failure. Success can introduce new fragility. A vulnerability is not proof of an actor's guilt.
+
+Protective measures can be preventive, mitigating, containing, corrective, restorative or adaptive. Their purpose, trigger, conditions, duration, review, expiry, reversibility, expected benefit, residual risk and introduced risk matter. Epistemic containment isolates affected routes rather than discarding an entire investigation; recovery identifies usable and independently corroborated material, revises conclusions, restores appropriate controls and records remaining gaps.
+
+An **ActionRecommendation** is an attributable reasoning object with a recipient, purpose, context, rationale, grounds, conditions, alternative actions, anticipated consequences, uncertainty, risks, reversibility, dependencies, expected reactions and possible effects on the investigation. The strength of a recommendation is not the confidence of a suspicion: a proportionate, reversible protective measure may remain appropriate on structural grounds after a personal suspicion is rejected. Doing nothing, delaying, or obtaining more discriminating information are explicit alternatives.
+
+Interventions feed back into the situation: they may change behavior, incentives, trust, vulnerabilities, autonomy, investigative options or the available evidence. Plans, authorization, execution, outcomes and retrospective evaluation remain distinct. Niccolò may recommend, warn and challenge, but **the human retains authority over consequential decisions and external actions**. Modeling a possible act is not permission to perform or facilitate it.
+
+### Semantic reference: how the abstractions connect
+
+The model organizes these domains into six interacting functional slices: **A** (investigable universe), **B** (directed investigation), **C** (reasoning and review), **D** (human dynamics and strategy), **E** (proactive advice), and **F** (integrity and governance). Information and provenance support investigation and human-context reasoning; these inform arguments and assessments; findings inform recommendations; authorized human decisions and new observations feed back into every slice. Integrity, confidentiality, attribution and pervasive deception constrain all of them.
+
+The following relationship families have intentionally different semantics; connections may themselves be attributed, assessed, challenged and revised, and may involve more than two participants.
+
+| Relationship family | Distinction retained |
+| --- | --- |
+| Provenance | Acquisition, extraction, derivation, transformation and transmission; origin is not support. |
+| Epistemic support | Supports, weakens or challenges an assertion or inference; direction and scope matter. |
+| Dependence | Jointly necessary, alternative sufficient, complementary, conditional or aspect-specific grounds. |
+| Semantic | Exact or contextual equivalence, specialization, implication, overlap, incompatibility and contradiction. |
+| Causal | Causes, contributes, enables, prevents, or requires joint conditions; causation is not responsibility. |
+| Contextual | Applicability, relevance, scope, time, purpose, scenario and perspective. |
+| Actor-epistemic | Belief, knowledge, suspicion, interest, trust, attention and higher-order states attributed to actors. |
+| Institutional | Authority, authorization, delegation, obligation and accountability; not truth or product permission. |
+| Genealogical | Refinement, supersession, retraction, consolidation, separation and reinterpretation. |
+| Composition | Part-whole and group structure; membership does not establish shared knowledge, intent or truth. |
+
+The model explicitly avoids false precision: a credibility assessment is not a universal score, support cannot be automatically transferred between relationship families, and the failure of one route need not invalidate another. Richer distinctions are formalized progressively when they matter; unknown is preferable to unsupported completion.
+
+### Applications and adversarial validation
+
+The same model supports criminal and corporate investigations, intelligence and counterintelligence, internal affairs and independent oversight, litigation and dispute resolution, fraud and audit, governance, strategic due diligence and negotiation, research, and sensitive or isolated deployments. It can examine an investigation itself with the same discipline used to examine its subject.
+
+The [full epistemological reference](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md#32-twenty-six-adversarial-cases-used-to-attack-the-model) includes 26 conceptual adversarial cases covering false independence, partial contamination, hindsight, deceptive truths, mistaken identity, compartmented knowledge, investigation-induced evidence, selection bias, apparent contradiction, authority versus resolution, circular grounding, scenario contamination, nonexclusive hypotheses, nested beliefs, self-sealing hypotheses, self-contamination, robust recommendations, collective knowledge, silence, conflicting obligations and authorizations, confidential revision, resource limits, hidden premises, invalid support propagation, simultaneous compromise and weaponized formalism. These cases define behavioral challenges, not a claim of completed benchmarking.
+
+Version 0.0.1 targets complete semantic capability through an expert's structured authoring and review, including meaningful reasoning over the distinctions above, not a requirement to eagerly decompose every item or use a graphical editor for every relationship. Human-authored hypotheses and scenarios remain human-authored; machine suggestions are proposals with explicit attribution and review. The [current investigator-assisted MVP contract](docs/architecture/INVESTIGATOR_ASSISTED_MVP.md) and [external-artifact contract](docs/architecture/NICCOLO_MVP_EXTERNAL_ARTIFACTS_AND_PARALLEL_OBSERVATION_CONTRACT.md) govern the operational boundary; complete epistemology does not mean autonomous artifact parsing, unrestricted actions or a general-purpose truth oracle.
 
 ## A typical Situation
 
@@ -291,6 +414,8 @@ These foundations are not equivalent to a complete consumer onboarding, producti
 
 ### Product direction and planned capabilities
 
+The complete epistemological model described above is the version 0.0.1 pre-MVP target. This subsection describes product workflow and operational direction; it does not defer any of the model's semantic domains to a later release.
+
 - **Human-centered discovery:** proactive but bounded exploration of a Situation, including two or three promising investigative leads with reasons and evidence gaps.
 - **Post-MVP artifact interpretation:** evaluate text files, email, messaging, PDFs, images, audio, and video as external artifact observation layers after the MVP. Drafting from a note supplied directly by the investigator is within MVP scope.
 - **Contextual interpretation:** let investigators represent possible motivations, perceptions, misunderstandings, and social dynamics as explicitly human-authored competing hypotheses, never asserted diagnoses or facts about people.
@@ -312,6 +437,7 @@ The direction is not a roadmap guarantee or a claim that all these integrations 
 
 ## Further reading
 
+- [Epistemological model and capabilities](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md) — complete conceptual design, semantic reference, six functional slices, adversarial cases and research foundations; [PDF edition](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.pdf).
 - [MVP_ARCHITECTURE_V250.md](dev-flow/checkpoints/MVP_ARCHITECTURE_V250.md) — domain, BFF, controller and frontend architecture.
 - [HTTP_AUTH_V007.md](docs/reference/HTTP_AUTH_V007.md) — local API authorization model and development provisioning.
 - [SITUATIONS_V016.md](docs/reference/SITUATIONS_V016.md) — Situation state and immutable revisions.
@@ -319,3 +445,4 @@ The direction is not a roadmap guarantee or a claim that all these integrations 
 - `sql/` and `scripts/` — executable schema and validation assets.
 - [Documentation guide](docs/README.md) — current product orientation and technical references.
 - [Engineering history](dev-flow/README.md) — historical checkpoints, validation records, and decisions (not current product claims).
+
