@@ -1,5 +1,7 @@
 # First-user MVP walkthrough
 
+**Status note:** this walkthrough describes existing repository workflows, including earlier model-assisted experiments. The current 0.0.1 target is governed by the [epistemic authoring and DSL-first contract](../architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md): ordinary-language notes are reference material only, explicit graphical/DSL authoring requires no LLM, and automatic interpretation is deferred until the deterministic DSL/compiler is well tested. Do not mistake the model-draft steps below for approved 0.0.1 authoring behavior.
+
 This is the shortest supported path from a fresh local installation to a first useful Niccolò result.
 
 It is intentionally not an architecture guide.

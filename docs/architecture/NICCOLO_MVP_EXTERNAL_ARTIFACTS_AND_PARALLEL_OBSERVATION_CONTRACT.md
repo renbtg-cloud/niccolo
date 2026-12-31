@@ -1150,7 +1150,7 @@ The parser-free MVP must become stable, functional, and epistemologically precis
 
 Only after that boundary is met may a post-MVP program consider artifact inspection. Raw text files are the first candidate modality. Deterministic NLP, an attributed LLM observer, and hybrid approaches must be evaluated as competing implementations rather than assumed capabilities. Email, WhatsApp exports, PDF, image, audio, and video follow only through later explicit decisions.
 
-Language-model drafting from an investigator's directly submitted note is in scope for the [investigator-assisted MVP](INVESTIGATOR_ASSISTED_MVP.md). The input remains an investigator statement, with the model's interpretation kept separate from the source artifact.
+Investigator notes remain attributable reference material in version 0.0.1; even simple sentences are not automatically interpreted. Structured graphical or DSL authoring precedes natural-language interpretation. Only after the DSL/compiler is thoroughly tested may a language model translate investigator text into candidate DSL, subsequently validated and compiled by the same deterministic compiler into canonical changes and persistent abstractions. See the [investigator-assisted MVP](INVESTIGATOR_ASSISTED_MVP.md) and [epistemic authoring and DSL-first contract](EPISTEMIC_AUTHORING_DSL_CONTRACT.md).
 
 Future observers must produce attributed, scoped, revisable representations or observations. They never become privileged truth paths and their future possibility does not authorize parser infrastructure in the MVP.
 

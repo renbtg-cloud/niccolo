@@ -6,6 +6,8 @@ Niccolò helps people examine situations where the evidence is fragmented, accou
 
 Its epistemological foundation accounts for deliberate deception, honest error, competing human perspectives, the origins of information, and the integrity of the investigation itself. The complete model is the scope of version 0.0.1 (pre-MVP), described below.
 
+**The epistemological engine comes first.** Version 0.0.1 is an expert-authoring workbench with deterministic reasoning and no dependence on an LLM to interpret investigator input. See [Authoring and DSL-first contract](docs/architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md).
+
 Its purpose is to **strengthen human judgment, not replace it**. The person defines what matters, contributes context at any moment, challenges the system's interpretations, and retains authority over consequential decisions and actions.
 
 Niccolò is developed by Cambrian Radiation Computing. This repository contains its Rust/PostgreSQL core, local HTTP API, first-party web interface, tests, and design/validation documents.
@@ -35,7 +37,7 @@ Reality reaches an investigator through people, records, artifacts, institutions
 
 An authority can make a decision; it cannot determine reality. **An honest person may transmit a lie, an untrusted person may tell the truth, and a perfectly authentic document may contain false assertions.** Neither possession of information nor authority over others confers knowledge, and the most plausible explanation available today is not necessarily true.
 
-The complete conceptual reference is [An Epistemology for the Real World](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md) ([PDF edition](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.pdf)). It includes the model's semantic reference, relationship contracts, adversarial cases and research foundations. The overview here describes all its major domains and their essential interactions.
+The complete conceptual reference is [An Epistemology for the Real World](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md) ([PDF edition](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.pdf)). It includes the model's semantic reference, relationship contracts, adversarial cases and research foundations. For the latest authoring sequence, the Markdown and [DSL-first contract](docs/architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md) supersede any earlier description in the conceptual PDF. The overview here describes all its major domains and their essential interactions.
 
 ### The investigable universe: information, identity, time and provenance
 
@@ -146,11 +148,21 @@ The same model supports criminal and corporate investigations, intelligence and 
 
 The [full epistemological reference](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md#32-twenty-six-adversarial-cases-used-to-attack-the-model) includes 26 conceptual adversarial cases covering false independence, partial contamination, hindsight, deceptive truths, mistaken identity, compartmented knowledge, investigation-induced evidence, selection bias, apparent contradiction, authority versus resolution, circular grounding, scenario contamination, nonexclusive hypotheses, nested beliefs, self-sealing hypotheses, self-contamination, robust recommendations, collective knowledge, silence, conflicting obligations and authorizations, confidential revision, resource limits, hidden premises, invalid support propagation, simultaneous compromise and weaponized formalism. These cases define behavioral challenges, not a claim of completed benchmarking.
 
-Version 0.0.1 targets complete semantic capability through an expert's structured authoring and review, including meaningful reasoning over the distinctions above, not a requirement to eagerly decompose every item or use a graphical editor for every relationship. Human-authored hypotheses and scenarios remain human-authored; machine suggestions are proposals with explicit attribution and review. The [current investigator-assisted MVP contract](docs/architecture/INVESTIGATOR_ASSISTED_MVP.md) and [external-artifact contract](docs/architecture/NICCOLO_MVP_EXTERNAL_ARTIFACTS_AND_PARALLEL_OBSERVATION_CONTRACT.md) govern the operational boundary; complete epistemology does not mean autonomous artifact parsing, unrestricted actions or a general-purpose truth oracle.
+Version 0.0.1 targets complete semantic capability through an expert's structured authoring and review, including meaningful reasoning over the distinctions above, not eager decomposition of every item. The [investigator-assisted MVP contract](docs/architecture/INVESTIGATOR_ASSISTED_MVP.md) and [external-artifact contract](docs/architecture/NICCOLO_MVP_EXTERNAL_ARTIFACTS_AND_PARALLEL_OBSERVATION_CONTRACT.md) govern the operational boundary; complete epistemology does not mean autonomous artifact parsing, unrestricted actions or a general-purpose truth oracle.
+
+### Explicit authoring and the DSL-first development path
+
+The 0.0.1 investigator directly authors the epistemological structure through graphical or form-based Workbench controls, or a compact, readable domain-specific language (DSL) designed for efficient expert use. Both operate on the same canonical model. Ordinary-language sentences, including apparently simple ones, are retained as reference material; they are not interpreted automatically, nor used to fill fields or create relationships. Text within an explicitly chosen abstraction is still human-authored. The investigator can link relevant text passages to specific objects and relationships.
+
+The DSL will compile deterministically to typed epistemological operations and persistent abstractions, subject to syntax, type, domain, authorization and provenance validation. Authoring and deterministic analysis must be useful with no LLM connected. Grammar and syntax will be designed and tested against the full model, not fixed prematurely. An invalid or incomplete declaration must not invite invented content.
+
+**Only after the DSL and its deterministic compiler are thoroughly tested** will Niccolò experiment with natural-language interpretation: an LLM translates the investigator's original text into candidate DSL; the same compiler validates it, produces an inspectable change set, and after explicit human review/adoption the operations become persistent epistemological abstractions and relations. The LLM does not directly create canonical graph objects or write to the database. Original text, relevant source passages, machine proposal and human revision remain distinct and traceable. Linguistic ambiguities and incomplete formalization remain explicit; formal validity alone does not establish truth or fidelity to the original text.
+
+The [epistemic authoring and DSL-first contract](docs/architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md) specifies the sequencing, provenance and validation boundaries.
 
 ## A typical Situation
 
-Imagine two people describing the same event differently in private email and a group conversation. In the restricted MVP, the user can reference both external records, explicitly supply the relevant descriptions or transcriptions with attribution and scope, add a personal recollection, and ask: *What can I reasonably conclude, what remains ambiguous, and what should I ask next?*
+Imagine two people describing the same event differently in private email and a group conversation. In the restricted MVP, the user can reference both external records, explicitly supply the relevant descriptions or transcriptions with attribution and scope, add a personal recollection as a reference, and explicitly author the relevant epistemological structure to explore: *What can I reasonably conclude, what remains ambiguous, and what should I ask next?*
 
 Niccolò should show which statements have documentary support, distinguish a copied report from an independent observation, identify apparent tensions without inventing motives, trace the consequences of hypotheses or what-if assumptions explicitly authored by the investigator, and propose a few targeted ways to clarify the picture. A user can reject an interpretation as wrong, say that the evidence is insufficient, or say they do not know; those responses are not treated as interchangeable.
 
@@ -169,7 +181,7 @@ The four-round [Alder Bend acceptance replay](docs/product/ALDER_BEND_SITUATION_
 The intended experience is organized around a Situation, rather than a single isolated prompt:
 
 1. **Start with an intention.** Describe the situation, a concern, or a decision to explore.
-2. **Add explicit material.** Reference artifacts where they already live and supply attributed descriptions, transcriptions, assumptions, recollections, or investigative preferences. The MVP accepts no file upload and invokes no parser.
+2. **Add explicit material and structure.** Reference artifacts where they already live and supply attributed descriptions, transcriptions or recollections as reference material. Author claims, assumptions, relationships and preferences explicitly through the Workbench or intended DSL. The MVP accepts no file upload, invokes no artifact parser, and does not interpret ordinary-language notes automatically.
 3. **Explore.** Review attributed claims, disagreements, human-authored alternative explanations, their structural impacts, open questions, and the system's proposed next investigative steps.
 4. **Steer.** Correct, reject, question, prioritize, and add context whenever useful. A human correction creates a traceable revision rather than silently overwriting the record.
 5. **Decide what happens next.** Choose whether to pursue a lead, request more information, revisit an answer, or stop. Review and approval are not automatic permission to execute external actions.
@@ -240,7 +252,7 @@ It writes private files under the ignored `.niccolo-local/` folder:
 Situation identifiers), and `token.txt` (bearer token). Treat the folder
 as sensitive even on Windows filesystems where `chmod` may not enforce ACLs.
 
-For a local OpenAI-compatible model runtime, configure
+For earlier optional model experiments (not required or part of the 0.0.1 reference-to-structure authoring path), one may configure a local OpenAI-compatible model runtime. Configure
 `NICCOLO_LLM_BASE_URL` (for example `http://127.0.0.1:11434/v1`) and
 `NICCOLO_LLM_MODEL` before starting the API. Keyless HTTP is permitted only
 on loopback; remote HTTPS providers require `NICCOLO_LLM_API_KEY`. For slower models,
@@ -403,9 +415,7 @@ The two categories below are intentionally explicit. **A planned capability belo
 - Persistent Situations, human contributions, corrections, retractions, and immutable analysis-input snapshots.
 - Claims, support relationships, alternative interpretations, uncertainties, review/feedback records, and reanalysis lineage.
 - Deterministic Workbench impact analysis for explicitly human-authored hypotheses and what-if assumptions: explicit grounding routes, downstream conclusions, contradictions, and testing questions remain inspectable without becoming truth claims or aggregate scores.
-- Optional model draft in the Workbench for a note supplied by the investigator. The investigator can edit objects and connections and explicitly record the reviewed structure. The recorded objects and connections link back to the input, the model proposal and the investigator's revision.
-- The Workbench can ask a model to describe selected objects and their relationships in prose. The result links each model-written paragraph to the selected graph material and can be edited and downloaded as text.
-- On request, the Workbench can suggest questions or what-ifs from a selected graph, show the cited objects, and let the investigator decide whether to record a proposal.
+- Experimental model-assisted drafting, prose description, and question/what-if suggestion paths exist in the repository. These are earlier implementation experiments, not the current 0.0.1 authoring contract. Natural-language input must not populate the canonical model through direct machine drafts in the new authoring path; the future translator is gated on the tested DSL compiler.
 - Workspace-scoped PostgreSQL persistence, documented bearer authorization boundaries, local HTTP endpoints, and integration tests.
 - Durable BFF operations with multiple observation styles; structured, budgeted agentic-controller primitives.
 - A first-party React interface and associated client-state/test infrastructure.
@@ -417,7 +427,8 @@ These foundations are not equivalent to a complete consumer onboarding, producti
 The complete epistemological model described above is the version 0.0.1 pre-MVP target. This subsection describes product workflow and operational direction; it does not defer any of the model's semantic domains to a later release.
 
 - **Human-centered discovery:** proactive but bounded exploration of a Situation, including two or three promising investigative leads with reasons and evidence gaps.
-- **Post-MVP artifact interpretation:** evaluate text files, email, messaging, PDFs, images, audio, and video as external artifact observation layers after the MVP. Drafting from a note supplied directly by the investigator is within MVP scope.
+- **DSL-first authoring:** design a practical expert DSL, compile it deterministically to the same typed operations used by graphical authoring, and validate it against the complete model. Only after the compiler is well tested, evaluate LLM translation of ordinary-language input into reviewable candidate DSL, not directly into persistent abstractions.
+- **Post-MVP artifact interpretation:** evaluate text files, email, messaging, PDFs, images, audio, and video as external artifact observation layers after the MVP. Investigator free-text interpretation is also deferred until the well-tested DSL/compiler boundary is established.
 - **Contextual interpretation:** let investigators represent possible motivations, perceptions, misunderstandings, and social dynamics as explicitly human-authored competing hypotheses, never asserted diagnoses or facts about people.
 - **Goal-directed reasoning:** select what to investigate next according to the person's purpose, budget, stop conditions, missing evidence, and available tools.
 - **Human-guided iteration:** learn from distinct kinds of feedback, preserve provenance and disagreement, and perform selective reanalysis when new information actually changes the question.
@@ -437,6 +448,7 @@ The direction is not a roadmap guarantee or a claim that all these integrations 
 
 ## Further reading
 
+- [Epistemic authoring and DSL-first contract](docs/architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md) — graphical and textual expert authoring, deterministic compilation, source attribution, and the later natural-language-to-DSL interface.
 - [Epistemological model and capabilities](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.md) — complete conceptual design, semantic reference, six functional slices, adversarial cases and research foundations; [PDF edition](docs/product/EPISTEMOLOGICAL_MODEL_AND_CAPABILITIES.pdf).
 - [MVP_ARCHITECTURE_V250.md](dev-flow/checkpoints/MVP_ARCHITECTURE_V250.md) — domain, BFF, controller and frontend architecture.
 - [HTTP_AUTH_V007.md](docs/reference/HTTP_AUTH_V007.md) — local API authorization model and development provisioning.
@@ -445,4 +457,3 @@ The direction is not a roadmap guarantee or a claim that all these integrations 
 - `sql/` and `scripts/` — executable schema and validation assets.
 - [Documentation guide](docs/README.md) — current product orientation and technical references.
 - [Engineering history](dev-flow/README.md) — historical checkpoints, validation records, and decisions (not current product claims).
-

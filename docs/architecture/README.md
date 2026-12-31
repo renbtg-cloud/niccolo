@@ -2,6 +2,7 @@
 
 These describe components or intended contracts. Source code and tests determine the presently implemented behavior.
 
+- [Epistemic authoring and DSL-first contract (0.0.1)](EPISTEMIC_AUTHORING_DSL_CONTRACT.md) — current authoring boundary and sequencing: deterministic DSL before automatic natural-language interpretation.
 - [Epistemic architecture revamp — work in progress](EPISTEMIC_ARCHITECTURE_REVAMP_IN_PROGRESS.md) — exploratory, non-normative review
 - [Epistemic implementation contracts — pre-code checkpoint](EPISTEMIC_IMPLEMENTATION_CONTRACTS_CHECKPOINT.md) — owner-approved implementation-facing semantic commitments recorded before Rust/PostgreSQL reconciliation.
 - [Independent interdisciplinary epistemic-domain review (66-source corpus)](EPISTEMIC_DOMAIN_INTERDISCIPLINARY_REVIEW_V1.md) — research synthesis, not an implementation gap assessment

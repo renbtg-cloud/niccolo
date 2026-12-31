@@ -2373,7 +2373,7 @@ In the restricted MVP, **humans formulate the hypotheses, assumptions and what-i
 
 Niccolò does not create a missing hypothesis, silently convert an assumption into a fact, or pretend that a user-authored scenario was observed. A future machine-proposal capability would require a separately approved product boundary, explicit proposal staging and attribution; it is not part of the current MVP contract.
 
-Automatic interpretation of the investigator's own free text into epistemic abstractions is also a separate capability and is **outside the MVP**.
+Automatic interpretation of the investigator's own free text, even a simple sentence, is **outside the 0.0.1 MVP authoring path**. Ordinary-language input remains attributable reference material. Explicit human graphical authoring and a tested DSL/compiler precede any natural-language-to-DSL translator; see the [epistemic authoring and DSL-first contract](../architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md).
 
 ### Uncertainty
 
@@ -2584,7 +2584,7 @@ Information supplied by users about images or video can participate as evidence.
 
 ### 30.5 MVP interaction model: structured expert authoring
 
-The MVP assumes a **cultivated, domain-trained investigator** who understands the reasoning distinctions relevant to the professional domain and explicitly authors the epistemic structure through the UI.
+The MVP assumes a **cultivated, domain-trained investigator** who understands the reasoning distinctions relevant to the professional domain and explicitly authors the epistemic structure through the graphical or form-based Workbench or a compact, readable domain-specific language (DSL). Both authoring paths share the same canonical domain model and must work without an LLM.
 
 The investigator can create and connect objects such as:
 
@@ -2600,7 +2600,9 @@ For every authored Hypothesis or Assumption, the Workbench can deterministically
 
 Free text may of course appear **inside an explicitly selected abstraction** - for example, the text of a Hypothesis or Finding. The important point is that the user selected the semantic role. Niccolò does not infer that role from an unstructured investigator narrative in the MVP.
 
-This makes the MVP an expert epistemic workbench rather than a general-purpose natural-language front end.
+Ordinary-language sentences may be retained as reference material, with explicit links between relevant passages and authored abstractions, but must not automatically populate the model. The DSL is a formal authoring language that deterministically compiles to typed, validated canonical operations and persistent epistemological abstractions. Its syntax is a design and usability question, not fixed here. Both interaction surfaces must preserve attribution, provenance, and historical revisions.
+
+This makes version 0.0.1 an expert epistemic workbench rather than a general-purpose natural-language front end.
 
 ### 30.6 Complete model, progressive expert formalization
 
@@ -2614,13 +2616,15 @@ The graph is a data structure, not necessarily the primary visual interface. The
 
 ### 30.7 Post-MVP: investigator free-text interpretation
 
-Automatic interpretation of the investigator's free text into epistemic abstractions is **outside the MVP**.
+Automatic interpretation of the investigator's free text into epistemological abstractions is **outside version 0.0.1 (pre-MVP)**. The critical path is the complete epistemological model, its deterministic reasoning, and explicit human authoring through the Workbench and the DSL.
 
-A later capability may act as a compiler from ordinary language into proposed structured objects and relations. It should explain why each mapping was proposed, preserve ambiguity, distinguish observable text from inferred structure, and allow the user to accept, modify or reject proposals - including bulk acceptance as an observable UI action.
+The DSL and its deterministic compiler must first be implemented and thoroughly tested against the model, including incremental revisions, nested attribution, ambiguity, qualified relationships, provenance and failure cases. Only afterwards may a language model translate ordinary-language investigator input into **candidate DSL**. The same deterministic compiler used for human-authored DSL parses and validates it and prepares typed operations; after explicit human review/adoption those operations are applied to the persistent epistemological model. The LLM must not write abstractions or graph relationships directly or bypass canonical validation.
 
-That future layer must never pretend to know whether a user carefully read a proposal, understood it instantly or accepted it mechanically. It can record only observable actions and their provenance.
+Original text and exact relevant passages, model-produced DSL, interpretations, qualifiers, explicit human revisions, and resulting abstraction/relationship identities remain separate and traceable. Candidate translations may be incomplete or ambiguous; the compiler can establish formal admissibility, not fidelity or factual truth. It must not silently promote "I think" into a specific degree of certainty or "knew" into verified knowledge.
 
-The current MVP is intentionally useful without this compiler: **structured reasoning first; natural-language interpretation later**.
+That future layer must never pretend to know whether a user carefully read a proposal, understood it instantly or accepted it mechanically. It can record only observable actions and their provenance. The exact language-processing/decomposition strategy will be evaluated after the DSL is well tested.
+
+**Epistemological engine first; explicit authoring and deterministic DSL compiler second; automatic ordinary-language-to-DSL translation afterwards.** See the [epistemic authoring and DSL-first contract](../architecture/EPISTEMIC_AUTHORING_DSL_CONTRACT.md).
 
 ---
 
