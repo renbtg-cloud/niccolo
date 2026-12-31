@@ -11,6 +11,8 @@ In version 0.0.1 the investigator authors the epistemological model directly. Tw
 - A graphical or form-based Workbench for creating, inspecting and revising explicit epistemological objects, relationships and grounding structures.
 - A compact, readable **domain-specific language (DSL)** for those who prefer to write structured statements and changes rather than drag nodes, draw edges or repeatedly fill forms. The DSL should be practical for frequent professional use; do not turn it into an unnecessarily verbose serialization format.
 
+A complete authoring session must be possible by typing the DSL directly. Editor assistance can offer deterministic completions, examples and diagnostics from the grammar and the identities in scope. The investigator chooses the declarations and relationships to submit.
+
 A sentence or passage entered in ordinary language is retained as attributable reference material. The system must not infer its epistemological classification, fill typed fields, identify implicit relations, or generate or update epistemological objects from it, **even when the sentence appears simple**. The investigator can select an explicit abstraction and write free text inside its descriptive fields, or explicitly connect a reference passage to an abstraction; that is human-authored structure, not automatic semantic interpretation. A passage may remain unstructured or only partially formalized.
 
 The graphical editor and the DSL must operate against the same canonical domain contracts and persistent model. They are complementary authoring surfaces, not two epistemologies. Neither requires an LLM. Deterministic reasoning consumes the explicitly authored abstractions, not the unparsed natural-language notes.
@@ -25,7 +27,17 @@ Compilation is deterministic. Parsing, name resolution, type and reference check
 
 Compilation should produce a reviewable change set before applying it. Applying an explicitly authored change must respect existing Situation isolation, authorization, identity, history and transaction boundaries, preserve earlier revisions, and avoid partial application when a change set fails validation. A graph change is not implied permission to perform an external action.
 
-The implementation can use a shared typed intermediate representation internally. The exact internal AST/IR, grammar, editor synchronization mechanism, and degree of round-trip text reconstruction are engineering decisions to be validated, not prerequisites for choosing the product direction. The semantic equivalence of graphical and DSL authoring is the invariant.
+The implementation can use a shared typed intermediate representation internally. The exact internal AST/IR, grammar and editor synchronization mechanism remain open. The semantic equivalence of graphical and DSL authoring is the invariant.
+
+### 2.1. Recover the same authored structure in both directions
+
+The working design assumption is that a committed revision can be expressed as editable DSL. Given the relevant revision context and identity bindings, compiling that generated DSL should recover an equivalent authored structure. Compare the explicit objects and their types, stable identities and references, relationships, attribution, scope, uncertainty, and links to source passages. This target applies to revisions authored through the Workbench as well as through the DSL.
+
+An incremental DSL edit describes a change against a base revision. Multiple edits can produce the same final graph, and that graph can have multiple equivalent DSL spellings. Preserve the investigator's exact submitted text and its provenance as a versioned record. A generated DSL view provides an editable expression of the resulting structure. Its layout, comments and sequence of commands can differ from those in the historical submission.
+
+When applying a DSL change, record its authored revision, base revision, language and compiler versions, and resulting graph revision together with the typed changes. A stale base must be reported explicitly before application. This makes a recorded change traceable and gives us the inputs required to test replay across revisions. The choice of what will be authoritative for reconstruction or reconciliation between stored DSL and stored abstractions remains open.
+
+For example, the investigator can record Maria's assertion that Pedro knew about a debt and link it to the passage where Maria says that. Exporting the graph to DSL and compiling it again must preserve Maria's authorship of the assertion, Pedro as the person to whom the knowledge is attributed, and the link to the passage. The existence of the debt and Pedro's actual knowledge both remain unverified.
 
 ## 3. Source and compilation provenance
 
@@ -42,12 +54,16 @@ Source links must be explicitly supplied or reviewed by the human in 0.0.1; the 
 
 1. Complete and validate the epistemological model and its deterministic operations, independently of LLMs.
 2. Make structured manual authoring useful in the Workbench. Design the DSL against the same abstractions and canonical operations; graphical and textual authoring can evolve together as technically appropriate.
-3. Build the DSL parser/compiler and test it thoroughly. Exercise actual authoring tasks and adversarial cases: malformed and ambiguous syntax, identities and references, nested attribution and scope, explicit missing fields, hypothetical vs actual-world claims, causal vs epistemic relations, multiple grounding routes, selective revision, authorization and rejection without partial writes. Equivalent graphical and DSL operations must have equivalent semantic effects. Test both successful and failing incremental revisions and preservation of provenance. Usability matters as much as expressive coverage.
+3. Build the DSL parser/compiler and test it thoroughly. Exercise actual authoring tasks, malformed and ambiguous syntax, identities and references, nested attribution and scope, explicit missing fields, hypothetical and actual-world claims, causal and epistemic relations, multiple grounding routes, selective revision, authorization and rejection without partial writes. Check that a committed revision can be exported and recompiled in the corresponding revision context. Include a revision first authored graphically and a DSL edit against a stale base. Test preservation of provenance and recovery of the investigator's exact submitted text. Usability matters as much as expressive coverage.
 4. **Only once the DSL and deterministic compiler are well tested**, begin experiments in automatic interpretation of ordinary-language investigator input. This is not part of the current 0.0.1 authoring path. Do not use a simpler sentence-to-objects LLM shortcut in the meantime; it would undermine the architecture and complicate validation.
+
+Before releasing the 0.0.1 authoring path, test that saving an ordinary-language note through the UI or API makes zero LLM calls and creates only the reference material that the investigator submitted. Exercise the same path with an LLM endpoint configured. Explicit authoring operations remain available in both configurations.
 
 This ordering separates errors in natural-language interpretation from DSL syntax/semantics and from the correctness of the epistemological engine. The core model must not be distorted to accommodate current LLM limitations.
 
 ## 5. Later: LLM as a natural-language-to-DSL translator
+
+Manual DSL authoring and deterministic compilation are permanent product capabilities. Later assistance can reduce the work of expressing a case and enrich the investigator's options by proposing candidate declarations and alternative readings for review. Both entry points rely on the same deterministic compiler and keep the investigator's approval explicit.
 
 The later architecture is:
 
